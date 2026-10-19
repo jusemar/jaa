@@ -1,6 +1,9 @@
 // Permite importar TypeScript do projeto na configuração (forma documentada pelo Expo).
 import "tsx/cjs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { ExpoConfig } from "expo/config";
+import { escolherGoogleServices, pacotesDoGoogleServices } from "./src/lib/firebase-da-variante";
 import { IDENTIDADE_DA_VARIANTE, lerVariante } from "./src/lib/variante";
 
 /*
@@ -15,6 +18,18 @@ const identidade = IDENTIDADE_DA_VARIANTE[variante];
  * Com null, o app não tem EAS Update e os scripts de distribuição recusam publicar.
  */
 const PROJETO_EAS: string | null = "d4025512-7044-47fb-8a75-88ee162b8cb1";
+
+/*
+ * Firebase (FCM) do PUSH: só o `google-services.json` do pacote desta variante (regras em
+ * `src/lib/firebase-da-variante.ts`). O arquivo local fica na raiz do repositório, fora do Git; no EAS,
+ * vem da variável de ambiente do tipo arquivo `GOOGLE_SERVICES_JSON`. Mudar isto = novo build nativo.
+ */
+const googleServices = escolherGoogleServices({
+  variante,
+  caminhoDoEas: process.env.GOOGLE_SERVICES_JSON,
+  caminhoLocal: resolve(__dirname, "../../google-services.json"),
+  pacotesDoArquivo: (caminho) => (existsSync(caminho) ? pacotesDoGoogleServices(JSON.parse(readFileSync(caminho, "utf8"))) : null),
+});
 
 const USO_DO_MICROFONE = "O Jaaa usa o microfone somente enquanto você grava uma mensagem de voz na conversa.";
 const USO_DA_LOCALIZACAO = "O Jaaa usa sua localização durante uma entrega em andamento para a empresa acompanhar o pedido.";
@@ -51,6 +66,7 @@ const config: ExpoConfig = {
   android: {
     // Sem versionCode aqui: o número do binário é do EAS (`appVersionSource: remote` no eas.json).
     package: identidade.pacote,
+    ...(googleServices ? { googleServicesFile: googleServices } : {}),
     /*
      * Ícone adaptativo: a MESMA arte a 82% sobre o verde da própria borda, para o recorte do Android
      * (círculo, squircle) não cortar o desenho. Sem versão monocromática: ela exigiria redesenhar a
@@ -121,6 +137,12 @@ const config: ExpoConfig = {
     // token PÚBLICO (`EXPO_PUBLIC_MAPBOX_TOKEN`). O token secreto de rotas fica na API.
     "@rnmapbox/maps",
     ["expo-audio", { microphonePermission: USO_DO_MICROFONE, recordAudioAndroid: true, enableBackgroundRecording: false, enableBackgroundPlayback: false }],
+    /*
+     * PUSH (expo-notifications). Ícone da barra de status: o Android pinta só a silhueta, então é o balão
+     * do Jaaa em branco sobre transparente (derivado do ícone oficial), na cor da marca. Os canais
+     * (Mensagens, Agendamentos) são criados pelo app em tempo de execução.
+     */
+    ["expo-notifications", { icon: "./assets/images/jaaa-icone-notificacao.png", color: "#009D72" }],
   ],
   experiments: {
     typedRoutes: true,

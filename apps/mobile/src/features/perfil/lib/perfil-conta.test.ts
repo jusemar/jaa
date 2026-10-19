@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { SENHA_TAMANHO_MINIMO } from "@jaa/contratos";
 import { formularioEmpresaPronto } from "../../empresas/lib/minhas-empresas.ts";
-import { sugerirSlug } from "../../empresas/lib/sugerir-slug.ts";
 import { caminhoDoLink, linkPublico, origemDoSite } from "./link-publico.ts";
 import { podeEnviarSenha } from "./senha.ts";
 
@@ -33,6 +32,12 @@ describe("link público do próprio perfil", () => {
 describe("senha da conta", () => {
   const senha = "x".repeat(SENHA_TAMANHO_MINIMO);
 
+  it("mínimo de 6: 5 não libera; 6, 7 e 8 liberam", () => {
+    assert.equal(SENHA_TAMANHO_MINIMO, 6);
+    assert.equal(podeEnviarSenha({ definida: false, senha: "abcde", senhaAtual: "" }), false);
+    for (const tamanho of [6, 7, 8]) assert.equal(podeEnviarSenha({ definida: false, senha: "a".repeat(tamanho), senhaAtual: "" }), true, String(tamanho));
+  });
+
   it("primeira senha: basta o tamanho mínimo", () => {
     assert.equal(podeEnviarSenha({ definida: false, senha, senhaAtual: "" }), true);
     assert.equal(podeEnviarSenha({ definida: false, senha: senha.slice(1), senhaAtual: "" }), false);
@@ -51,8 +56,13 @@ describe("senha da conta", () => {
 });
 
 describe("minhas empresas", () => {
-  it("o endereço da loja é sugerido pelo nome, como na Web", () => {
-    assert.equal(sugerirSlug("Pizzaria São João & Cia"), "pizzaria-sao-joao-cia");
+  it("@usuario e endereço da loja começam vazios e nada os deriva do nome (sem exemplo no placeholder)", () => {
+    const tela = ler("../../empresas/components/minhas-empresas.tsx");
+    assert.ok(!/sugerirSlug|slugEditado/.test(tela));
+    assert.ok(tela.includes('const [nomeUsuario, setNomeUsuario] = useState("")') && tela.includes('const [slug, setSlug] = useState("")'));
+    assert.ok(tela.includes("onChangeText={setNome}"));
+    assert.ok(!/placeholder="(@seunegocio|seu-negocio|pizzaria)/.test(tela));
+    assert.ok(tela.includes('placeholder="Usuário da empresa"') && tela.includes('placeholder="Endereço da loja"'));
   });
 
   it("criar só libera com os três campos preenchidos", () => {
@@ -65,7 +75,8 @@ describe("minhas empresas", () => {
     assert.equal(/pizzaria/i.test(tela.replace(/\/\*[\s\S]*?\*\//g, "")), false);
     for (const estado of ['useState("")', "onPress={abrirFormulario}", 'setNome("");', 'setSlug("");']) assert.ok(tela.includes(estado), estado);
     assert.equal((tela.match(/\{\.\.\.SEM_PREENCHIMENTO_AUTOMATICO\}/g) ?? []).length, 3);
-    assert.ok(tela.includes('placeholder="@seunegocio"') && tela.includes('placeholder="seu-negocio"'));
+    // Placeholders só descrevem o campo, sem exemplo concreto.
+    assert.ok(tela.includes('placeholder="Usuário da empresa"') && tela.includes('placeholder="Endereço da loja"'));
   });
 
   it("quem já criou uma empresa vê 'Criar empresa' DESATIVADO, com o limite dito abaixo, e não abre o formulário", () => {

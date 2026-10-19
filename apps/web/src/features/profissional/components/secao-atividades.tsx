@@ -1,12 +1,28 @@
 "use client";
 
-import type { AtividadeDoPerfil, CatalogoServicos, ServicoCatalogo } from "@jaa/contratos";
-import { useCallback, useEffect, useState } from "react";
-import { IconeCheck, IconeMais } from "@/components/ui/icones";
+import { type AtividadeDoPerfil, type CatalogoServicos, type ServicoCatalogo } from "@jaa/contratos";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { IconeCheck, IconeInformacao, IconeMais } from "@/components/ui/icones";
 import { Botao, Cartao, EstadoVazio, Interruptor, Secao, Selo } from "@/components/ui/primitivos";
 import { adicionarAtividade, removerAtividade, salvarEscolhasAtividade, salvarPermiteAgendamento } from "../lib/api-perfil-profissional";
-import { alternarId, alternarOpcao, atividadesParaAdicionar, atributosSemEscolha, resumoEscolhas, resumoHorarios, servicosDoCatalogo } from "../lib/apresentacao-perfil-profissional";
+import {
+  alternarId,
+  alternarOpcao,
+  atividadesParaAdicionar,
+  atributosSemEscolha,
+  motivoConcluirBloqueado,
+  orientacaoDoBloco,
+  pendenciasDaAtividade,
+  resumoEscolhas,
+  resumoHorarios,
+  servicosDoCatalogo,
+  type BlocoPendente,
+  type PendenciasAtividade,
+} from "../lib/apresentacao-perfil-profissional";
+import { resumoServicosOferecidos } from "../lib/oferta-profissional";
 import { EditorHorarios } from "./editor-horarios";
+import { PesquisaAtividade } from "./pesquisa-atividade";
+import { ServicosOferecidos } from "./servicos-oferecidos";
 import type { PropsEtapa } from "./tipos";
 
 /**
@@ -19,17 +35,24 @@ export function SecaoAtividades({
   aplicar,
   pendente,
   aoMudarPendencias,
-}: PropsEtapa & { catalogo: CatalogoServicos; aoMudarPendencias: (pendentes: boolean) => void }) {
+  revelarPendencia,
+}: PropsEtapa & {
+  catalogo: CatalogoServicos;
+  aoMudarPendencias: (pendencias: PendenciasAtividade | null) => void;
+  // Contador de pedidos para mostrar ONDE está a alteração não salva (0 = nenhum pedido).
+  revelarPendencia: number;
+}) {
   const [editandoIdEscolhido, setEditandoId] = useState<string | null>(null);
-  const [edicaoPendenteRegistrada, setEdicaoPendente] = useState(false);
+  const [pendenciasRegistradas, setPendencias] = useState<PendenciasAtividade | null>(null);
   // Derivado: se a atividade em edição foi removida, nada está aberto nem pendente.
   const editandoId = perfil.atividades.some((atividade) => atividade.id === editandoIdEscolhido) ? editandoIdEscolhido : null;
-  const edicaoPendente = editandoId !== null && edicaoPendenteRegistrada;
+  const pendencias = editandoId !== null ? pendenciasRegistradas : null;
+  const edicaoPendente = pendencias !== null;
   const [escolhendo, setEscolhendo] = useState(false);
   const disponiveis = atividadesParaAdicionar(catalogo, perfil.atividades);
   const doCatalogo = new Map(servicosDoCatalogo(catalogo).map((servico) => [servico.id, servico]));
 
-  useEffect(() => aoMudarPendencias(edicaoPendente), [edicaoPendente, aoMudarPendencias]);
+  useEffect(() => aoMudarPendencias(pendencias), [pendencias, aoMudarPendencias]);
 
   // Atividade com item obrigatório (ex.: Veículo do Entregador): escolhe-se ANTES de adicionar.
   const [preparando, setPreparando] = useState<{ servico: ServicoCatalogo; opcoes: string[] } | null>(null);
@@ -100,19 +123,7 @@ export function SecaoAtividades({
         </div>
       )}
 
-      {escolhendo && !preparando && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-conteudo-suave">Escolha:</span>
-          {disponiveis.map((servico) => (
-            <Botao key={servico.id} aparencia="realce" carregando={pendente === `adicionar-${servico.id}`} textoCarregando="Adicionando…" disabled={pendente !== null} onClick={() => void adicionar(servico)}>
-              {servico.nome}
-            </Botao>
-          ))}
-          <Botao aparencia="discreto" onClick={() => setEscolhendo(false)}>
-            Cancelar
-          </Botao>
-        </div>
-      )}
+      {escolhendo && !preparando && <PesquisaAtividade catalogo={doCatalogo} pendente={pendente} aoEscolher={(servico) => void adicionar(servico)} aoCancelar={() => setEscolhendo(false)} />}
 
       {perfil.atividades.length === 0 && !escolhendo && (
         <EstadoVazio
@@ -135,9 +146,10 @@ export function SecaoAtividades({
                 servico={doCatalogo.get(atividade.atividadeId)}
                 aplicar={aplicar}
                 pendente={pendente}
-                aoMudarPendencia={setEdicaoPendente}
+                aoMudarPendencia={setPendencias}
+                revelar={revelarPendencia}
                 aoConcluir={() => {
-                  setEdicaoPendente(false);
+                  setPendencias(null);
                   setEditandoId(null);
                 }}
               />
@@ -169,6 +181,7 @@ function CartaoAtividade({
   aoEditar: () => void;
 }) {
   const escolhas = resumoEscolhas(atividade, servico);
+  const oferecidos = resumoServicosOferecidos(atividade.servicosOferecidos);
   // Perfil gravado antes de o item ser obrigatório: nada muda sozinho, a tela só avisa o que falta.
   const faltando = atributosSemEscolha(servico, atividade.opcaoIds);
   const temHorario = atividade.periodos.length > 0;
@@ -180,6 +193,11 @@ function CartaoAtividade({
           {temHorario ? <IconeCheck className="h-4 w-4 text-marca" aria-label="Configurada" /> : <Selo tom="atencao">Sem horários</Selo>}
         </div>
         {escolhas.length > 0 && <p className="text-sm text-conteudo">{escolhas.join(" · ")}</p>}
+        {oferecidos && (
+          <p className="text-sm text-conteudo">
+            <span className="text-conteudo-suave">Serviços:</span> {oferecidos}
+          </p>
+        )}
         {faltando.map((atributo) => (
           <div key={atributo.id} data-falta-escolha={atributo.slug}>
             <Selo tom="atencao">Falta escolher: {atributo.nome}</Selo>
@@ -223,7 +241,7 @@ function mesmoConjunto(a: readonly string[], b: readonly string[]) {
 
 /**
  * Configuração de UMA atividade, no próprio cartão. Cada parte tem a SUA persistência (escolhas,
- * horários, agendamento) — "Concluir" não salva nada: só fecha, e fica bloqueado enquanto houver
+ * serviços oferecidos, horários, agendamento) — "Concluir" não salva nada: só fecha, e fica bloqueado enquanto houver
  * alteração não salva (nada se perde em silêncio).
  */
 function EditorAtividade({
@@ -232,28 +250,59 @@ function EditorAtividade({
   aplicar,
   pendente,
   aoMudarPendencia,
+  revelar,
   aoConcluir,
 }: {
   atividade: AtividadeDoPerfil;
   servico: ServicoCatalogo | undefined;
   aplicar: PropsEtapa["aplicar"];
   pendente: string | null;
-  aoMudarPendencia: (pendente: boolean) => void;
+  aoMudarPendencia: (pendencias: PendenciasAtividade | null) => void;
+  revelar: number;
   aoConcluir: () => void;
 }) {
   const [especialidades, setEspecialidades] = useState(atividade.especialidadeIds);
   const [opcoes, setOpcoes] = useState(atividade.opcaoIds);
   const [horariosPendentes, setHorariosPendentes] = useState(false);
+  const [servicosPendentes, setServicosPendentes] = useState(false);
   const [confirmandoRemocao, setConfirmandoRemocao] = useState(false);
   const faltando = atributosSemEscolha(servico, opcoes);
   const temEscolhas = Boolean(servico && (servico.especialidades.length > 0 || servico.atributos.length > 0));
   const escolhasAlteradas = !mesmoConjunto(especialidades, atividade.especialidadeIds) || !mesmoConjunto(opcoes, atividade.opcaoIds);
-  const haPendencia = escolhasAlteradas || horariosPendentes;
+  const pendencias = useMemo(
+    () => pendenciasDaAtividade(atividade.nome, { escolhas: escolhasAlteradas, servicos: servicosPendentes, horarios: horariosPendentes }),
+    [atividade.nome, escolhasAlteradas, servicosPendentes, horariosPendentes],
+  );
+  const haPendencia = pendencias !== null;
   const chaveEscolhas = `escolhas-${atividade.id}`;
   const idAvisoConcluir = `concluir-${atividade.id}-aviso`;
+  // Depois de um "Continuar" barrado: o PRIMEIRO bloco pendente fica destacado até ser salvo ou descartado.
+  const destacado: BlocoPendente | null = revelar > 0 ? (pendencias?.blocos[0] ?? null) : null;
+  const refOrientacao = useRef<HTMLParagraphElement>(null);
 
-  useEffect(() => aoMudarPendencia(haPendencia), [haPendencia, aoMudarPendencia]);
+  useEffect(() => aoMudarPendencia(pendencias), [pendencias, aoMudarPendencia]);
+  // A cada pedido, rola até a orientação do bloco (e leva o foco a ela): efeito só de página, nada de estado.
+  useEffect(() => {
+    const alvo = refOrientacao.current;
+    if (revelar === 0 || !alvo) return;
+    const suave = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    alvo.scrollIntoView({ behavior: suave ? "smooth" : "auto", block: "center" });
+    alvo.focus({ preventScroll: true });
+  }, [revelar]);
+
+  const bloco = (id: BlocoPendente, conteudo: ReactNode, classe = "") => (
+    <div data-bloco-atividade={id} data-destacado={destacado === id || undefined} className={destacado === id ? "-mx-2 rounded-jaa-compacto border-2 border-aviso bg-ouro/10 p-2 pb-3" : classe}>
+      {conteudo}
+      {destacado === id && (
+        <p ref={refOrientacao} tabIndex={-1} role="alert" className="mt-3 flex items-start gap-2 text-sm font-medium text-aviso outline-none">
+          <IconeInformacao className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {orientacaoDoBloco(id)}
+        </p>
+      )}
+    </div>
+  );
   const aoMudarHorarios = useCallback((valor: boolean) => setHorariosPendentes(valor), []);
+  const aoMudarServicos = useCallback((valor: boolean) => setServicosPendentes(valor), []);
 
   return (
     <Cartao className="flex flex-col gap-5 p-4">
@@ -262,78 +311,88 @@ function EditorAtividade({
         <span className="text-xs text-conteudo-suave">Editando</span>
       </div>
 
-      {temEscolhas && servico && (
-        <section className="flex flex-col gap-4">
-          {servico.especialidades.length > 0 && (
-            <fieldset className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-bold text-conteudo">Especialidades</legend>
+      {temEscolhas &&
+        servico &&
+        bloco(
+          "escolhas",
+          <section className="flex flex-col gap-4">
+            {servico.especialidades.length > 0 && (
+              <fieldset className="flex flex-col gap-2">
+                <legend className="mb-1 text-sm font-bold text-conteudo">
+                  Especialidades <span className="font-normal text-conteudo-suave">— opcional: marque só as que você atende</span>
+                </legend>
+                <div className="flex flex-wrap gap-2">
+                  {servico.especialidades.map((especialidade) => (
+                    <Escolha
+                      key={especialidade.id}
+                      papel="checkbox"
+                      marcada={especialidades.includes(especialidade.id)}
+                      rotulo={especialidade.nome}
+                      aoAlternar={() => setEspecialidades((atual) => alternarId(atual, especialidade.id))}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {servico.atributos.map((atributo) => (
+              <fieldset key={atributo.id} className="flex flex-col gap-2">
+                <legend className="mb-1 text-sm font-bold text-conteudo">{atributo.nome}</legend>
+                <div role={atributo.tipoSelecao === "unica" ? "radiogroup" : "group"} aria-label={atributo.nome} className="flex flex-wrap gap-2">
+                  {atributo.opcoes.map((opcao) => (
+                    <Escolha
+                      key={opcao.id}
+                      papel={atributo.tipoSelecao === "unica" ? "radio" : "checkbox"}
+                      marcada={opcoes.includes(opcao.id)}
+                      rotulo={opcao.nome}
+                      aoAlternar={() => setOpcoes((atual) => alternarOpcao(atual, opcao.id, atributo))}
+                    />
+                  ))}
+                </div>
+              </fieldset>
+            ))}
+            {faltando.length > 0 && (
+              <p role="status" data-falta-escolha className="text-sm text-aviso">
+                Escolha pelo menos uma opção em {faltando.map((atributo) => atributo.nome).join(", ")} para salvar. Sem isso você não aparece em buscas por essa opção.
+              </p>
+            )}
+            {escolhasAlteradas && (
               <div className="flex flex-wrap gap-2">
-                {servico.especialidades.map((especialidade) => (
-                  <Escolha
-                    key={especialidade.id}
-                    papel="checkbox"
-                    marcada={especialidades.includes(especialidade.id)}
-                    rotulo={especialidade.nome}
-                    aoAlternar={() => setEspecialidades((atual) => alternarId(atual, especialidade.id))}
-                  />
-                ))}
+                <Botao
+                  carregando={pendente === chaveEscolhas}
+                  disabled={pendente !== null || faltando.length > 0}
+                  onClick={() => void aplicar(salvarEscolhasAtividade(atividade.id, { especialidadeIds: especialidades, opcaoIds: opcoes }), { sucesso: "Atividade salva", chave: chaveEscolhas })}
+                >
+                  Salvar
+                </Botao>
+                <Botao
+                  aparencia="discreto"
+                  disabled={pendente !== null}
+                  onClick={() => {
+                    setEspecialidades(atividade.especialidadeIds);
+                    setOpcoes(atividade.opcaoIds);
+                  }}
+                >
+                  Descartar
+                </Botao>
               </div>
-            </fieldset>
-          )}
-          {servico.atributos.map((atributo) => (
-            <fieldset key={atributo.id} className="flex flex-col gap-2">
-              <legend className="mb-1 text-sm font-bold text-conteudo">{atributo.nome}</legend>
-              <div role={atributo.tipoSelecao === "unica" ? "radiogroup" : "group"} aria-label={atributo.nome} className="flex flex-wrap gap-2">
-                {atributo.opcoes.map((opcao) => (
-                  <Escolha
-                    key={opcao.id}
-                    papel={atributo.tipoSelecao === "unica" ? "radio" : "checkbox"}
-                    marcada={opcoes.includes(opcao.id)}
-                    rotulo={opcao.nome}
-                    aoAlternar={() => setOpcoes((atual) => alternarOpcao(atual, opcao.id, atributo))}
-                  />
-                ))}
-              </div>
-            </fieldset>
-          ))}
-          {faltando.length > 0 && (
-            <p role="status" data-falta-escolha className="text-sm text-aviso">
-              Escolha pelo menos uma opção em {faltando.map((atributo) => atributo.nome).join(", ")} para salvar. Sem isso você não aparece em buscas por essa opção.
-            </p>
-          )}
-          {escolhasAlteradas && (
-            <div className="flex flex-wrap gap-2">
-              <Botao
-                carregando={pendente === chaveEscolhas}
-                disabled={pendente !== null || faltando.length > 0}
-                onClick={() => void aplicar(salvarEscolhasAtividade(atividade.id, { especialidadeIds: especialidades, opcaoIds: opcoes }), { sucesso: "Atividade salva", chave: chaveEscolhas })}
-              >
-                Salvar
-              </Botao>
-              <Botao
-                aparencia="discreto"
-                disabled={pendente !== null}
-                onClick={() => {
-                  setEspecialidades(atividade.especialidadeIds);
-                  setOpcoes(atividade.opcaoIds);
-                }}
-              >
-                Descartar
-              </Botao>
-            </div>
-          )}
-        </section>
-      )}
+            )}
+          </section>,
+        )}
 
-      <div className="border-t border-borda pt-4">
-        <EditorHorarios key={JSON.stringify(atividade.periodos)} atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={aoMudarHorarios} />
-      </div>
+      {/* Hierarquia da atividade: especialidades (catálogo) → serviços oferecidos (do profissional) → horários. */}
+      {bloco("servicos", <ServicosOferecidos atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={aoMudarServicos} />, "border-t border-borda pt-4")}
+
+      {bloco(
+        "horarios",
+        <EditorHorarios key={JSON.stringify(atividade.periodos)} atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={aoMudarHorarios} />,
+        "border-t border-borda pt-4",
+      )}
 
       <div className="border-t border-borda pt-4">
         <Interruptor
           id={`agendamento-${atividade.id}`}
           rotulo="Permitir agendamento"
-          descricao="Clientes poderão reservar horário."
+          descricao="Quando a reserva online chegar, clientes poderão marcar horário nesta atividade."
           ligado={atividade.permiteAgendamento}
           disabled={pendente !== null}
           aoMudar={(ligado) =>
@@ -370,7 +429,7 @@ function EditorAtividade({
           </Botao>
           {haPendencia && (
             <p id={idAvisoConcluir} className="text-xs text-aviso">
-              Salve ou descarte as alterações.
+              {pendencias && motivoConcluirBloqueado(pendencias)}
             </p>
           )}
         </div>

@@ -13,10 +13,12 @@ import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
 import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
+import { SairDaConta } from "@/features/conta/components/sair-da-conta";
 import { HorariosDeFuncionamento } from "@/features/empresas/components/horarios-de-funcionamento";
 import { MinhasEmpresas } from "@/features/empresas/components/minhas-empresas";
 import { ROTULO_DA_ABA_DA_EMPRESA, abasDoPerfilDaEmpresa, type AbaPerfilEmpresa } from "@/features/empresas/lib/rascunho-funcionamento";
 import { TelaPerfilProfissional } from "@/features/profissional/components/tela-perfil-profissional";
+import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFotoPerfil, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
 import { opcoesDaFoto, removerFotoDoPerfil, trocarFotoDoPerfil, type OrigemFoto, type ResultadoFoto } from "../lib/foto-perfil";
 import { obterFoto, prepararFoto } from "../lib/seletor-foto";
@@ -24,6 +26,7 @@ import { FormularioEmail } from "./formulario-email";
 import { FormularioSenha } from "./formulario-senha";
 import { FormularioTelefone } from "./formulario-telefone";
 import { LinkPublico } from "./link-publico";
+import { SecaoAvisosNoCelular } from "@/features/push/components/avisos-no-celular";
 
 /*
  * PERFIL da identidade ATUANTE — pessoa ou empresa, a mesma tela da Web (`AreaPerfil`).
@@ -35,7 +38,7 @@ import { LinkPublico } from "./link-publico";
  * Agindo como a EMPRESA, a tela é organizada pelas mesmas áreas da Web, uma por vez: Perfil ·
  * Privacidade · Horários (`empresaId` vem da identidade operável que o servidor devolveu).
  */
-export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empresaId?: string | undefined }) {
+export function TelaPerfil({ ehEmpresa, empresaId, abrirProfissionalNaAgenda = false }: { ehEmpresa: boolean; empresaId?: string | undefined; abrirProfissionalNaAgenda?: boolean }) {
   const router = useRouter();
   const [aba, setAba] = useState<AbaPerfilEmpresa>("perfil");
   const [perfil, setPerfil] = useState<MeuPerfil | null>(null);
@@ -53,7 +56,7 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
   const [menuFotoAberto, setMenuFotoAberto] = useState(false);
   const [fotoOcupada, setFotoOcupada] = useState<"enviando" | "removendo" | null>(null);
   // Perfil profissional abre DENTRO de Perfil (sem aba nova); só para a pessoa.
-  const [profissionalAberto, setProfissionalAberto] = useState(false);
+  const [profissionalAberto, setProfissionalAberto] = useState(abrirProfissionalNaAgenda);
 
   function receber(dados: MeuPerfil) {
     setPerfil(dados);
@@ -181,9 +184,22 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
       .finally(() => setFotoOcupada(null));
   }
 
-  if (profissionalAberto && !ehEmpresa) return <TelaPerfilProfissional aoVoltar={() => setProfissionalAberto(false)} />;
+  if (profissionalAberto && !ehEmpresa) return <TelaPerfilProfissional aoVoltar={() => setProfissionalAberto(false)} {...(abrirProfissionalNaAgenda ? { etapaInicial: "agenda" as const } : {})} />;
 
-  if (!perfil) return <Tela>{erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />}</Tela>;
+  // Sem perfil carregado, sair continua ao alcance (o cabeçalho não tem mais "Sair").
+  if (!perfil)
+    return (
+      <Tela>
+        {erro ? (
+          <>
+            <Aviso tom="erro">{erro}</Aviso>
+            <SairDaConta />
+          </>
+        ) : (
+          <Carregando />
+        )}
+      </Tela>
+    );
 
   const alterado = perfilFoiAlterado(perfil, { nome, frase, cidade, sobre });
   const rotuloFoto = ehEmpresa ? "logo da empresa" : "foto";
@@ -321,6 +337,9 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
       </>
       )}
 
+      {/* Avisos são do APARELHO (da conta, não de uma identidade): ficam no perfil pessoal. */}
+      {!ehEmpresa && <SecaoAvisosNoCelular />}
+
       {mostra("privacidade") && (
       <Secao titulo="Privacidade" descricao="Quem pode ver cada coisa. Nada aqui muda quem pode falar com você.">
         <Cartao style={estilos.cartao}>
@@ -359,6 +378,9 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
         </Secao>
       )}
 
+      {/* Os horários que a PESSOA marcou com profissionais (o app não cria visitantes: sempre há conta). */}
+      {!ehEmpresa && <AreaAgendamentos papel="cliente" titulo="Seus agendamentos" descricao="Horários que você marcou com profissionais." />}
+
       {!ehEmpresa && (
         <Secao titulo="Conta e segurança" descricao="Como você entra no Jaaa.">
           <FormularioTelefone />
@@ -368,13 +390,16 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
       )}
 
       {!ehEmpresa && (
-        <Secao titulo="Minhas empresas" descricao="Crie uma empresa para vender pelo Jaaa. Para administrá-la, toque no seu nome (no topo) e escolha a empresa.">
+        <Secao titulo="Minhas empresas" descricao="Crie uma empresa para vender pelo Jaaa. Para administrá-la, toque na sua foto (no topo) e escolha a empresa.">
           <MinhasEmpresas />
         </Secao>
       )}
 
 
       {__DEV__ && <Botao aparencia="secundario" rotulo="Diagnóstico do contexto (desenvolvimento)" onPress={() => router.push("/diagnostico")} />}
+
+      {/* Da conta, não da identidade: aparece no Perfil da pessoa e no da empresa (em qualquer aba). */}
+      <SairDaConta />
 
       <SobreApp />
     </Tela>

@@ -2,12 +2,13 @@ import { sql } from "drizzle-orm";
 import { check, foreignKey, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "../autenticacao/better-auth.js";
 import { participantesConversa } from "../conversas/participantes-conversa.js";
+import { agendamentos } from "../agendamentos/agendamentos.js";
 import { pedidos } from "../pedidos/pedidos.js";
 
 // "pedido": card que REFERENCIA um Pedido Jaa (nada do pedido é copiado para o texto da mensagem).
 // "imagem": mensagem com UM anexo de imagem (`anexos_mensagem`); `conteudo` é a legenda opcional.
-// Banco preparado; contratos, API e clientes ainda não aceitam este tipo.
-export const tipoMensagem = pgEnum("tipo_mensagem", ["texto", "pedido", "imagem", "audio"]);
+// "agendamento": card que REFERENCIA um Agendamento Jaa, visto pelo cliente e pelo profissional (0056).
+export const tipoMensagem = pgEnum("tipo_mensagem", ["texto", "pedido", "imagem", "audio", "agendamento"]);
 
 export const mensagens = pgTable(
   "mensagens",
@@ -23,6 +24,12 @@ export const mensagens = pgTable(
     conteudo: text().notNull(),
     // Pedido referenciado quando tipo = "pedido"; a mensagem não guarda cópia dos dados do pedido.
     pedidoId: uuid().references(() => pedidos.id, { onDelete: "restrict" }),
+    /*
+     * Agendamento referenciado quando tipo = "agendamento" (status e horário são lidos dele, nunca
+     * copiados). UM card por agendamento (índice único); o trigger `mensagens_agendamento_coerente`
+     * (0056) exige que o card esteja na conversa entre o cliente (remetente) e o profissional.
+     */
+    agendamentoId: uuid().references(() => agendamentos.id, { onDelete: "restrict" }),
     // Resposta a uma mensagem específica (de qualquer tipo, hoje e no futuro). Null = mensagem comum.
     mensagemRespondidaId: uuid(),
     // Última edição do conteúdo pelo autor. Null = nunca editada. Sem histórico de versões nesta fase.
@@ -69,14 +76,16 @@ export const mensagens = pgTable(
       .where(sql`${tabela.mensagemRespondidaId} is not null`),
     check("mensagens_editada_apos_criacao", sql`${tabela.editadaEm} is null or ${tabela.editadaEm} >= ${tabela.criadoEm}`),
     // Mantido em sincronia com conteudoMensagemTextoSchema em @jaa/contratos.
-    // Conteúdo por tipo: texto tem corpo válido; card de pedido e tombstone têm conteúdo vazio;
+    // Conteúdo por tipo: texto tem corpo válido; cards (pedido, agendamento) e tombstone têm conteúdo vazio;
     // imagem tem legenda OPCIONAL (vazia, ou com as mesmas regras do texto).
     // Comparação como texto: permite usar o valor de enum criado na mesma migration.
     check(
       "mensagens_conteudo_texto_valido",
-      sql`(${tabela.excluidaParaTodosEm} is not null and ${tabela.conteudo} = '') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'texto' and char_length(${tabela.conteudo}) between 1 and 4000 and ${tabela.conteudo} ~ '[^[:space:]]') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'pedido' and ${tabela.conteudo} = '') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'imagem' and (${tabela.conteudo} = '' or (char_length(${tabela.conteudo}) between 1 and 4000 and ${tabela.conteudo} ~ '[^[:space:]]'))) or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'audio' and ${tabela.conteudo} = '')`,
+      sql`(${tabela.excluidaParaTodosEm} is not null and ${tabela.conteudo} = '') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'texto' and char_length(${tabela.conteudo}) between 1 and 4000 and ${tabela.conteudo} ~ '[^[:space:]]') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'pedido' and ${tabela.conteudo} = '') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'imagem' and (${tabela.conteudo} = '' or (char_length(${tabela.conteudo}) between 1 and 4000 and ${tabela.conteudo} ~ '[^[:space:]]'))) or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'audio' and ${tabela.conteudo} = '') or (${tabela.excluidaParaTodosEm} is null and ${tabela.tipo}::text = 'agendamento' and ${tabela.conteudo} = '')`,
     ),
     check("mensagens_pedido_por_tipo", sql`(${tabela.tipo}::text = 'pedido') = (${tabela.pedidoId} is not null)`),
+    check("mensagens_agendamento_por_tipo", sql`(${tabela.tipo}::text = 'agendamento') = (${tabela.agendamentoId} is not null)`),
+    uniqueIndex("mensagens_agendamento_unico").on(tabela.agendamentoId).where(sql`${tabela.agendamentoId} is not null`),
     check("mensagens_excluida_apos_criacao", sql`${tabela.excluidaParaTodosEm} is null or ${tabela.excluidaParaTodosEm} >= ${tabela.criadoEm}`),
   ],
 );

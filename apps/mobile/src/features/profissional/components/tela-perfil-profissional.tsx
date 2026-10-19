@@ -1,16 +1,31 @@
 import type { CatalogoServicos, PerfilProfissionalDoDono } from "@jaa/contratos";
-import { useCallback, useEffect, useState } from "react";
-import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, View, type ScrollView } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
 import { Aviso, Carregando, Cartao, Secao, Selo } from "@/components/ui/superficies";
 import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
+import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { ativarPerfilProfissional, buscarCatalogoProfissional, buscarPerfilProfissional, pausarPerfil, salvarPreferencias, tornarPerfilAtivo } from "../lib/api-perfil-profissional";
-import { ETAPAS, ROTULO_SITUACAO, descricaoArea, estadoEtapa, etapaInicial, etapaVizinha, textoPendencias, type Etapa } from "../lib/apresentacao-perfil-profissional";
+import {
+  ETAPAS,
+  ROTULO_SITUACAO,
+  avisoPendenciasAtividade,
+  descricaoArea,
+  estadoEtapa,
+  etapaInicial,
+  etapaVizinha,
+  textoPendencias,
+  type Etapa,
+  type PendenciasAtividade,
+} from "../lib/apresentacao-perfil-profissional";
+import { resumoAgenda } from "../lib/agenda-profissional";
 import { EtapaAreas } from "./etapa-areas";
+import { EtapaAgenda } from "./etapa-agenda";
 import { EtapaAtividades } from "./etapa-atividades";
+import { SecaoPalavrasChave } from "./secao-palavras-chave";
 import { EtapaBase } from "./etapa-base";
 import { Divisoria, LinhaInterruptor, type Aplicar, type PropsEtapa } from "./pecas";
 
@@ -22,7 +37,7 @@ import { Divisoria, LinhaInterruptor, type Aplicar, type PropsEtapa } from "./pe
  */
 const TOM_SITUACAO = { ativo: "marca", incompleto: "atencao", inativo: "neutro" } as const;
 
-export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
+export function TelaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: { aoVoltar: () => void; etapaInicial?: Etapa | undefined }) {
   // undefined = carregando; null = ainda não ativou.
   const [perfil, setPerfil] = useState<PerfilProfissionalDoDono | null | undefined>(undefined);
   const [catalogo, setCatalogo] = useState<CatalogoServicos | null>(null);
@@ -30,8 +45,29 @@ export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
   // Resultado da última ação: fica na tela até a próxima (o app não tem os avisos flutuantes da Web).
   const [retorno, setRetorno] = useState<{ tom: "sucesso" | "erro"; texto: string } | null>(null);
   const [pendente, setPendente] = useState<string | null>(null);
-  const [etapaEscolhida, setEtapaEscolhida] = useState<Etapa | null>(null);
-  const [atividadesPendentes, setAtividadesPendentes] = useState(false);
+  // Vindo do atalho "Configurar agenda" (aba Agenda), abre direto na etapa pedida.
+  const [etapaEscolhida, setEtapaEscolhida] = useState<Etapa | null>(etapaPedida ?? null);
+  const [atividadesPendentes, setAtividadesPendentes] = useState<PendenciasAtividade | null>(null);
+  // Sobe a cada tentativa de sair com alteração não salva: o bloco pendente se destaca e a tela rola até ele.
+  const [pedidoRevelar, setPedidoRevelar] = useState(0);
+  const rolagem = { lista: useRef<ScrollView>(null), conteudo: useRef<View>(null) };
+  const { lista: refLista, conteudo: refConteudo } = rolagem;
+
+  const aoMudarPendencias = useCallback((pendencias: PendenciasAtividade | null) => {
+    setAtividadesPendentes(pendencias);
+    if (!pendencias) setPedidoRevelar(0);
+  }, []);
+
+  // Leva a rolagem até o bloco (um respiro acima dele) e o foco do leitor de tela para a orientação.
+  const revelar = useCallback(
+    (alvo: View) => {
+      const conteudo = refConteudo.current;
+      if (!conteudo) return;
+      alvo.measureLayout(conteudo, (_x, y) => refLista.current?.scrollTo({ y: Math.max(0, y - Espaco.seis), animated: true }));
+      AccessibilityInfo.sendAccessibilityEvent(alvo, "focus");
+    },
+    [refLista, refConteudo],
+  );
 
   useEffect(() => {
     let ativo = true;
@@ -56,6 +92,7 @@ export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
     return () => assinatura.remove();
   }, [aoVoltar]);
 
+  const { recarregar: recarregarContexto } = useContextoConta();
   const aplicar: Aplicar = useCallback(async (requisicao, opcoes = {}) => {
     setPendente(opcoes.chave ?? "acao");
     const resposta = await requisicao;
@@ -66,8 +103,10 @@ export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
     }
     setRetorno(opcoes.sucesso ? { tom: "sucesso", texto: opcoes.sucesso } : null);
     setPerfil(resposta.dados.perfil);
+    // "Permitir agendamento" (e o perfil ativo) decidem a aba Agenda: o contexto da conta é relido.
+    void recarregarContexto();
     return resposta.dados.perfil;
-  }, []);
+  }, [recarregarContexto]);
 
   const cabecalho = (
     <View style={estilos.cabecalho}>
@@ -124,8 +163,10 @@ export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
   function irPara(destino: Etapa) {
     if (destino === etapa) return;
     // Sair de Atividades com alteração não salva perderia o que foi feito: avisa em vez de sair.
+    // Diz ONDE agir: o aviso nomeia o bloco, e a tela leva até ele (nada é salvo nem descartado sozinho).
     if (etapa === "atividades" && atividadesPendentes) {
-      setRetorno({ tom: "erro", texto: "Salve ou descarte as alterações da atividade." });
+      setRetorno({ tom: "erro", texto: avisoPendenciasAtividade(atividadesPendentes) });
+      setPedidoRevelar((atual) => atual + 1);
       return;
     }
     setRetorno(null);
@@ -138,7 +179,7 @@ export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
   const props: PropsEtapa = { perfil, aplicar, pendente };
 
   return (
-    <Tela>
+    <Tela rolagem={rolagem}>
       {cabecalho}
 
       <View accessibilityRole="tablist" accessibilityLabel="Etapas do perfil profissional" style={estilos.etapas}>
@@ -173,8 +214,14 @@ export function TelaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
       {mensagem}
 
       {etapa === "base" && <EtapaBase {...props} />}
-      {etapa === "atividades" && <EtapaAtividades {...props} catalogo={catalogo} aoMudarPendencias={setAtividadesPendentes} />}
+      {etapa === "atividades" && (
+        <>
+          <EtapaAtividades {...props} catalogo={catalogo} aoMudarPendencias={aoMudarPendencias} revelarPendencia={pedidoRevelar} aoRevelar={revelar} />
+          <SecaoPalavrasChave {...props} />
+        </>
+      )}
       {etapa === "areas" && <EtapaAreas {...props} />}
+      {etapa === "agenda" && <EtapaAgenda {...props} aoIrParaAtividades={() => irPara("atividades")} />}
       {etapa === "resumo" && <EtapaResumo {...props} aoIrPara={irPara} />}
 
       {/* Navegação entre etapas — não salva nada ("Salvar" fica em cada bloco). */}
@@ -203,6 +250,7 @@ function EtapaResumo({ perfil, aplicar, pendente, aoIrPara }: PropsEtapa & { aoI
       etapa: "atividades",
     },
     { rotulo: "Área de atuação", valor: areasAtivas.map(descricaoArea).join(" · ") || "Nenhuma", ok: areasAtivas.length > 0, etapa: "areas" },
+    { rotulo: "Agenda", valor: resumoAgenda(perfil.agenda), ok: true, etapa: "agenda" },
   ];
 
   return (

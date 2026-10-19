@@ -2,6 +2,7 @@ import type { Banco } from "@jaa/banco";
 import { empresas, identidades } from "@jaa/banco/schema";
 import { LIMITE_EMPRESAS_DESCOBERTA } from "@jaa/contratos";
 import { and, asc, eq, ilike, or, type SQL } from "drizzle-orm";
+import { naoEhOficial } from "../../oficiais/repositorios/repositorio-identidades-oficiais.js";
 
 // Empresa como vista PUBLICAMENTE. `empresaId` fica só no servidor (para buscar produtos); nunca é serializado.
 export interface EmpresaPublicaRegistro {
@@ -23,8 +24,9 @@ const colunasEmpresaPublica = {
   fusoHorario: empresas.fusoHorario,
 };
 
-// Só empresas cujo status permite operação pública (hoje: "ativa").
-const empresaPublicamenteDisponivel = eq(empresas.status, "ativa");
+// Só empresas cujo status permite operação pública (hoje: "ativa") — e nunca a empresa técnica de uma
+// identidade OFICIAL (ex.: Suporte): ela não tem vitrine, catálogo, pedido nem entrega.
+const empresaPublicamenteDisponivel = and(eq(empresas.status, "ativa"), naoEhOficial(identidades.id));
 
 export async function buscarEmpresaPublicaPorIdentidade(banco: Banco, identidadeId: string): Promise<EmpresaPublicaRegistro | null> {
   const [empresa] = await banco

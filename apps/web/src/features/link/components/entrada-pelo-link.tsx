@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Botao, Carregando } from "@/components/ui/primitivos";
 import { FluxoAutenticacao } from "@/features/autenticacao/components/fluxo-autenticacao";
+import { buscarAgendaPublica } from "@/features/agendar/lib/api-agendar";
 import { buscarIdentidadePublica } from "@/features/perfil/lib/api-perfil";
 import { AvisosDeAcao } from "@/components/ui/avisos";
 import { PaginaDoVisitante } from "./pagina-do-visitante";
@@ -16,10 +17,11 @@ import { PaginaDoVisitante } from "./pagina-do-visitante";
  * 2. Entrega ao fluxo de autenticação de sempre o DESTINO (a conversa com aquela identidade, com o
  *    cardápio se houver) e a página do visitante:
  *    - já autenticado → o app abre direto na conversa;
- *    - sem sessão → página pública JÁ com a entrada/cadastro de sempre à vista (sem botão no meio do
- *      caminho); ao concluir, o app abre no mesmo destino.
+ *    - sem sessão → vira VISITANTE sozinho e recebe o MESMO app, já na conversa (ver FluxoAutenticacao);
+ *    - se nem isso der (limite por IP, rede) → página pública com a entrada de sempre à vista; ao
+ *      concluir, o app abre no mesmo destino.
  */
-type Estado = { fase: "carregando" } | { fase: "inexistente" } | { fase: "erro"; mensagem: string } | { fase: "pronta"; identidade: IdentidadePublica };
+type Estado = { fase: "carregando" } | { fase: "inexistente" } | { fase: "erro"; mensagem: string } | { fase: "pronta"; identidade: IdentidadePublica; temAgenda: boolean };
 
 export function EntradaPeloLink({ nomeUsuario }: { nomeUsuario: string }) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
@@ -27,9 +29,12 @@ export function EntradaPeloLink({ nomeUsuario }: { nomeUsuario: string }) {
 
   useEffect(() => {
     let ativo = true;
-    void buscarIdentidadePublica(nomeUsuario).then((resposta) => {
+    void buscarIdentidadePublica(nomeUsuario).then(async (resposta) => {
       if (!ativo) return;
-      if (resposta.ok) setEstado({ fase: "pronta", identidade: resposta.dados });
+      // Pessoa com agenda pública (perfil ativo e serviço agendável): o link já abre o "Agendar".
+      const temAgenda = resposta.ok && resposta.dados.tipo === "pessoal" ? await buscarAgendaPublica(resposta.dados.identidadeId).then((agenda) => agenda.ok && agenda.dados.servicos.length > 0) : false;
+      if (!ativo) return;
+      if (resposta.ok) setEstado({ fase: "pronta", identidade: resposta.dados, temAgenda });
       else if (resposta.status === 404) setEstado({ fase: "inexistente" });
       else setEstado({ fase: "erro", mensagem: resposta.mensagem });
     });
@@ -39,11 +44,16 @@ export function EntradaPeloLink({ nomeUsuario }: { nomeUsuario: string }) {
   }, [nomeUsuario, tentativa]);
 
   if (estado.fase === "pronta") {
-    const { identidade } = estado;
+    const { identidade, temAgenda } = estado;
     return (
       <FluxoAutenticacao
         // O destino usa o @usuario CANÔNICO devolvido pelo servidor, não o texto do endereço.
-        destino={{ nomeUsuario: identidade.nomeUsuario, nomeExibicao: identidade.nomeExibicao, abrirCardapio: identidade.temCardapio }}
+        destino={{
+          nomeUsuario: identidade.nomeUsuario,
+          nomeExibicao: identidade.nomeExibicao,
+          abrirCardapio: identidade.temCardapio,
+          ...(temAgenda ? { abrirAgenda: { identidadeId: identidade.identidadeId, nomeExibicao: identidade.nomeExibicao, nomeUsuario: identidade.nomeUsuario } } : {}),
+        }}
         moldura={({ entrada, focarEntrada }) => (
           <>
             <PaginaDoVisitante identidade={identidade} entrada={entrada} aoPedirEntrada={focarEntrada} />

@@ -214,7 +214,7 @@ describe("mensagem para os selecionados pelas conversas de sempre", () => {
 });
 
 describe("tela de busca dentro de Conversas", () => {
-  const intencao: IntencaoProfissional = { servicoId: "0199b000-0000-7000-8000-000000000011", especialidadeId: null, opcaoId: "0199b000-0000-7000-8000-000000000031", rotulo: "Entregador · Moto", exata: true };
+  const intencao: IntencaoProfissional = { servicoId: "0199b000-0000-7000-8000-000000000011", especialidadeId: null, opcaoId: "0199b000-0000-7000-8000-000000000031", termoLivre: null, rotulo: "Entregador · Moto", exata: true };
 
   it("abre pedindo o local da pesquisa; raio padrão 10 km; pesquisar só com local confirmado", () => {
     const html = renderToStaticMarkup(createElement(BuscaProfissionais, { intencao, aoFechar: () => {}, aoAbrirConversa: () => {} }));

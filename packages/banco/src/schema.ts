@@ -45,6 +45,8 @@ export * from "./tabelas/identidades/identidades.js";
 export * from "./tabelas/identidades/preferencias-identidade.js";
 export * from "./tabelas/identidades/excecoes-privacidade.js";
 export * from "./tabelas/identidades/bloqueios-identidade.js";
+export * from "./tabelas/identidades/identidades-visitantes.js";
+export * from "./tabelas/identidades/identidades-oficiais.js";
 export * from "./tabelas/contatos/contatos.js";
 export * from "./tabelas/contatos/relacoes.js";
 export * from "./tabelas/identidades/relacoes.js";
@@ -64,3 +66,12 @@ export * from "./tabelas/territorio/municipios.js";
 export * from "./tabelas/profissionais/taxonomia.js";
 export * from "./tabelas/profissionais/perfis-profissionais.js";
 export * from "./tabelas/profissionais/areas-atuacao.js";
+export * from "./tabelas/profissionais/servicos-oferecidos.js";
+export * from "./tabelas/profissionais/palavras-chave-perfil.js";
+export * from "./tabelas/profissionais/agenda.js";
+
+// Agendamento Jaa (reserva de horário de um serviço oferecido).
+export * from "./tabelas/agendamentos/agendamentos.js";
+export * from "./tabelas/notificacoes/notificacoes.js";
+export * from "./tabelas/notificacoes/dispositivos-push.js";
+export * from "./tabelas/notificacoes/preferencias-push.js";

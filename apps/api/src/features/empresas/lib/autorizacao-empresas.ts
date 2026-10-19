@@ -1,5 +1,6 @@
 import type { Banco } from "@jaa/banco";
-import type { PapelMembroEmpresa } from "@jaa/contratos";
+import { papelMembroEmpresaSchema, type PapelMembroEmpresa } from "@jaa/contratos";
+import { empresaEhOficial } from "../../oficiais/repositorios/repositorio-identidades-oficiais.js";
 import { buscarEmpresaDaIdentidade, buscarPapelDoUsuarioNaEmpresa } from "../repositorios/repositorio-empresas.js";
 
 /**
@@ -48,7 +49,19 @@ export function papelPermite(papel: PapelMembroEmpresa, permissao: PermissaoEmpr
   return PERMISSOES_POR_PAPEL[papel].has(permissao);
 }
 
+// Papéis que têm a permissão (para consultas em massa no banco, ex.: quem recebe o push de uma empresa).
+export function papeisComPermissao(permissao: PermissaoEmpresa): PapelMembroEmpresa[] {
+  return papelMembroEmpresaSchema.options.filter((papel) => papelPermite(papel, permissao));
+}
+
 export type AcessoEmpresa = { empresaId: string; papel: PapelMembroEmpresa };
+
+/*
+ * IDENTIDADE OFICIAL (ex.: Suporte): a empresa técnica por trás dela só serve para OPERAR a identidade
+ * (conversar). Nenhum papel ganha comércio, logística ou edição dela — é aqui, no ponto único, que
+ * produtos, pedidos, entregadores e zonas ficam recusados mesmo para quem contorna a interface.
+ */
+const PERMISSOES_EM_EMPRESA_OFICIAL: ReadonlySet<PermissaoEmpresa> = new Set(["ver-empresa", "operar-identidade-empresarial"]);
 
 // null = sem acesso OU empresa inexistente (quem chama responde 404, sem revelar a diferença).
 export async function autorizarEmpresa(
@@ -58,7 +71,9 @@ export async function autorizarEmpresa(
   permissao: PermissaoEmpresa,
 ): Promise<AcessoEmpresa | null> {
   const papel = await buscarPapelDoUsuarioNaEmpresa(banco, usuarioId, empresaId);
-  return papel && papelPermite(papel, permissao) ? { empresaId, papel } : null;
+  if (!papel || !papelPermite(papel, permissao)) return null;
+  if (!PERMISSOES_EM_EMPRESA_OFICIAL.has(permissao) && (await empresaEhOficial(banco, empresaId))) return null;
+  return { empresaId, papel };
 }
 
 // A conta pode agir como esta identidade EMPRESARIAL? (identidade pessoal: ver autorizacao-identidades)

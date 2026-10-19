@@ -109,7 +109,7 @@ describe("intenção: texto → atividade + opção (sem @)", () => {
   for (const termo of ["motoboy", "moto boy", "moto-boy", "entregador de moto"]) {
     it(`"${termo}" → uma intenção exata: Entregador · Moto`, async () => {
       const resposta = respostaIntencoesProfissionaisSchema.parse((await chamar(pesquisador, "GET", `/profissionais/intencoes?termo=${encodeURIComponent(termo)}`)).corpo);
-      assert.deepEqual(resposta.intencoes, [{ servicoId: ENTREGADOR, especialidadeId: null, opcaoId: MOTO, rotulo: "Entregador · Moto", exata: true }]);
+      assert.deepEqual(resposta.intencoes, [{ servicoId: ENTREGADOR, especialidadeId: null, opcaoId: MOTO, termoLivre: null, rotulo: "Entregador · Moto", exata: true }]);
     });
   }
 

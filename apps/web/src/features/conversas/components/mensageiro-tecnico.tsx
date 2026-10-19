@@ -10,7 +10,10 @@ import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { IconeConversa } from "@/components/ui/icones";
 import { PesquisaJaa } from "@/features/contatos/components/pesquisa-jaa";
 import { useEffect, useState, type ReactNode } from "react";
+import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
+import { useSuporte } from "@/features/suporte/lib/suporte";
 import { BotaoPainelLateral, MestreDetalhe, usePainelRecolhido } from "@/components/navegacao/mestre-detalhe";
+import { exigeConta } from "@/lib/conta-necessaria";
 import { AreaContatos } from "@/features/contatos/components/area-contatos";
 import { useConfirmacaoRecebimento } from "../hooks/use-confirmacao-recebimento";
 import { useDocumentoVisivel } from "../hooks/use-documento-visivel";
@@ -60,8 +63,11 @@ export function MensageiroTecnico({
   aoAbrirPedidos,
   abrirConversaCom,
   abrirCardapioDaSolicitada = false,
+  rascunhoDaSolicitada = null,
   aoAbrirConversaSolicitada,
 }: {
+  // A conversa pedida já abre com este texto no campo de mensagem (ex.: Suporte pela Atividade). Não envia.
+  rascunhoDaSolicitada?: string | null;
   // A conversa pedida veio do Link do Jaa de uma empresa com cardápio: abre com ele à mostra.
   abrirCardapioDaSolicitada?: boolean;
   identidadeId: string;
@@ -90,6 +96,7 @@ export function MensageiroTecnico({
   aoAbrirConversaSolicitada?: (() => void) | undefined;
 }) {
   const lista = useListaConversas();
+  const capacidades = useCapacidadesSessao();
   const documentoVisivel = useDocumentoVisivel();
   useConfirmacaoRecebimento(identidadeId);
 
@@ -182,10 +189,12 @@ export function MensageiroTecnico({
   const [abrindo, setAbrindo] = useState(false);
   // Recorte de leitura da inbox (Todas / Não lidas / Empresas), derivado da lista que já veio.
   const [filtro, setFiltro] = useState<FiltroConversas>("todas");
+  const suporte = useSuporte();
   const itensVisiveis = filtrarConversas(
     lista.itens,
     filtro,
     conversaEmLeituraId,
+    suporte?.identidadeId ?? null,
   );
   const conversasNaoLidas = contarConversasNaoLidas(
     lista.itens,
@@ -197,25 +206,26 @@ export function MensageiroTecnico({
     // Fora do caminho síncrono do efeito: a abertura atualiza estado.
     void Promise.resolve().then(async () => {
       aoAbrirConversaSolicitada?.();
-      await abrirCom(abrirConversaCom, abrirCardapioDaSolicitada);
+      await abrirCom(abrirConversaCom, abrirCardapioDaSolicitada, rascunhoDaSolicitada);
     });
     // Só reage a um NOVO pedido de conversa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirConversaCom]);
 
-  async function abrirCom(nomeUsuario: string, abrirCardapio = false) {
+  async function abrirCom(nomeUsuario: string, abrirCardapio = false, rascunho: string | null = null) {
     setErro(null);
     setAbrindo(true);
     try {
       const aberta = await abrirConversaDireta(nomeUsuario);
       if (!aberta.ok) {
-        setErro(aberta.mensagem);
+        // Visitante na 6ª conversa nova: quem explica é a janela de "Criar conta / Entrar" do app.
+        if (!exigeConta(aberta.codigo)) setErro(aberta.mensagem);
         return;
       }
       const outra: IdentidadeVisivel | undefined =
         aberta.dados.participantes.find((p) => p.identidadeId !== identidadeId);
       if (outra)
-        setConversaAberta({ id: aberta.dados.id, outraIdentidade: outra, ...(abrirCardapio ? { abrirCardapio: true } : {}) });
+        setConversaAberta({ id: aberta.dados.id, outraIdentidade: outra, ...(abrirCardapio ? { abrirCardapio: true } : {}), ...(rascunho ? { rascunho } : {}) });
     } finally {
       setAbrindo(false);
     }
@@ -253,7 +263,7 @@ export function MensageiroTecnico({
               <span data-identidade-em-uso className="block truncate text-sm font-bold">
                 {pessoa.nomeExibicao}
               </span>
-              <span className="block truncate text-xs text-conteudo-suave">@{pessoa.nomeUsuario}</span>
+              <span className="block truncate text-xs text-conteudo-suave">{pessoa.nomeUsuario ? `@${pessoa.nomeUsuario}` : "Visitante · sem conta"}</span>
             </span>
           </>
         )}
@@ -270,7 +280,8 @@ export function MensageiroTecnico({
         <>
           <div className="flex shrink-0 flex-col gap-3 border-b border-borda p-4">
             {/* Uma busca só: pessoas e empresas, contatos primeiro. Tocar no resultado abre a conversa. */}
-            <PesquisaJaa comProfissionais aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />
+            {/* Profissionais (busca geográfica) é recurso de conta: o visitante pesquisa pessoas e empresas. */}
+            <PesquisaJaa comProfissionais={!capacidades.visitante} aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />
 
             <div role="tablist" aria-label="Filtrar conversas" className="flex gap-2">
               {FILTROS_CONVERSAS.map((opcao) => {
@@ -338,6 +349,7 @@ export function MensageiroTecnico({
       aoMensagemExcluidaParaMim={lista.registrarExclusaoParaMim}
       aoConversarCom={(nomeUsuario) => void abrirCom(nomeUsuario)}
       aoAcaoConversa={executarAcaoConversa}
+      {...(capacidades.visitante ? { aoExigirConta: capacidades.exigirConta } : {})}
     />
   ) : (
     <ConversaNaoEscolhida painel={painel} inicio={abrirPainel} />

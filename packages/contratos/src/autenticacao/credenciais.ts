@@ -11,7 +11,7 @@ import * as z from "zod";
  * fica de fora.
  */
 
-export const SENHA_TAMANHO_MINIMO = 8;
+export const SENHA_TAMANHO_MINIMO = 6;
 export const SENHA_TAMANHO_MAXIMO = 128;
 
 export const senhaSchema = z

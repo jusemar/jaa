@@ -1,7 +1,9 @@
 import * as z from "zod";
 import { coordenadasSchema, criarEnderecoEntradaSchema } from "../enderecos/endereco.ts";
 import { poligonoZonaSchema, zonaTemGeometriaValida } from "../entregas/zonas.ts";
+import { agendaDoDonoSchema } from "./agenda.ts";
 import { fusoHorarioSchema, periodoAtendimentoSchema } from "./horarios-atendimento.ts";
+import { servicoOferecidoSchema } from "./servicos-oferecidos.ts";
 
 /*
  * MOTOR PROFISSIONAL (Camada 1, sem IA) — contratos do Perfil Profissional.
@@ -262,6 +264,8 @@ export const atividadeDoPerfilSchema = z.object({
   opcaoIds: z.array(z.uuid()),
   periodos: z.array(periodoAtendimentoSchema),
   permiteAgendamento: z.boolean(),
+  // O que o profissional VENDE nesta atividade (nome, preço, duração), na ordem de exibição.
+  servicosOferecidos: z.array(servicoOferecidoSchema),
 });
 
 export type AtividadeDoPerfil = z.infer<typeof atividadeDoPerfilSchema>;
@@ -316,8 +320,12 @@ export const perfilProfissionalDoDonoSchema = z.object({
   pendencias: z.array(z.enum(PENDENCIAS_PERFIL_PROFISSIONAL)),
   recebeOportunidadesOutrasRegioes: z.boolean(),
   atividades: z.array(atividadeDoPerfilSchema),
+  // "Palavras pelas quais podem me encontrar" (termos livres, do perfil inteiro), como o dono escreveu.
+  palavrasChave: z.array(z.string()),
   base: baseProfissionalDoDonoSchema.nullable(),
   areas: z.array(areaAtuacaoDoDonoSchema),
+  // Regras e bloqueios da agenda (sem reserva ainda). Sempre presente: sem configuração, os padrões.
+  agenda: agendaDoDonoSchema,
 });
 
 export type PerfilProfissionalDoDono = z.infer<typeof perfilProfissionalDoDonoSchema>;

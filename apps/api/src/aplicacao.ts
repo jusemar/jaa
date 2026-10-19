@@ -42,12 +42,19 @@ import { registrarRotasPersonalizacao } from "./features/produtos/rotas/rotas-pe
 import { registrarRotasProdutosAdministracao } from "./features/produtos/rotas/rotas-produtos-administracao.js";
 import { registrarRotasIdentidadePublica } from "./features/perfil/rotas/rotas-identidade-publica.js";
 import { registrarRotasPerfil } from "./features/perfil/rotas/rotas-perfil.js";
+import { registrarRotasAgendamentos } from "./features/agendamentos/rotas/rotas-agendamentos.js";
+import { registrarRotasNotificacoes } from "./features/notificacoes/rotas/rotas-notificacoes.js";
+import { registrarRotasDispositivosPush } from "./features/push/rotas/rotas-dispositivos-push.js";
+import { registrarRotasPreferenciasPush } from "./features/push/rotas/rotas-preferencias-push.js";
+import { comArquivosOficiais, registrarRotasArquivosOficiais } from "./features/oficiais/lib/arquivos-oficiais.js";
+import { registrarRotasSuporte } from "./features/oficiais/rotas/rotas-suporte.js";
 import { registrarRotasBuscaProfissionais } from "./features/profissionais/rotas/rotas-busca-profissionais.js";
 import { registrarRotasPerfilProfissional } from "./features/profissionais/rotas/rotas-perfil-profissional.js";
 import { registrarRotasIdentidades } from "./features/identidades/rotas/rotas-identidades.js";
 import type { CanalEventosMensagens } from "./features/mensagens/lib/eventos-mensagens.js";
 import { registrarRotasMensagens } from "./features/mensagens/rotas/rotas-mensagens.js";
 import { registrarRotasUsuarios } from "./features/usuarios/rotas/rotas-usuarios.js";
+import { registrarRotasVisitantes } from "./features/visitantes/rotas/rotas-visitantes.js";
 import { confiancaNoProxy, type Ambiente } from "./lib/ambiente.js";
 import {
   armazenamentoIndisponivel,
@@ -89,11 +96,13 @@ export async function criarAplicacao({
   eventosEntregas = criarCanalEventosEntregas(),
   geocodificador = geocodificadorIndisponivel,
   motorRotas = criarMotorDeRotas(null),
-  armazenamento = armazenamentoIndisponivel,
+  armazenamento: armazenamentoRecebido = armazenamentoIndisponivel,
   armazenamentoPrivado = armazenamentoPrivadoIndisponivel,
   maximoEmpresasCriadasPorConta = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
   logger,
 }: DependenciasAplicacao) {
+  // Fotos OFICIAIS do Jaaa (ex.: avatar do Suporte) vêm com o projeto e são servidas por esta API.
+  const armazenamento = comArquivosOficiais(armazenamentoRecebido, ambiente.BETTER_AUTH_URL);
   // Atrás do proxy da hospedagem, o IP do cliente vem de X-Forwarded-For — só do trecho confiável.
   const opcoes: FastifyServerOptions = { logger, trustProxy: confiancaNoProxy(ambiente) };
   const servidor = Fastify(opcoes);
@@ -134,6 +143,7 @@ export async function criarAplicacao({
   });
   registrarRotaTesteProtegido(servidor, autenticacao);
   registrarRotasUsuarios(servidor, { banco, autenticacao, armazenamento });
+  registrarRotasVisitantes(servidor, { banco, autenticacao });
   registrarRotasIdentidades(servidor, { banco, autenticacao, armazenamento });
   registrarRotasEmpresas(servidor, { banco, autenticacao, maximoEmpresasCriadasPorConta });
   registrarRotasFuncionamento(servidor, { banco, autenticacao });
@@ -150,6 +160,12 @@ export async function criarAplicacao({
   registrarRotasEnderecos(servidor, { banco, autenticacao, geocodificador });
   registrarRotasPerfilProfissional(servidor, { banco, autenticacao, geocodificador });
   registrarRotasBuscaProfissionais(servidor, { banco, autenticacao, geocodificador });
+  registrarRotasAgendamentos(servidor, { banco, autenticacao, eventosMensagens });
+  registrarRotasNotificacoes(servidor, { banco, autenticacao });
+  registrarRotasDispositivosPush(servidor, { banco, autenticacao });
+  registrarRotasPreferenciasPush(servidor, { banco, autenticacao });
+  registrarRotasSuporte(servidor, { banco, armazenamento });
+  registrarRotasArquivosOficiais(servidor);
   registrarRotasPedidos(servidor, {
     banco,
     autenticacao,

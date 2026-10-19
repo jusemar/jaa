@@ -409,9 +409,11 @@ describe("agendamento é opcional e decidido por serviço", () => {
     assert.deepEqual(permite, { [sp.joaoEletricista as string]: true, [sp.joaoPintor as string]: true, [sp.joaoEntrega as string]: false });
     // Maria nunca mexeu: o padrão é NÃO.
     assert.equal((await lerPerfilProfissionalDoDono(banco, maria.identidadeId))?.servicos[0]?.permiteAgendamento, false);
-    // Permitir não cria reserva: não existe tabela de agenda/reserva nesta etapa.
-    const tabelas = await banco.execute<{ nome: string }>(sql`select table_name as nome from information_schema.tables where table_schema = 'public' and table_name ~ '(agend|reserva)'`);
-    assert.deepEqual(tabelas.rows, []);
+    // Permitir não cria reserva: agendamento só nasce quando um CLIENTE confirma um horário.
+    const reservas = await banco.execute<{ total: number }>(
+      sql`select count(*)::int as total from agendamentos a join perfis_profissionais p on p.id = a.perfil_id where p.identidade_id = ${joao.identidadeId}::uuid`,
+    );
+    assert.equal(reservas.rows[0]?.total, 0);
   });
 
   it("serviço sem agendamento continua sendo encontrado normalmente (Agenda não é obrigatória)", async () => {

@@ -4,6 +4,12 @@ import { describe, it } from "node:test";
 import type { AreaAtuacaoDoDono, AtividadeDoPerfil, CatalogoServicos } from "@jaa/contratos";
 import {
   ETAPAS,
+  copiarHorariosDoDia,
+  destinosDaCopia,
+  avisoPendenciasAtividade,
+  motivoConcluirBloqueado,
+  orientacaoDoBloco,
+  pendenciasDaAtividade,
   alternarOpcao,
   atributosSemEscolha,
   estadoEtapa,
@@ -50,6 +56,7 @@ const atividade = (n: number, catalogoId: number, nome: string): AtividadeDoPerf
   opcaoIds: [],
   periodos: [],
   permiteAgendamento: false,
+  servicosOferecidos: [],
 });
 
 describe("atividades", () => {
@@ -200,7 +207,7 @@ describe("etapas: Base primeiro, com progresso", () => {
   const perfil = (pendencias: Array<"base" | "atividade" | "area">, situacao: "ativo" | "incompleto" | "inativo" = "inativo") => ({ pendencias, situacao });
 
   it("a ordem é Base → Atividades → Área → Resumo", () => {
-    assert.deepEqual(ETAPAS.map((etapa) => etapa.id), ["base", "atividades", "areas", "resumo"]);
+    assert.deepEqual(ETAPAS.map((etapa) => etapa.id), ["base", "atividades", "areas", "agenda", "resumo"]);
     assert.equal(etapaVizinha("base", 1), "atividades");
     assert.equal(etapaVizinha("base", -1), null);
     assert.equal(etapaVizinha("resumo", 1), null);
@@ -217,7 +224,7 @@ describe("etapas: Base primeiro, com progresso", () => {
     const meio = perfil(["area"]);
     assert.deepEqual(
       ETAPAS.map((etapa) => estadoEtapa(meio, etapa.id, "areas")),
-      ["concluida", "concluida", "atual", "pendente"],
+      ["concluida", "concluida", "atual", "concluida", "pendente"],
     );
   });
 });
@@ -245,5 +252,88 @@ describe("resumos compactos", () => {
     const entregador = catalogo.categorias[0]?.servicos[0];
     assert.deepEqual(resumoEscolhas({ especialidadeIds: [], opcaoIds: [id(32), id(31)] }, entregador), ["Moto", "Carro"]);
     assert.deepEqual(resumoEscolhas({ especialidadeIds: [], opcaoIds: [] }, undefined), []);
+  });
+});
+
+describe("Continuar com alteração não salva: dizer ONDE agir", () => {
+  const nada = { escolhas: false, servicos: false, horarios: false };
+
+  it("sem alteração pendente: nada a revelar (o Continuar segue normalmente)", () => {
+    assert.equal(pendenciasDaAtividade("Diarista", nada), null);
+  });
+
+  it("os blocos pendentes saem na ordem da tela, com o nome da atividade", () => {
+    assert.deepEqual(pendenciasDaAtividade("Diarista", { ...nada, horarios: true, escolhas: true }), { atividade: "Diarista", blocos: ["escolhas", "horarios"] });
+  });
+
+  it("o aviso nomeia a atividade e o bloco (não só 'salve ou descarte')", () => {
+    assert.equal(avisoPendenciasAtividade({ atividade: "Diarista", blocos: ["horarios"] }), "Diarista: salve ou descarte as alterações em Horários para continuar.");
+    assert.equal(
+      avisoPendenciasAtividade({ atividade: "Diarista", blocos: ["escolhas", "servicos", "horarios"] }),
+      "Diarista: salve ou descarte as alterações em Especialidades e opções, Serviços oferecidos e Horários para continuar.",
+    );
+    assert.equal(motivoConcluirBloqueado({ atividade: "Diarista", blocos: ["servicos"] }), "Salve ou descarte as alterações em Serviços oferecidos.");
+  });
+
+  it("no bloco destacado, o botão que resolve, com o nome que aparece na tela", () => {
+    assert.match(orientacaoDoBloco("horarios"), /“Salvar horários” ou “Descartar”/);
+    assert.match(orientacaoDoBloco("servicos"), /“Salvar” \(ou “Adicionar”\) ou “Cancelar”/);
+    assert.match(orientacaoDoBloco("escolhas"), /“Salvar” ou “Descartar”/);
+  });
+
+  it("a tela barra a saída, nomeia o bloco e pede para revelar; o editor destaca e leva até ele, sem salvar sozinho", () => {
+    const area = readFileSync(new URL("../components/area-perfil-profissional.tsx", import.meta.url), "utf8");
+    assert.match(area, /avisoPendenciasAtividade\(atividadesPendentes\)/);
+    assert.match(area, /setPedidoRevelar\(\(atual\) => atual \+ 1\)/);
+    assert.doesNotMatch(area, /Salve ou descarte as alterações da atividade\./);
+    const editor = readFileSync(new URL("../components/secao-atividades.tsx", import.meta.url), "utf8");
+    assert.match(editor, /orientacaoDoBloco\(id\)/);
+    assert.match(editor, /scrollIntoView\(/);
+    assert.match(editor, /bloco\(\s*"horarios"/);
+    assert.match(editor, /bloco\(\s*"servicos"/);
+  });
+});
+
+describe("horários: copiar para outros dias", () => {
+  const semana = gradeDosPeriodos([
+    { diaSemana: 1, inicio: "08:30", fim: "12:00" },
+    { diaSemana: 1, inicio: "13:15", fim: "18:00" },
+    { diaSemana: 3, inicio: "09:00", fim: "10:00" },
+  ]);
+
+  it("os dias escolhidos ficam iguais à origem, com os DOIS períodos; os outros não mudam", () => {
+    const copiada = copiarHorariosDoDia(semana, 1, [2, 4, 5]);
+    for (const dia of [1, 2, 4, 5]) assert.deepEqual(copiada[dia], [{ inicio: "08:30", fim: "12:00" }, { inicio: "13:15", fim: "18:00" }], String(dia));
+    assert.deepEqual(copiada[3], [{ inicio: "09:00", fim: "10:00" }], "quarta não escolhida fica como estava");
+    assert.deepEqual([copiada[6], copiada[7]], [[], []], "sábado e domingo continuam fechados");
+  });
+
+  it("copiar um dia fechado fecha os destinos; a origem nunca é alterada; cópias são independentes", () => {
+    const fechada = copiarHorariosDoDia(semana, 6, [3]);
+    assert.deepEqual(fechada[3], []);
+    const copiada = copiarHorariosDoDia(semana, 1, [1, 2]);
+    assert.equal(copiada[1], semana[1], "a origem é a mesma");
+    assert.notEqual(copiada[2]?.[0], copiada[1]?.[0], "cada dia com a sua cópia (editar um não muda o outro)");
+    assert.deepEqual(semana[2], [], "o rascunho original não é mexido");
+  });
+
+  it("o resultado vira os períodos de sempre para salvar (mesma rota de Salvar horários)", () => {
+    const periodos = periodosDaGrade(copiarHorariosDoDia(semana, 1, destinosDaCopia(1).diasUteis));
+    assert.equal(periodos.length, 10, "seg–sex × 2 períodos");
+    assert.ok(periodos.every((periodo) => periodo.diaSemana <= 5));
+  });
+
+  it("destinos: os outros seis; 'Dias úteis' = seg–sex sem a origem", () => {
+    assert.deepEqual(destinosDaCopia(1), { todos: [2, 3, 4, 5, 6, 7], diasUteis: [2, 3, 4, 5] });
+    assert.deepEqual(destinosDaCopia(6).diasUteis, [1, 2, 3, 4, 5]);
+  });
+
+  it("a tela de horários tem a ação, escolhe os dias e só aplica no rascunho", () => {
+    const editor = readFileSync(new URL("../components/editor-horarios.tsx", import.meta.url), "utf8");
+    assert.match(editor, /Copiar para outros dias/);
+    assert.match(editor, /copiarHorariosDoDia\(atual, copiando\.origem, copiando\.destinos\)/);
+    assert.match(editor, /destinosDaCopia\(dia\)\.diasUteis/);
+    assert.match(editor, /Todos os outros/);
+    assert.match(editor, /salvarHorarios\(atividade\.id, \{ periodos: periodosDaGrade\(grade\) \}\)/, "gravar continua sendo Salvar horários");
   });
 });

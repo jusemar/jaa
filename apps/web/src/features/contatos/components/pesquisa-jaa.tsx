@@ -7,12 +7,14 @@ import {
 } from "@jaa/contratos";
 import { useEffect, useRef, useState } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
+import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { IconeBusca, IconeSeta } from "@/components/ui/icones";
 import { BuscaProfissionais } from "@/features/busca-profissionais/components/busca-profissionais";
 import { listarIntencoesProfissionais } from "@/features/busca-profissionais/lib/api-busca-profissionais";
 import { modoDaPesquisa } from "@/features/busca-profissionais/lib/apresentacao-busca";
 import { pesquisarNoJaa, salvarContato } from "../lib/api-contatos";
 import { ROTULO_FILTRO_PESQUISA, filtrosDaPesquisa, organizarResultados, textoSemResultados, type FiltroPesquisa } from "../lib/pesquisa-jaa";
+import { useSuporte } from "@/features/suporte/lib/suporte";
 
 /**
  * PESQUISAR NO JAA — busca única da área de conversas.
@@ -55,6 +57,8 @@ export function PesquisaJaa({
   // Recorte de leitura dos resultados que já vieram: trocar de filtro não consulta nada.
   const [filtro, setFiltro] = useState<FiltroPesquisa>("tudo");
   const requisicaoAtual = useRef(0);
+  // Visitante pesquisa e conversa; SALVAR na agenda é da conta (o servidor recusaria).
+  const { visitante, exigirConta } = useCapacidadesSessao();
 
   // Debounce: digitar não vira uma consulta por tecla.
   const termoProcurado = termo.trim();
@@ -97,6 +101,10 @@ export function PesquisaJaa({
   }, [termoProcurado, termoValido, procurarProfissionais]);
 
   async function salvar(item: ResultadoBusca) {
+    if (visitante) {
+      exigirConta("Para salvar contatos, você precisa de uma conta no Jaaa.");
+      return;
+    }
     setSalvando(item.identidade.identidadeId);
     try {
       const resposta = await salvarContato(item.identidade.identidadeId);
@@ -131,25 +139,30 @@ export function PesquisaJaa({
     }
   }
 
-  const organizados = organizarResultados(resultado, intencoes, filtro);
+  const suporte = useSuporte();
+  const organizados = organizarResultados(resultado, intencoes, filtro, suporte?.identidadeId ?? null);
   const semResultados = resultado !== null && !buscando && organizados.vazio;
 
   return (
     <search className="flex flex-col gap-2">
       {/* Campo suave com o ícone à esquerda, como na referência de UI/UX aprovada. */}
       {/* Mesma superfície clara da navegação; a borda desenha o campo, sem um cinza só daqui. */}
-      <label className="flex min-h-11 items-center gap-2 rounded-jaa-compacto border border-borda bg-superficie px-3 text-conteudo-suave focus-within:ring-2 focus-within:ring-marca/30 sm:min-h-10">
-        <span className="sr-only">Pesquisar no Jaaa</span>
+      {/*
+        Focado, o campo fica IGUAL: sem anel nem contorno verde. É campo de TEXTO, então o cursor
+        piscando já mostra o foco (mesma exceção do compositor: `campo-sem-contorno`, em globals.css).
+      */}
+      <label className="flex min-h-11 items-center gap-2 rounded-jaa-compacto border border-borda bg-superficie px-3 text-conteudo-suave sm:min-h-10">
+        <span className="sr-only">Pesquisar</span>
         <IconeBusca className="h-4 w-4 shrink-0" />
         <input
           type="search"
           name="pesquisaJaa"
           value={termo}
           onChange={(evento) => setTermo(evento.target.value)}
-          placeholder="Pesquisar no Jaaa"
-          aria-label="Pesquisar no Jaaa"
+          placeholder="Pesquisar"
+          aria-label="Pesquisar"
           autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent text-sm text-conteudo outline-none placeholder:text-conteudo-suave"
+          className="campo-sem-contorno min-w-0 flex-1 bg-transparent text-sm text-conteudo outline-none placeholder:text-conteudo-suave"
         />
       </label>
 
@@ -185,7 +198,7 @@ export function PesquisaJaa({
           <p className="px-1 text-xs font-semibold uppercase tracking-wide text-conteudo-suave">Profissionais</p>
           <ul aria-label="Profissionais" className="flex flex-col divide-y divide-borda overflow-hidden rounded-xl border border-borda bg-superficie">
             {organizados.profissionais.map((intencao) => (
-              <li key={`${intencao.servicoId}|${intencao.especialidadeId ?? ""}|${intencao.opcaoId ?? ""}`}>
+              <li key={`${intencao.servicoId ?? ""}|${intencao.especialidadeId ?? ""}|${intencao.opcaoId ?? ""}|${intencao.termoLivre ?? ""}`}>
                 {/* Só o nome da atividade: tocar abre a busca de profissionais (local, raio, pesquisar). */}
                 <button
                   type="button"
@@ -208,6 +221,9 @@ export function PesquisaJaa({
 
       {intencaoAberta && <BuscaProfissionais intencao={intencaoAberta} aoFechar={() => setIntencaoAberta(null)} aoAbrirConversa={aoAbrirConversa} />}
 
+      {organizados.oficiais.length > 0 && (
+        <GrupoResultados titulo="Suporte oficial" itens={organizados.oficiais} aoAbrirConversa={aoAbrirConversa} aoSalvar={(item) => void salvar(item)} salvando={salvando} />
+      )}
       {organizados.empresas.length > 0 && (
         <GrupoResultados titulo="Empresas" itens={organizados.empresas} aoAbrirConversa={aoAbrirConversa} aoSalvar={(item) => void salvar(item)} salvando={salvando} />
       )}

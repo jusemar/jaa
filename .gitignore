@@ -27,3 +27,9 @@ npm-debug.log*
 
 # Binários do aplicativo Android: o APK oficial fica no armazenamento de arquivos, nunca no Git
 *.[aA][pP][kK]
+
+# Firebase (push). A CHAVE DA CONTA DE SERVIÇO é SEGREDO: fica só no EAS, nunca no Git, no app ou em log.
+*firebase-adminsdk*.json
+# Configuração do app no Firebase: entra no binário pelo app.config.ts (local) ou pela variável de
+# ambiente de arquivo GOOGLE_SERVICES_JSON do EAS; não é versionada.
+google-services.json

@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { nomeUsuarioSchema, podeVer, type ErroApi, type IdentidadePublica } from "@jaa/contratos";
+import { podeVer, referenciaNomeUsuarioSchema, type ErroApi, type IdentidadePublica } from "@jaa/contratos";
 import type { FastifyInstance } from "fastify";
 import { buscarEmpresaPublicaPorIdentidade } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
 import { buscarIdentidadeContatavelPorNomeUsuario } from "../../identidades/repositorios/repositorio-identidades.js";
@@ -25,7 +25,8 @@ export function registrarRotasIdentidadePublica(servidor: FastifyInstance, depen
       return resposta.code(404).send(erro);
     };
     const parametros = requisicao.params as { nomeUsuario?: unknown };
-    const nomeUsuario = nomeUsuarioSchema.safeParse(parametros.nomeUsuario);
+    // Referência (só formato): @usuario reservados que existem — como o @suporte oficial — são encontrados.
+    const nomeUsuario = referenciaNomeUsuarioSchema.safeParse(parametros.nomeUsuario);
     // @usuario fora do formato não existe: mesma resposta, sem ensinar o formato a quem sonda.
     if (!nomeUsuario.success) return naoEncontrada();
 

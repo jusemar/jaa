@@ -31,6 +31,7 @@ function mensagem(n: number, estado: EstadoMensagem = "enviada", remetente = EU)
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
   };
 }
@@ -145,5 +146,25 @@ describe("exclusão (tombstone e para mim)", () => {
     let conversa = ocultarMensagem(receberMensagens(conversaVazia, [mensagem(1), mensagem(2)]), idMensagem(1));
     conversa = receberMensagens(conversa, [mensagem(1), mensagem(2), mensagem(3)]);
     assert.equal(estados(conversa), "m2:enviada m3:enviada");
+  });
+});
+
+describe("card de agendamento (receberAtualizacao)", () => {
+  const resumo = (status: "confirmado" | "cancelado", hora: string) => ({ id: "01a0a394-0000-7000-8000-00000000a9e0", status, clienteIdentidadeId: EU, servicoNome: "Corte", data: "2026-10-20", hora, duracaoMinutos: 60, precoCentavos: 4000 });
+  const card = (status: "confirmado" | "cancelado", hora: string): Mensagem => ({ ...mensagem(1, "lida"), tipo: "agendamento", conteudo: "", agendamento: resumo(status, hora) });
+
+  it("o MESMO card passa a mostrar o estado e o horário atuais; respostas continuam citando \"Agendamento\"", () => {
+    const resposta: Mensagem = {
+      ...mensagem(2, "enviada", OUTRO),
+      mensagemRespondida: { id: idMensagem(1), remetente: { identidadeId: EU, nomeExibicao: "Eu" }, tipo: "agendamento", previaConteudo: "Agendamento", conteudoTruncado: false, excluida: false },
+    };
+    let conversa = receberMensagens(conversaVazia, [card("confirmado", "10:00"), resposta]);
+    conversa = receberAtualizacao(conversa, { ...card("confirmado", "11:00"), estado: "enviada" });
+    assert.equal(conversa.mensagens.length, 2);
+    assert.equal(conversa.mensagens[0]?.agendamento?.hora, "11:00");
+    assert.equal(conversa.mensagens[0]?.estado, "lida");
+    conversa = receberAtualizacao(conversa, card("cancelado", "11:00"));
+    assert.equal(conversa.mensagens[0]?.agendamento?.status, "cancelado");
+    assert.equal(conversa.mensagens[1]?.mensagemRespondida?.previaConteudo, "Agendamento");
   });
 });

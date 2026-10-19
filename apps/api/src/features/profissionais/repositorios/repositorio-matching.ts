@@ -9,10 +9,13 @@ import {
   identidades,
   malhasMunicipio,
   opcoesServicoPerfil,
+  palavrasChavePerfil,
   perfisProfissionais,
   periodosAtendimento,
+  servicosOferecidos,
   servicosPerfil,
   servicosProfissionais,
+  termosBuscaServico,
 } from "@jaa/banco/schema";
 import {
   LIMITES_PERFIL_PROFISSIONAL,
@@ -44,11 +47,25 @@ import { eq, inArray, sql, type SQL } from "drizzle-orm";
  * INSTANTE é convertido para dia/hora LOCAIS pelo fuso do perfil (nunca comparado em UTC); um horário
  * SEMANAL ("terça às 15:00") já é local. Início ≤ hora < fim.
  *
+ * TEXTO LIVRE (`termoLivre`, no lugar de `servicoId`): a atividade do perfil entra se o texto
+ * corresponder a QUALQUER uma de quatro fontes — termo do dicionário da atividade (nome/sinônimo), de
+ * uma ESPECIALIDADE/OPÇÃO que o perfil escolheu, ao nome de um SERVIÇO OFERECIDO ATIVO dela, ou a uma
+ * PALAVRA-CHAVE do perfil (que vale para todas as atividades dele). Comparação sempre por
+ * `jaa_normalizar` (sem acento/caixa). Relevância em três níveis, iguais para todas as fontes:
+ * 0 = igual (inclusive grafia compacta), 1 = começo de palavra ("corte" → "Corte + Barba"),
+ * 2 = parecido (trigramas: erro de digitação).
+ *
+ * UM PROFISSIONAL POR LINHA: com várias atividades correspondendo, fica a de melhor relevância. Ordem
+ * final: relevância e, dentro dela, a de sempre (distância, id). Com `servicoId` a relevância é sempre
+ * 0, então a ordem continua exatamente a anterior.
+ *
  * O resultado INTERNO traz a distância exata; o PÚBLICO passa por `paraResultadosPublicos`.
  */
 
 export interface ConsultaMatching {
-  servicoId: string;
+  // Exatamente um dos dois: atividade do catálogo OU texto livre.
+  servicoId?: string | undefined;
+  termoLivre?: string | undefined;
   ponto: PontoGeografico;
   // Todas exigidas (E): "eletricista QUE instala chuveiro".
   especialidadeIds?: string[] | undefined;
@@ -93,6 +110,65 @@ const LIMITE_MAXIMO = 50;
 
 const lista = (ids: string[]) => sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `);
 
+/*
+ * Atividades de perfil (servico_perfil_id) em que o TEXTO aparece, com a relevância (0, 1 ou 2).
+ * `c.padrao` é o texto normalizado com %, _ e \ escapados para LIKE.
+ */
+function correspondenciasDoTexto(termo: string, fontes: "todas" | "do-profissional" = "todas"): SQL {
+  const nivel = (igual: SQL, comecoDePalavra: SQL) => sql`case when ${igual} then 0 when ${comecoDePalavra} then 1 else 2 end`;
+  // Termo do dicionário da atividade, de especialidade ou de opção — esta só para quem a ESCOLHEU.
+  const doCatalogo = sql`
+    select sp.id as servico_perfil_id,
+           ${nivel(sql`t.termo_normalizado = c.n or (c.compacto <> '' and t.termo_compacto = c.compacto)`, sql`t.termo_normalizado like c.padrao || '%'`)} as relevancia
+      from ${termosBuscaServico} t
+      cross join consulta c
+      join ${servicosPerfil} sp on sp.servico_id = t.servico_id
+     where (t.termo_normalizado = c.n or (c.compacto <> '' and t.termo_compacto = c.compacto)
+            or t.termo_normalizado like c.padrao || '%' or t.termo_normalizado % c.n)
+       and (t.especialidade_id is null or exists (
+             select 1 from ${especialidadesServicoPerfil} e where e.servico_perfil_id = sp.id and e.especialidade_id = t.especialidade_id))
+       and (t.opcao_id is null or exists (
+             select 1 from ${opcoesServicoPerfil} o where o.servico_perfil_id = sp.id and o.opcao_id = t.opcao_id))
+    union all`;
+  return sql`
+    with consulta as (
+      select n, regexp_replace(n, '[^a-z0-9]', '', 'g') as compacto,
+             replace(replace(replace(n, '\\', '\\\\'), '%', '\\%'), '_', '\\_') as padrao
+        from (select jaa_normalizar(${termo}) as n) as normalizado
+    )
+    ${fontes === "todas" ? doCatalogo : sql``}
+    select so.servico_perfil_id,
+           ${nivel(sql`so.nome_normalizado = c.n`, sql`(' ' || so.nome_normalizado) like '% ' || c.padrao || '%'`)} as relevancia
+      from ${servicosOferecidos} so
+      cross join consulta c
+     where so.ativo
+       and (so.nome_normalizado = c.n or (' ' || so.nome_normalizado) like '% ' || c.padrao || '%' or c.n <% so.nome_normalizado)
+    union all
+    -- Palavra-chave é do PERFIL: vale para todas as atividades dele.
+    select sp.id,
+           ${nivel(sql`k.termo_normalizado = c.n or (c.compacto <> '' and k.termo_compacto = c.compacto)`, sql`(' ' || k.termo_normalizado) like '% ' || c.padrao || '%'`)}
+      from ${palavrasChavePerfil} k
+      cross join consulta c
+      join ${servicosPerfil} sp on sp.perfil_id = k.perfil_id
+     where k.termo_normalizado = c.n or (c.compacto <> '' and k.termo_compacto = c.compacto)
+        or (' ' || k.termo_normalizado) like '% ' || c.padrao || '%' or c.n <% k.termo_normalizado`;
+}
+
+/**
+ * O texto aparece em algum SERVIÇO OFERECIDO ATIVO ou PALAVRA-CHAVE de um perfil ATIVO? Decide se a
+ * intenção de texto livre é oferecida (sem isso ela repetiria as intenções do catálogo). Não olha
+ * geografia: é só "existe quem fale disso", nenhum dado de perfil sai daqui.
+ */
+export async function textoApareceEmPerfisAtivos(banco: Banco, termo: string): Promise<boolean> {
+  const resultado = await banco.execute<{ existe: boolean }>(sql`
+    select exists (
+      select 1 from (${correspondenciasDoTexto(termo, "do-profissional")}) as x
+        join ${servicosPerfil} sp on sp.id = x.servico_perfil_id
+        join ${perfisProfissionais} p on p.id = sp.perfil_id and p.ativo
+    ) as existe`);
+  return resultado.rows[0]?.existe === true;
+}
+
 // Expressão booleana "o serviço sp atende no horário", avaliada no fuso do perfil p.
 function atendeNoHorarioSql(horario: HorarioConsulta): SQL {
   if ("instante" in horario) {
@@ -112,6 +188,7 @@ function atendeNoHorarioSql(horario: HorarioConsulta): SQL {
 }
 
 export async function buscarProfissionaisCompativeis(banco: Banco, consulta: ConsultaMatching): Promise<ProfissionalCompativel[]> {
+  if ((consulta.servicoId === undefined) === (consulta.termoLivre === undefined)) throw new Error("Informe servicoId OU termoLivre.");
   const ponto = pontoGeografico(consulta.ponto);
   const geometriaPonto = sql`(${ponto})::geometry`;
   const especialidades = consulta.especialidadeIds ?? [];
@@ -136,6 +213,16 @@ export async function buscarProfissionaisCompativeis(banco: Banco, consulta: Con
   }
   if (consulta.excluirIdentidadeId) filtros.push(sql`p.identidade_id <> ${consulta.excluirIdentidadeId}::uuid`);
   const filtrosExtras = filtros.length > 0 ? sql` and ${sql.join(filtros, sql` and `)}` : sql``;
+
+  // Qual atividade do perfil entra, e com que relevância: a do catálogo pedida (0) ou as do texto.
+  const atividades =
+    consulta.servicoId !== undefined
+      ? sql`join ${servicosPerfil} sp on sp.perfil_id = p.id and sp.servico_id = ${consulta.servicoId}::uuid
+            cross join (select 0 as relevancia) m`
+      : sql`join ${servicosPerfil} sp on sp.perfil_id = p.id
+            join (select servico_perfil_id, min(relevancia) as relevancia
+                    from (${correspondenciasDoTexto(consulta.termoLivre ?? "")}) as todas
+                   group by servico_perfil_id) m on m.servico_perfil_id = sp.id`;
 
   const resultado = await banco.execute<{
     perfil_id: string;
@@ -177,23 +264,29 @@ export async function buscarProfissionaisCompativeis(banco: Banco, consulta: Con
         from ${areasAtuacao} a
        where a.modalidade = 'municipio' and a.ativa and a.codigo_ibge in (select codigo_ibge from municipio_do_ponto)
     )
-    select p.id as perfil_id, p.identidade_id, i.nome_exibicao, i.nome_usuario,
-           sp.id as servico_perfil_id, s.id as servico_id, s.nome as servico_nome,
-           b.cidade, b.uf,
-           bool_or(c.por_raio) as coberto_por_raio,
-           ST_Distance((b.ponto)::geography, ${ponto}) as distancia_base_metros,
-           ${atende ?? sql`null::boolean`} as atende_no_horario
-      from cobertura c
-      join ${perfisProfissionais} p on p.id = c.perfil_id and p.ativo
-      join ${identidades} i on i.id = p.identidade_id
-      join ${servicosPerfil} sp on sp.perfil_id = p.id and sp.servico_id = ${consulta.servicoId}::uuid
-      join ${servicosProfissionais} s on s.id = sp.servico_id and s.ativo
-      join ${basesProfissionais} b on b.perfil_id = p.id
-     where (c.todos_os_servicos or exists (
-             select 1 from ${areasAtuacaoServicos} l where l.area_id = c.area_id and l.servico_perfil_id = sp.id))
-           ${filtrosExtras}
-     group by p.id, i.id, sp.id, s.id, b.perfil_id
-     order by distancia_base_metros asc nulls last, p.id
+    select * from (
+      select p.id as perfil_id, p.identidade_id, i.nome_exibicao, i.nome_usuario,
+             sp.id as servico_perfil_id, s.id as servico_id, s.nome as servico_nome,
+             b.cidade, b.uf,
+             bool_or(c.por_raio) as coberto_por_raio,
+             ST_Distance((b.ponto)::geography, ${ponto}) as distancia_base_metros,
+             ${atende ?? sql`null::boolean`} as atende_no_horario,
+             m.relevancia,
+             -- Um profissional uma vez só: fica a atividade de melhor relevância.
+             row_number() over (partition by p.id order by m.relevancia, sp.id) as ordem_no_perfil
+        from cobertura c
+        join ${perfisProfissionais} p on p.id = c.perfil_id and p.ativo
+        join ${identidades} i on i.id = p.identidade_id
+        ${atividades}
+        join ${servicosProfissionais} s on s.id = sp.servico_id and s.ativo
+        join ${basesProfissionais} b on b.perfil_id = p.id
+       where (c.todos_os_servicos or exists (
+               select 1 from ${areasAtuacaoServicos} l where l.area_id = c.area_id and l.servico_perfil_id = sp.id))
+             ${filtrosExtras}
+       group by p.id, i.id, sp.id, s.id, b.perfil_id, m.relevancia
+    ) as candidatos
+     where ordem_no_perfil = 1
+     order by relevancia, distancia_base_metros asc nulls last, perfil_id
      limit ${limite} offset ${deslocamento}`);
 
   return resultado.rows.map((linha) => ({

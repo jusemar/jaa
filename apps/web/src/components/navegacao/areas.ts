@@ -2,6 +2,7 @@ import type { IdentidadeOperavel } from "@jaa/contratos";
 import type { ComponentType, SVGProps } from "react";
 import {
   IconeCaixa,
+  IconeCalendario,
   IconeConversa,
   IconeEntrega,
   IconeMapa,
@@ -45,8 +46,23 @@ export const AREAS_EMPRESARIAIS: AreaApp[] = [
   { id: "perfil", rotulo: "Perfil", Icone: IconePerfil, descricao: "Perfil público da empresa e configurações" },
 ];
 
-export function areasDaIdentidade(identidade: IdentidadeOperavel | null): AreaApp[] {
-  return identidade?.tipo === "empresarial" ? AREAS_EMPRESARIAIS : AREAS_PESSOAIS;
+/*
+ * AGENDA: só para a pessoa com a capacidade `agenda_profissional` (contexto da conta) — logo antes de
+ * Perfil. Não é filtro de segurança: as rotas da agenda autorizam sozinhas.
+ */
+export const AREA_AGENDA: AreaApp = { id: "agenda", rotulo: "Agenda", Icone: IconeCalendario, descricao: "Seus atendimentos, dia a dia" };
+
+/*
+ * Identidade OFICIAL (ex.: Suporte): por baixo é empresarial, mas não vende — só conversa. Sem
+ * pedidos, produtos, logística nem perfil editável (o servidor também recusa tudo isso).
+ */
+export const AREAS_OFICIAIS: AreaApp[] = [{ id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Atendimento do Suporte" }];
+
+export function areasDaIdentidade(identidade: IdentidadeOperavel | null, opcoes: { agenda?: boolean } = {}): AreaApp[] {
+  if (identidade?.tipo === "empresarial") return identidade.oficial ? AREAS_OFICIAIS : AREAS_EMPRESARIAIS;
+  if (!opcoes.agenda) return AREAS_PESSOAIS;
+  const perfil = AREAS_PESSOAIS.findIndex((area) => area.id === "perfil");
+  return [...AREAS_PESSOAIS.slice(0, perfil), AREA_AGENDA, ...AREAS_PESSOAIS.slice(perfil)];
 }
 
 /** Área pedida no endereço, aceita só se existir para a identidade atual (cair em "conversas" é o certo). */

@@ -7,7 +7,7 @@ import { filtrosDaPesquisa, organizarResultados, textoSemResultados } from "./pe
 const id = (n: number) => `${String(n).repeat(8)}-0000-4000-8000-000000000000`;
 const item = (n: number, tipo: "pessoal" | "empresarial", nome: string, ehContato = false) =>
   ({ identidade: { identidadeId: id(n), tipo, nomeExibicao: nome, nomeUsuario: nome.toLowerCase().replace(/\s/g, ""), fotoUrl: null }, apelido: null, ehContato }) as ResultadoBusca;
-const intencao = (rotulo: string) => ({ servicoId: id(9), especialidadeId: null, opcaoId: null, rotulo, exata: false }) as unknown as IntencaoProfissional;
+const intencao = (rotulo: string) => ({ servicoId: id(9), especialidadeId: null, opcaoId: null, termoLivre: null, rotulo, exata: false }) as unknown as IntencaoProfissional;
 
 const resultado = { contatos: [item(1, "pessoal", "Moto Zé", true), item(2, "empresarial", "Moto Peças", true)], externos: [item(3, "empresarial", "Motoboy Express"), item(4, "pessoal", "Motoca Silva")] };
 const intencoes = [intencao("Mototáxi"), intencao("Entregador · Moto")];

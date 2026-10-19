@@ -8,7 +8,7 @@ import {
   type PaginaProfissionaisEncontrados,
 } from "@jaa/contratos";
 import { and, eq, inArray } from "drizzle-orm";
-import { buscarProfissionaisCompativeis, paraResultadosPublicos } from "../repositorios/repositorio-matching.js";
+import { buscarProfissionaisCompativeis, paraResultadosPublicos, textoApareceEmPerfisAtivos } from "../repositorios/repositorio-matching.js";
 import { buscarServicosPorTermo } from "../repositorios/repositorio-taxonomia.js";
 
 // Sem termo exato, no máximo estas sugestões para a pessoa escolher.
@@ -24,9 +24,13 @@ const chave = (item: { servicoId: string; especialidadeId: string | null; opcaoI
  * Entregador + Moto). Se o texto bate EXATAMENTE com algum termo, valem só as intenções exatas;
  * senão, as mais próximas são SUGESTÕES — e continuam várias quando o texto é ambíguo ("moto" pode
  * ser Entregador de moto ou Mototáxi). Quem escolhe é a pessoa, nunca uma prioridade escondida.
+ *
+ * TEXTO LIVRE: se o texto também aparece em serviços oferecidos ou palavras-chave de perfis ativos,
+ * vem mais uma intenção ("“corte” em atividades, serviços e palavras-chave") que procura nas quatro
+ * fontes juntas. Fica depois das exatas do catálogo e antes das sugestões aproximadas.
  */
 export async function resolverIntencoesProfissionais(banco: Banco, termo: string): Promise<IntencaoProfissional[]> {
-  const encontrados = await buscarServicosPorTermo(banco, termo);
+  const [encontrados, temTextoLivre] = await Promise.all([buscarServicosPorTermo(banco, termo), textoApareceEmPerfisAtivos(banco, termo)]);
   const exatos = encontrados.filter((item) => item.prioridade === 0);
   const candidatos = exatos.length > 0 ? exatos : encontrados;
 
@@ -44,16 +48,29 @@ export async function resolverIntencoesProfissionais(banco: Banco, termo: string
   ]);
   const nomes = new Map([...especialidades, ...opcoes].map((linha) => [linha.id, linha.nome]));
 
-  return escolhidos.map((item) => {
+  const doCatalogo: IntencaoProfissional[] = escolhidos.map((item) => {
     const detalhe = (item.especialidadeId && nomes.get(item.especialidadeId)) || (item.opcaoId && nomes.get(item.opcaoId)) || null;
     return {
       servicoId: item.servicoId,
       especialidadeId: item.especialidadeId,
       opcaoId: item.opcaoId,
+      termoLivre: null,
       rotulo: detalhe ? `${item.servicoNome} · ${detalhe}` : item.servicoNome,
       exata: item.prioridade === 0,
     };
   });
+  if (!temTextoLivre) return doCatalogo;
+  const texto = termo.trim().replace(/\s+/g, " ");
+  const livre: IntencaoProfissional = {
+    servicoId: null,
+    especialidadeId: null,
+    opcaoId: null,
+    termoLivre: texto,
+    rotulo: `“${texto}” em atividades, serviços e palavras-chave`,
+    exata: false,
+  };
+  const exatas = doCatalogo.filter((intencao) => intencao.exata);
+  return [...exatas, livre, ...doCatalogo.filter((intencao) => !intencao.exata)];
 }
 
 export type ResultadoBuscaProfissionais =
@@ -62,7 +79,7 @@ export type ResultadoBuscaProfissionais =
   | { tipo: "intencao-invalida" };
 
 /**
- * BUSCA: atividade (+ especialidade/opção) perto do LOCAL DA PESQUISA.
+ * BUSCA: atividade (+ especialidade/opção) — ou TEXTO LIVRE — perto do LOCAL DA PESQUISA.
  *
  * A intenção vem do cliente, então é CONFERIDA de novo aqui: atividade ativa e especialidade/opção
  * ativas DESSA atividade. O matching (uma consulta PostGIS) exige as duas condições geográficas: a
@@ -72,7 +89,22 @@ export type ResultadoBuscaProfissionais =
 export async function buscarProfissionais(banco: Banco, pesquisadorPessoalId: string, entrada: unknown, agora = new Date()): Promise<ResultadoBuscaProfissionais> {
   const dados = buscarProfissionaisEntradaSchema.safeParse(entrada);
   if (!dados.success) return { tipo: "dados-invalidos", mensagem: dados.error.issues[0]?.message ?? "Busca inválida." };
-  const { servicoId, especialidadeId, opcaoId, latitude, longitude, raioKm, pagina } = dados.data;
+  const { servicoId, especialidadeId, opcaoId, termo, latitude, longitude, raioKm, pagina } = dados.data;
+  const comum = {
+    ponto: { latitude, longitude },
+    raioBuscaMetros: raioKm * 1000,
+    horario: { instante: agora },
+    excluirIdentidadeId: pesquisadorPessoalId,
+    // Um a mais que a página: diz se há próxima sem contar tudo.
+    limite: TAMANHO_PAGINA_BUSCA_PROFISSIONAIS + 1,
+    deslocamento: pagina * TAMANHO_PAGINA_BUSCA_PROFISSIONAIS,
+  };
+
+  // Texto livre: as quatro fontes juntas (atividade, especialidade, serviço oferecido, palavra-chave).
+  if (servicoId === undefined) {
+    const compativeis = await buscarProfissionaisCompativeis(banco, { ...comum, termoLivre: termo ?? "" });
+    return paginaDe(banco, compativeis, pagina);
+  }
 
   const [servico] = await banco
     .select({ id: servicosProfissionais.id })
@@ -94,18 +126,16 @@ export async function buscarProfissionais(banco: Banco, pesquisadorPessoalId: st
     if (!opcao) return { tipo: "intencao-invalida" };
   }
 
-  // Um a mais que a página: diz se há próxima sem contar tudo.
   const compativeis = await buscarProfissionaisCompativeis(banco, {
+    ...comum,
     servicoId,
-    ponto: { latitude, longitude },
     especialidadeIds: especialidadeId ? [especialidadeId] : undefined,
     opcaoIds: opcaoId ? [opcaoId] : undefined,
-    raioBuscaMetros: raioKm * 1000,
-    horario: { instante: agora },
-    excluirIdentidadeId: pesquisadorPessoalId,
-    limite: TAMANHO_PAGINA_BUSCA_PROFISSIONAIS + 1,
-    deslocamento: pagina * TAMANHO_PAGINA_BUSCA_PROFISSIONAIS,
   });
+  return paginaDe(banco, compativeis, pagina);
+}
+
+async function paginaDe(banco: Banco, compativeis: Awaited<ReturnType<typeof buscarProfissionaisCompativeis>>, pagina: number): Promise<ResultadoBuscaProfissionais> {
   const itens = await paraResultadosPublicos(banco, compativeis.slice(0, TAMANHO_PAGINA_BUSCA_PROFISSIONAIS));
   const temMais = compativeis.length > TAMANHO_PAGINA_BUSCA_PROFISSIONAIS && pagina + 1 < MAXIMO_PAGINAS_BUSCA_PROFISSIONAIS;
   return { tipo: "encontrados", pagina: { itens, pagina, temMais } };

@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Botao } from "@/components/ui/botao";
-import { Aviso, Carregando, Cartao, EstadoVazio, Secao, SeloEmpresa } from "@/components/ui/superficies";
+import { Aviso, Carregando, Cartao, EstadoVazio, Secao } from "@/components/ui/superficies";
+import { SeloIdentidade } from "@/features/suporte/components/suporte";
 import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco } from "@/constants/theme";
@@ -81,7 +82,7 @@ export function TelaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuari
                       <Texto variante="corpoMedio" numberOfLines={1} style={estilos.encolhe}>
                         {contato.apelido ?? contato.identidade.nomeExibicao}
                       </Texto>
-                      {contato.identidade.tipo === "empresarial" && <SeloEmpresa />}
+                      <SeloIdentidade identidade={contato.identidade} />
                     </View>
                     <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
                       @{contato.identidade.nomeUsuario}

@@ -1,0 +1,27 @@
+import type { Banco } from "@jaa/banco";
+import { agendamentos, historicoAgendamento, mensagens } from "@jaa/banco/schema";
+import { inArray } from "drizzle-orm";
+import { gravarCardDoAgendamento } from "../../src/features/agendamentos/lib/card-na-conversa.js";
+
+/**
+ * Agendamento gravado DIRETO no banco (ex.: um que já começou — a API nunca aceita horário passado),
+ * com o que a confirmação grava junto: histórico e o card na conversa (o banco exige o card no commit).
+ */
+export async function gravarAgendamentoDireto(banco: Banco, valores: typeof agendamentos.$inferInsert, profissionalIdentidadeId: string): Promise<string> {
+  return banco.transaction(async (transacao) => {
+    const [linha] = await transacao.insert(agendamentos).values(valores).returning({ id: agendamentos.id });
+    if (!linha) throw new Error("Agendamento não gravado.");
+    await transacao.insert(historicoAgendamento).values({ agendamentoId: linha.id, evento: "confirmado", autorIdentidadeId: valores.clienteIdentidadeId, autorPapel: "cliente" });
+    const card = await gravarCardDoAgendamento(transacao, { agendamentoId: linha.id, clienteIdentidadeId: valores.clienteIdentidadeId, profissionalIdentidadeId, idCliente: valores.idCliente });
+    if (card !== "gravado") throw new Error("Card do agendamento bloqueado.");
+    return linha.id;
+  });
+}
+
+/** Limpeza: os cards (que referenciam o agendamento) antes dos agendamentos. */
+export async function apagarAgendamentosDosPerfis(banco: Banco, perfilIds: string[]): Promise<void> {
+  if (perfilIds.length === 0) return;
+  const dosPerfis = banco.select({ id: agendamentos.id }).from(agendamentos).where(inArray(agendamentos.perfilId, perfilIds));
+  await banco.delete(mensagens).where(inArray(mensagens.agendamentoId, dosPerfis));
+  await banco.delete(agendamentos).where(inArray(agendamentos.perfilId, perfilIds));
+}

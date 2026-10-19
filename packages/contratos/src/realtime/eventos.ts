@@ -8,6 +8,7 @@ import { painelOperacionalSchema, situacaoOperacionalSchema } from "../entregas/
 import { painelDespachoSchema } from "../entregas/zonas.ts";
 import { acompanhamentoPedidoSchema, posicaoEntregadorSchema } from "../entregas/rastreamento.ts";
 import { filaDoPedidoSchema, saidaEntregaSchema } from "../entregas/saida.ts";
+import { notificacaoSchema } from "../notificacoes/notificacao.ts";
 import { resumoPedidoSchema } from "../pedidos/pedido.ts";
 import {
   EVENTO_DIGITANDO_ATUALIZADO,
@@ -95,6 +96,16 @@ export const eventoMensagensLidasSchema = z.object({
 });
 
 export type EventoMensagensLidas = z.infer<typeof eventoMensagensLidasSchema>;
+
+/**
+ * NOTIFICAÇÃO DO JAAA nova (já persistida), só para a identidade destinatária. É aviso, não mensagem:
+ * não mexe em conversas nem em não lidas de mensagens. Quem estava offline a encontra em `GET /notificacoes`.
+ */
+export const EVENTO_NOTIFICACAO_JAA = "notificacao:jaa";
+
+export const eventoNotificacaoJaaSchema = z.object({ notificacao: notificacaoSchema });
+
+export type EventoNotificacaoJaa = z.infer<typeof eventoNotificacaoJaaSchema>;
 
 /**
  * Status do PEDIDO mudou (empresa avançou ou cancelou), emitido após o commit. Vai só para as
@@ -268,6 +279,7 @@ export interface EventosRealtimeServidorParaCliente {
   [EVENTO_MENSAGEM_EXCLUIDA_PARA_MIM]: (evento: EventoMensagemExcluidaParaMim) => void;
   [EVENTO_CONVERSA_NAO_LIDAS]: (evento: EventoConversaNaoLidas) => void;
   [EVENTO_NOTIFICACAO_NOVA_MENSAGEM]: (evento: EventoNotificacaoNovaMensagem) => void;
+  [EVENTO_NOTIFICACAO_JAA]: (evento: EventoNotificacaoJaa) => void;
   [EVENTO_MENSAGENS_ENTREGUES]: (evento: EventoMensagensEntregues) => void;
   [EVENTO_MENSAGENS_LIDAS]: (evento: EventoMensagensLidas) => void;
   [EVENTO_PEDIDO_STATUS_ATUALIZADO]: (evento: EventoPedidoStatusAtualizado) => void;

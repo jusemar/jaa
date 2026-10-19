@@ -13,7 +13,9 @@ import {
   salvarBaseProfissionalEntradaSchema,
   servicoDoPerfilEntradaSchema,
 } from "@jaa/contratos";
+import { restricaoViolada } from "../repositorios/repositorio-oferta-profissional.js";
 import { servicoAtivo } from "../repositorios/repositorio-taxonomia.js";
+import { RESTRICAO_SERVICO_COM_AGENDAMENTO } from "./gerir-oferta-profissional.js";
 import {
   atualizarPerfil,
   buscarAreaDoPerfil,
@@ -202,11 +204,21 @@ export async function atualizarDetalhesServicoDoPerfil(
   });
 }
 
-export async function removerServicoDoPerfilProfissional(banco: Banco, identidadeId: string, servicoPerfilId: string): Promise<{ tipo: "removido" } | SemPerfil | { tipo: "servico-nao-encontrado" }> {
+export async function removerServicoDoPerfilProfissional(
+  banco: Banco,
+  identidadeId: string,
+  servicoPerfilId: string,
+): Promise<{ tipo: "removido" } | SemPerfil | { tipo: "servico-nao-encontrado" } | { tipo: "atividade-com-agendamentos" }> {
   const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
   if (!perfil) return { tipo: "perfil-nao-encontrado" };
-  // Áreas restritas a este serviço perdem o vínculo (cascata) e passam a não cobrir nada — nunca "tudo".
-  return (await removerServicoDoPerfil(banco, perfil.id, servicoPerfilId)) ? { tipo: "removido" } : { tipo: "servico-nao-encontrado" };
+  try {
+    // Áreas restritas a este serviço perdem o vínculo (cascata) e passam a não cobrir nada — nunca "tudo".
+    return (await removerServicoDoPerfil(banco, perfil.id, servicoPerfilId)) ? { tipo: "removido" } : { tipo: "servico-nao-encontrado" };
+  } catch (erro) {
+    // A cascata chegaria a serviços com agendamento (RESTRICT): o histórico fica, a atividade também.
+    if (restricaoViolada(erro, "23001") === RESTRICAO_SERVICO_COM_AGENDAMENTO) return { tipo: "atividade-com-agendamentos" };
+    throw erro;
+  }
 }
 
 /**

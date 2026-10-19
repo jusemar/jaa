@@ -20,6 +20,8 @@ function textoResumo(capacidade: CapacidadeConta): string {
       return `vínculos ativos: ${capacidade.resumo.vinculosAtivos} · convites pendentes: ${capacidade.resumo.convitesPendentes}`;
     case "perfil_profissional":
       return capacidade.resumo.pendencias.length > 0 ? `pendências: ${capacidade.resumo.pendencias.join(", ")}` : "sem pendências";
+    case "agenda_profissional":
+      return `próximos agendamentos: ${capacidade.resumo.proximos}`;
   }
 }
 

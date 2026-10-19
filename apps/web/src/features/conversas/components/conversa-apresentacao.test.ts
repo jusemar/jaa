@@ -30,6 +30,7 @@ function mensagem(n: number, remetente: string, criadoEm: string, estado: Mensag
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
   };
 }

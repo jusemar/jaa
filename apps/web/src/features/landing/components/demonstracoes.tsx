@@ -109,6 +109,7 @@ function mensagem(conteudo: string, propria: boolean, id: string): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
   };
 }

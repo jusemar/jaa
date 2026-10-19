@@ -70,3 +70,13 @@ describe("criarIdentidadePessoalEntradaSchema", () => {
     }
   });
 });
+
+describe("@usuario reservado: criar × referenciar", () => {
+  it("cadastro recusa @suporte e @ajuda; buscar/abrir conversa aceita quem existe (só formato)", async () => {
+    const { nomeUsuarioSchema, referenciaNomeUsuarioSchema } = await import("./identidade-pessoal.ts");
+    for (const reservado of ["suporte", "@Suporte", "ajuda"]) assert.equal(nomeUsuarioSchema.safeParse(reservado).success, false, reservado);
+    assert.equal(referenciaNomeUsuarioSchema.parse("@Suporte"), "suporte");
+    assert.equal(referenciaNomeUsuarioSchema.safeParse("su").success, false);
+    assert.equal(referenciaNomeUsuarioSchema.safeParse("com espaço").success, false);
+  });
+});

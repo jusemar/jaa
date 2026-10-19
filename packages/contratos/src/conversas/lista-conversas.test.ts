@@ -46,6 +46,7 @@ describe("itemListaConversasSchema", () => {
       criadoEm: "2026-09-15T12:00:00.000Z",
       estado: "enviada",
       pedido: null,
+      agendamento: null,
       anexo: null,
       mensagemRespondida: null,
       editadaEm: null,

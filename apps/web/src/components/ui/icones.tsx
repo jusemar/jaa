@@ -312,6 +312,20 @@ export const IconeOlho = (props: PropsIcone) => (
   </Icone>
 );
 
+export const IconeAjuda = (props: PropsIcone) => (
+  <Icone {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01" />
+  </Icone>
+);
+
+export const IconeSino = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z" />
+    <path d="M10.3 20a2 2 0 0 0 3.4 0" />
+  </Icone>
+);
+
 export const IconeCalendario = (props: PropsIcone) => (
   <Icone {...props}>
     <rect x="3.5" y="5" width="17" height="15.5" rx="2" />

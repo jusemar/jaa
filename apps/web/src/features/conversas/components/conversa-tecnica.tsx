@@ -31,6 +31,7 @@ import {
   IconeCesta,
   IconeConversa,
   IconeEnviar,
+  IconeCalendario,
   IconeLoja,
   IconePedidos,
 } from "@/components/ui/icones";
@@ -65,6 +66,12 @@ import {
   rotuloAutorResposta,
 } from "../lib/respostas";
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
+import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
+import { abrirAgendar, abrirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
+import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
+import { ehSuporte, useSuporte } from "@/features/suporte/lib/suporte";
+import { Folha } from "@/components/ui/folha";
+import { Botao } from "@/components/ui/primitivos";
 import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
 import {
   PainelCarrinho,
@@ -190,6 +197,8 @@ export type ConversaAberta = {
   outraIdentidade: IdentidadeVisivel;
   // Vinda do Link do Jaa de uma empresa com cardápio: a conversa já abre com ele à mostra.
   abrirCardapio?: boolean;
+  // Texto já no campo de mensagem ao abrir (ex.: "Não encontrei minha atividade…"); a pessoa decide enviar.
+  rascunho?: string;
 };
 
 export function ConversaTecnica({
@@ -204,6 +213,7 @@ export function ConversaTecnica({
   aoMensagemExcluidaParaMim,
   aoConversarCom,
   aoAcaoConversa,
+  aoExigirConta,
 }: {
   identidadeId: string;
   // Só identidade PESSOAL compra; a empresa participa da conversa, não faz pedido de si mesma.
@@ -227,6 +237,12 @@ export function ConversaTecnica({
   aoConversarCom?: ((nomeUsuario: string) => void) | undefined;
   // O MESMO executor de ações do menu da lista (limpar, apagar, bloquear/desbloquear).
   aoAcaoConversa?: ((acao: AcaoConversa, alvo: AlvoAcaoConversa) => Promise<string | null>) | undefined;
+  /*
+   * VISITANTE do Link do Jaa (sem conta): o cardápio continua à vista, mas pedir exige conta. Com esta
+   * função, "adicionar" não monta carrinho — explica e oferece criar conta/entrar. O servidor recusa
+   * pedido de visitante de qualquer forma (CONTA_NECESSARIA); isto só evita a tentativa inútil.
+   */
+  aoExigirConta?: ((motivo: string) => void) | undefined;
 }) {
   const [reconciliada, setReconciliada] = useState(conversaVazia);
   const mensagens = reconciliada.mensagens;
@@ -235,7 +251,7 @@ export function ConversaTecnica({
   // Maior marcador de leitura já enviado (ou em envio) por esta aba para esta conversa.
   const leituraConfirmadaRef = useRef<string | null>(null);
   const [proximoCursor, setProximoCursor] = useState<string | null>(null);
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(conversa.rascunho ?? "");
   // Bloqueio de mensagens com a outra PESSOA (servidor é a verdade). Bloquear/desbloquear fica no menu da lista.
   const bloqueio = useBloqueioConversa(conversa.outraIdentidade.identidadeId);
   const bloqueada = bloqueio.situacao !== null && (bloqueio.situacao.euBloqueei || bloqueio.situacao.fuiBloqueado);
@@ -275,6 +291,9 @@ export function ConversaTecnica({
   const campoMensagemRef = useRef<HTMLInputElement>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
+  const suporte = useSuporte();
+  const outraEhLoja = conversa.outraIdentidade.tipo === "empresarial" && !ehSuporte(suporte, conversa.outraIdentidade.identidadeId);
   // Catálogo (consulta de cliente) aberto dentro da conversa com uma empresa.
   const [catalogoAberto, setCatalogoAberto] = useState(
     conversa.abrirCardapio === true && conversa.outraIdentidade.tipo === "empresarial",
@@ -298,13 +317,21 @@ export function ConversaTecnica({
       avisar.erro("Não foi possível copiar a mensagem.");
     }
   }
+  // "Agendar" só aparece agindo como PESSOA, com outra pessoa de agenda pública de verdade (o servidor decide).
+  const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "pessoal" ? conversa.outraIdentidade.identidadeId : null);
+  // Eu tenho Agenda: posso agendar a outra PESSOA como meu cliente (combinamos aqui na conversa).
+  const { agendaPropria = false } = useCapacidadesSessao();
+  const possoAgendarOutro = agendaPropria && tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "pessoal";
+  // Os dois têm agenda: "Agendar" pergunta o sentido.
+  const [escolhaAgendar, setEscolhaAgendar] = useState(false);
   // Perfil da outra identidade, aberto pelo nome/foto do cabeçalho.
   const [perfilAberto, setPerfilAberto] = useState(false);
   const fecharPerfil = useCallback(() => setPerfilAberto(false), []);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
   const podeComprar =
     tipoIdentidade === "pessoal" &&
-    conversa.outraIdentidade.tipo === "empresarial";
+    !aoExigirConta &&
+    outraEhLoja;
   const {
     carrinho,
     adicionar: adicionarAoCarrinho,
@@ -1023,7 +1050,48 @@ export function ConversaTecnica({
           bloqueada={bloqueada}
           acoes={
             <div className="flex items-center gap-1">
-            {outro.tipo === "empresarial" && (
+            {/*
+              "Agendar", no mesmo lugar do cardápio da empresa: marcar COM a outra pessoa (ela tem agenda) e/ou
+              agendá-la na MINHA Agenda (eu tenho). Os dois valem: uma escolha curta decide o sentido.
+            */}
+            {(temAgenda || possoAgendarOutro) && (
+              <BotaoCabecalho
+                ativo={false}
+                titulo="Agendar"
+                dados={{ "data-abrir-agendar": true }}
+                aoClicar={() => {
+                  const pessoa = { identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario };
+                  if (temAgenda && possoAgendarOutro) setEscolhaAgendar(true);
+                  else if (possoAgendarOutro) abrirAgendarCliente(pessoa);
+                  else abrirAgendar(pessoa);
+                }}
+              >
+                <IconeCalendario className="h-5 w-5" />
+              </BotaoCabecalho>
+            )}
+            {escolhaAgendar && (
+              <Folha rotulo="Agendar" titulo="Agendar" aoFechar={() => setEscolhaAgendar(false)}>
+                <div data-escolha-agendar className="flex flex-col gap-2 pb-2">
+                  {[
+                    { rotulo: `${outro.nomeExibicao} na sua Agenda`, abrir: abrirAgendarCliente },
+                    { rotulo: `Marcar horário com ${outro.nomeExibicao}`, abrir: abrirAgendar },
+                  ].map(({ rotulo, abrir }) => (
+                    <Botao
+                      key={rotulo}
+                      aparencia="secundario"
+                      larguraTotal
+                      onClick={() => {
+                        setEscolhaAgendar(false);
+                        abrir({ identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario });
+                      }}
+                    >
+                      {rotulo}
+                    </Botao>
+                  ))}
+                </div>
+              </Folha>
+            )}
+            {outraEhLoja && (
               /*
                 CABEÇALHO SÓ COM ÍCONES: rótulo escrito virava três palavras competindo com o nome da
                 empresa em tela estreita. O significado vai em `aria-label` + `title` (dica ao passar o
@@ -1220,7 +1288,7 @@ export function ConversaTecnica({
         <div
           className={`col-start-1 row-start-1 min-h-0 min-w-0 flex-col xl:flex ${painelPedidoOcupado ? "hidden" : "flex"}`}
         >
-          {catalogoAberto && outro.tipo === "empresarial" ? (
+          {catalogoAberto && outraEhLoja ? (
             <div className="painel-entrando min-h-0 flex-1 overflow-y-auto">
               <CatalogoDaEmpresa
                 identidadeEmpresaId={outro.identidadeId}
@@ -1228,7 +1296,9 @@ export function ConversaTecnica({
                 aoCarregarCatalogo={sincronizarImagens}
                 {...(podeComprar
                   ? { aoAdicionarAoCarrinho: adicionarProduto }
-                  : {})}
+                  : aoExigirConta
+                    ? { aoAdicionarAoCarrinho: () => aoExigirConta("Para fazer um pedido, você precisa de uma conta no Jaaa.") }
+                    : {})}
               />
             </div>
           ) : (

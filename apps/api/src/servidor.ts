@@ -11,10 +11,14 @@ import { criarCanalEventosEntregas } from "./features/entregas/lib/eventos-entre
 import { criarMotorDeRotas } from "./features/entregas/lib/motor-rotas.js";
 import { criarProvedorMapbox } from "./features/entregas/lib/provedores/provedor-mapbox.js";
 import { iniciarRotinaDespacho } from "./features/entregas/lib/rotina-despacho.js";
+import { iniciarRotinaVisitantes } from "./features/visitantes/lib/rotina-visitantes.js";
+import { iniciarRotinaLembretes } from "./features/agendamentos/lib/rotina-lembretes.js";
 import { criarCanalEventosPedidos } from "./features/pedidos/lib/eventos-pedidos.js";
 import { NOMES_VARIAVEIS_ARMAZENAMENTO, carregarAmbiente, situacaoArmazenamentoPrivado, situacaoArmazenamentoPublico } from "./lib/ambiente.js";
 import { criarArmazenamento, criarArmazenamentoPrivado } from "./lib/armazenamento/criar-armazenamento.js";
 import { configurarRealtime } from "./realtime/configurar-realtime.js";
+import { criarProvedorExpo } from "./features/push/lib/provedor-expo.js";
+import { criarServicoPush } from "./features/push/lib/servico-push.js";
 
 const ambiente = carregarAmbiente();
 const conexao = criarConexaoBanco(ambiente.DATABASE_URL);
@@ -86,8 +90,48 @@ configurarRealtime(servidor, {
 const rotinaDespacho = iniciarRotinaDespacho({ banco: conexao.banco, eventosEntregas, motorRotas });
 void rotinaDespacho.executarAgora();
 
+/*
+ * Visitantes do Link do Jaa: 24 h sem atividade e a conta temporária expira (o histórico que outras
+ * pessoas já receberam fica). O prazo vive no banco; esta rotina só limpa o que venceu.
+ */
+const rotinaVisitantes = iniciarRotinaVisitantes({
+  banco: conexao.banco,
+  sessoesEncerradas,
+  aoFalhar: (erro) => servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao expirar visitantes"),
+});
+void rotinaVisitantes.executarAgora();
+
+/*
+ * Lembretes de agendamento (24 h / 1 h antes, para o cliente): o momento vive no banco; esta rotina só
+ * grava e entrega o que já está na hora — uma vez só por ocorrência, mesmo com retry.
+ */
+const rotinaLembretes = iniciarRotinaLembretes({
+  banco: conexao.banco,
+  eventosMensagens,
+  aoFalhar: (erro) => servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao processar lembretes de agendamento"),
+});
+void rotinaLembretes.executarAgora();
+
+/*
+ * PUSH no celular: outro assinante dos avisos que o Jaaa já dá (nova mensagem, agendamento, lembrete).
+ * Desligado por padrão (PUSH_ENTREGA=desativado): nenhuma chamada externa até ser configurado.
+ */
+const servicoPush =
+  ambiente.PUSH_ENTREGA === "expo"
+    ? criarServicoPush({
+        banco: conexao.banco,
+        eventosMensagens,
+        provedor: criarProvedorExpo({ tokenDeAcesso: ambiente.EXPO_ACCESS_TOKEN }),
+        aoFalhar: (erro) => servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao enviar push"),
+      })
+    : null;
+servidor.log.info(`Push no celular: ${servicoPush ? "Expo Push Service" : "desativado (PUSH_ENTREGA)"}.`);
+
 servidor.addHook("onClose", async () => {
   rotinaDespacho.encerrar();
+  rotinaVisitantes.encerrar();
+  rotinaLembretes.encerrar();
+  await servicoPush?.encerrar();
   await conexao.encerrar();
 });
 

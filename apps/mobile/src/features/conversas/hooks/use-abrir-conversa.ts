@@ -13,7 +13,7 @@ export function useAbrirConversa(identidadeId: string) {
   const [erro, setErro] = useState<string | null>(null);
 
   const abrirCom = useCallback(
-    async (nomeUsuario: string) => {
+    async (nomeUsuario: string, rascunho?: string) => {
       setErro(null);
       setAbrindo(true);
       try {
@@ -23,7 +23,7 @@ export function useAbrirConversa(identidadeId: string) {
           return;
         }
         const outra = aberta.dados.participantes.find((participante) => participante.identidadeId !== identidadeId);
-        if (outra) router.push(rotaDaConversa(aberta.dados.id, outra));
+        if (outra) router.push(rotaDaConversa(aberta.dados.id, outra, rascunho));
       } finally {
         setAbrindo(false);
       }

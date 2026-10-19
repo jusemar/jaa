@@ -1,7 +1,8 @@
 import type { Banco } from "@jaa/banco";
 import { anexosMensagem, mensagens, mensagensExcluidasParaIdentidade } from "@jaa/banco/schema";
-import type { AnexoMensagem, EstadoMensagem, MensagemRespondida, ResumoPedido, TipoAudioAceito } from "@jaa/contratos";
+import type { AnexoMensagem, EstadoMensagem, MensagemRespondida, ResumoAgendamentoNaConversa, ResumoPedido, TipoAudioAceito } from "@jaa/contratos";
 import { and, desc, eq, getTableColumns, inArray, isNull, lt, sql, type SQL } from "drizzle-orm";
+import { resumoAgendamentoSql } from "../../agendamentos/repositorios/resumo-agendamento-sql.js";
 import { resumoPedidoSql } from "../../pedidos/repositorios/resumo-pedido-sql.js";
 import { estadoMensagemSql } from "./estado-mensagem-sql.js";
 import { mensagemRespondidaSql, referenciaNaConversaSql } from "./mensagem-respondida-sql.js";
@@ -11,6 +12,8 @@ export type MensagemRegistro = typeof mensagens.$inferSelect & {
   mensagemRespondida: MensagemRespondida | null;
   // Card de pedido: resumo lido do Pedido referenciado (null nas mensagens de texto).
   pedido: ResumoPedido | null;
+  // Card de agendamento: resumo ATUAL lido do Agendamento referenciado (null nos outros tipos).
+  agendamento: ResumoAgendamentoNaConversa | null;
   // Imagem ou áudio: metadados do anexo ATIVO (sem chave). Null em texto, pedido e anexo removido.
   anexo: AnexoMensagem | null;
 };
@@ -40,6 +43,7 @@ export const colunasMensagemCompleta = {
   estado: estadoMensagemSql(),
   mensagemRespondida: mensagemRespondidaSql(),
   pedido: resumoPedidoSql(),
+  agendamento: resumoAgendamentoSql(),
   anexo: anexoSql(),
 };
 
@@ -64,6 +68,7 @@ export function visivelPara(identidadeId: string): SQL {
    * PEDIDO NÃO É CONVERSA PARA A EMPRESA: o card do pedido (tipo "pedido") só existe na conversa de
    * quem o fez — o cliente, que é o remetente. Para a outra identidade ele não é mensagem: não entra
    * no histórico, na lista de conversas nem em prévia; a empresa o recebe na área de Pedidos.
+   * AGENDAMENTO é diferente: o compromisso é dos dois, e o card vale para cliente e profissional.
    */
   // Também some o que a identidade LIMPOU ("Limpar/Apagar conversa"): id <= limpa_ate dela, pela PK.
   return sql`not (${mensagens.tipo} = 'pedido' and ${mensagens.remetenteIdentidadeId} <> ${identidadeId}) and not exists (
@@ -113,7 +118,7 @@ export async function inserirMensagemTexto(
     .onConflictDoNothing({ target: [mensagens.remetenteIdentidadeId, mensagens.idCliente] })
     .returning();
 
-  return mensagem ? { ...mensagem, estado: "enviada", mensagemRespondida, pedido: null, anexo: null } : null;
+  return mensagem ? { ...mensagem, estado: "enviada", mensagemRespondida, pedido: null, agendamento: null, anexo: null } : null;
 }
 
 type Transacao = Parameters<Parameters<Banco["transaction"]>[0]>[0];
@@ -149,7 +154,7 @@ export async function inserirMensagemImagem(
     .returning({ id: anexosMensagem.id });
   if (!anexo) throw new Error("Inserção do anexo não retornou registro.");
 
-  return { ...mensagem, estado: "enviada", mensagemRespondida, pedido: null, anexo: { id: anexo.id, tipo: "imagem", largura: arquivo.largura, altura: arquivo.altura } };
+  return { ...mensagem, estado: "enviada", mensagemRespondida, pedido: null, agendamento: null, anexo: { id: anexo.id, tipo: "imagem", largura: arquivo.largura, altura: arquivo.altura } };
 }
 
 /**
@@ -182,7 +187,7 @@ export async function inserirMensagemAudio(
     .returning({ id: anexosMensagem.id });
   if (!anexo) throw new Error("Inserção do anexo não retornou registro.");
 
-  return { ...mensagem, estado: "enviada", mensagemRespondida, pedido: null, anexo: { id: anexo.id, tipo: "audio", duracaoMs: arquivo.duracaoMs } };
+  return { ...mensagem, estado: "enviada", mensagemRespondida, pedido: null, agendamento: null, anexo: { id: anexo.id, tipo: "audio", duracaoMs: arquivo.duracaoMs } };
 }
 
 /**

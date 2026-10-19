@@ -9,7 +9,7 @@ import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-i
 export default function ConversaScreen() {
   const router = useRouter();
   const { ativa } = useIdentidadeAtiva();
-  const params = useLocalSearchParams<{ id: string; identidadeId?: string; tipo?: string; nomeExibicao?: string; nomeUsuario?: string; previaFotoUrl?: string }>();
+  const params = useLocalSearchParams<{ id: string; identidadeId?: string; tipo?: string; nomeExibicao?: string; nomeUsuario?: string; previaFotoUrl?: string; rascunho?: string }>();
   const tipo = tipoIdentidadeSchema.safeParse(params.tipo);
   const valida = Boolean(params.id && params.identidadeId && params.nomeExibicao && params.nomeUsuario && tipo.success);
 
@@ -30,6 +30,8 @@ export default function ConversaScreen() {
         outraIdentidade: { identidadeId: params.identidadeId as string, tipo: tipo.data, nomeExibicao: params.nomeExibicao as string, nomeUsuario: params.nomeUsuario as string },
         // Só para a primeira pintura; a foto definitiva vem da API (`useIdentidadeDaConversa`).
         previaFotoUrl: previaDaRota(params.previaFotoUrl),
+        // Texto sugerido para o campo de mensagem (nunca enviado sozinho), limitado ao tamanho de uma mensagem.
+        ...(typeof params.rascunho === "string" && params.rascunho ? { rascunho: params.rascunho.slice(0, 4000) } : {}),
       }}
     />
   );

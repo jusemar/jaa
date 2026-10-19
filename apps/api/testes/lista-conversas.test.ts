@@ -339,7 +339,7 @@ describe("isolamento e privacidade", () => {
     for (const item of json.conversas as ItemListaConversas[]) {
       assert.deepEqual(Object.keys(item).sort(), ["atividadeId", "comunicacaoBloqueada", "id", "naoLidas", "outraIdentidade", "tipo", "ultimaMensagem"]);
       assert.deepEqual(Object.keys(item.outraIdentidade).sort(), ["fotoUrl", "identidadeId", "nomeExibicao", "nomeUsuario", "tipo"]);
-      assert.deepEqual(Object.keys(item.ultimaMensagem ?? {}).sort(), ["anexo", "conteudo", "conversaId", "criadoEm", "editadaEm", "estado", "excluidaEm", "id", "mensagemRespondida", "pedido", "remetenteIdentidadeId", "tipo"]);
+      assert.deepEqual(Object.keys(item.ultimaMensagem ?? {}).sort(), ["agendamento", "anexo", "conteudo", "conversaId", "criadoEm", "editadaEm", "estado", "excluidaEm", "id", "mensagemRespondida", "pedido", "remetenteIdentidadeId", "tipo"]);
     }
 
     const contas = await banco.select({ id: users.id, email: users.email }).from(users).where(inArray(users.phoneNumber, TELEFONES_TESTE));

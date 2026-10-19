@@ -75,7 +75,8 @@ export function registrarRotasMensagens(
   servidor: FastifyInstance,
   dependencias: { banco: Banco; autenticacao: Autenticacao; eventosMensagens: CanalEventosMensagens; armazenamentoPrivado: ArmazenamentoPrivado },
 ) {
-  const preHandler = exigirIdentidadeAtuante(dependencias);
+  // O visitante do Link do Jaa conversa como qualquer pessoa: estas rotas o aceitam explicitamente.
+  const preHandler = exigirIdentidadeAtuante(dependencias, { permitirVisitante: true });
 
   servidor.get("/conversas/:conversaId/mensagens", { preHandler }, async (requisicao, resposta) => {
     const { identidadeId } = obterIdentidadeExigida(requisicao);
@@ -400,6 +401,10 @@ export function registrarRotasMensagens(
         return responderMensagemNaoEncontrada(resposta, "Mensagem não encontrada.");
       case "de-outra-identidade":
         return responderMensagemDeOutraIdentidade(resposta);
+      case "nao-excluivel-para-todos": {
+        const erro: ErroApi = { codigo: "MENSAGEM_NAO_EXCLUIVEL_PARA_TODOS", mensagem: "O agendamento continua na conversa para vocês dois. Você pode apagá-lo só para você." };
+        return resposta.code(409).send(erro);
+      }
       case "excluida-para-todos":
         return serializarMensagem(resultado.mensagem);
       case "excluida-para-mim": {

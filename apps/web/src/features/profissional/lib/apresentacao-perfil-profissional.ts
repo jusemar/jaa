@@ -39,6 +39,24 @@ export interface FaixaHorario {
 // Grade em edição: um item por dia, cada um com zero ou mais faixas.
 export type GradeSemanal = Record<number, FaixaHorario[]>;
 
+/**
+ * "Copiar para outros dias": cada dia escolhido fica com os MESMOS períodos de `origem` (cópia própria,
+ * inclusive vários períodos no dia); os dias não escolhidos e a própria origem não mudam. Só mexe no
+ * rascunho — gravar continua sendo "Salvar horários".
+ */
+export function copiarHorariosDoDia(grade: GradeSemanal, origem: number, destinos: readonly number[]): GradeSemanal {
+  const faixas = grade[origem] ?? [];
+  const copia: GradeSemanal = { ...grade };
+  for (const dia of destinos) if (dia !== origem) copia[dia] = faixas.map((faixa) => ({ ...faixa }));
+  return copia;
+}
+
+/** Para onde dá para copiar um dia: os outros seis e o atalho "Dias úteis" (seg–sex, sem a origem). */
+export function destinosDaCopia(origem: number): { todos: number[]; diasUteis: number[] } {
+  const todos = DIAS.map(({ dia }) => dia).filter((dia) => dia !== origem);
+  return { todos, diasUteis: todos.filter((dia) => dia <= 5) };
+}
+
 export function gradeDosPeriodos(periodos: readonly PeriodoAtendimento[]): GradeSemanal {
   const grade: GradeSemanal = {};
   for (const { dia } of DIAS) grade[dia] = [];
@@ -114,6 +132,8 @@ export const ETAPAS = [
   { id: "base", rotulo: "Base" },
   { id: "atividades", rotulo: "Atividades" },
   { id: "areas", rotulo: "Área" },
+  // Opcional (regras e bloqueios com padrões que já valem): nunca é pendência.
+  { id: "agenda", rotulo: "Agenda" },
   { id: "resumo", rotulo: "Resumo" },
 ] as const;
 
@@ -129,6 +149,7 @@ export function etapaConcluida(perfil: PerfilParaEtapas, etapa: Etapa): boolean 
   if (etapa === "base") return !perfil.pendencias.includes("base");
   if (etapa === "atividades") return !perfil.pendencias.includes("atividade");
   if (etapa === "areas") return !perfil.pendencias.includes("area");
+  if (etapa === "agenda") return true;
   return perfil.situacao === "ativo";
 }
 
@@ -242,3 +263,48 @@ export function aplicacaoArea(area: AreaAtuacaoDoDono, atividades: readonly Ativ
 export function podeAtivarMaisAreas(areas: readonly AreaAtuacaoDoDono[]): boolean {
   return areas.filter((area) => area.ativa).length < LIMITES_PERFIL_PROFISSIONAL.maximoAreas;
 }
+
+/* ---------- Alterações não salvas da atividade em edição ---------- */
+
+/*
+ * Cada parte da atividade salva sozinha (escolhas, serviços oferecidos, horários) e "Concluir" não
+ * salva nada. Para sair da etapa com algo pendente, a tela precisa dizer ONDE agir — não só "salve".
+ */
+export type BlocoPendente = "escolhas" | "servicos" | "horarios";
+
+const ORDEM_BLOCOS: readonly BlocoPendente[] = ["escolhas", "servicos", "horarios"];
+
+export const ROTULO_BLOCO_PENDENTE: Record<BlocoPendente, string> = { escolhas: "Especialidades e opções", servicos: "Serviços oferecidos", horarios: "Horários" };
+
+// Os botões que resolvem cada bloco, com os nomes que aparecem na tela.
+const ACOES_DO_BLOCO: Record<BlocoPendente, string> = {
+  escolhas: "“Salvar” ou “Descartar”",
+  servicos: "“Salvar” (ou “Adicionar”) ou “Cancelar” no serviço aberto",
+  horarios: "“Salvar horários” ou “Descartar”",
+};
+
+export interface PendenciasAtividade {
+  atividade: string;
+  blocos: readonly BlocoPendente[];
+}
+
+/** Os blocos com alteração não salva, na ordem em que aparecem na tela; null = nada pendente. */
+export function pendenciasDaAtividade(atividade: string, alterados: Record<BlocoPendente, boolean>): PendenciasAtividade | null {
+  const blocos = ORDEM_BLOCOS.filter((bloco) => alterados[bloco]);
+  return blocos.length > 0 ? { atividade, blocos } : null;
+}
+
+const listaDeNomes = (nomes: readonly string[]) => (nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}`);
+
+/** Aviso ao tentar sair: "Diarista: salve ou descarte as alterações em Horários para continuar." */
+export function avisoPendenciasAtividade({ atividade, blocos }: PendenciasAtividade): string {
+  return `${atividade}: salve ou descarte as alterações em ${listaDeNomes(blocos.map((bloco) => ROTULO_BLOCO_PENDENTE[bloco]))} para continuar.`;
+}
+
+/** O que aparece no próprio bloco destacado: o que falta e qual botão usar. */
+export function orientacaoDoBloco(bloco: BlocoPendente): string {
+  return `Alterações não salvas em ${ROTULO_BLOCO_PENDENTE[bloco]}. Use ${ACOES_DO_BLOCO[bloco]} para continuar.`;
+}
+
+/** Junto do "Concluir" desabilitado: o mesmo motivo, com os blocos. */
+export const motivoConcluirBloqueado = (pendencias: PendenciasAtividade) => `Salve ou descarte as alterações em ${listaDeNomes(pendencias.blocos.map((bloco) => ROTULO_BLOCO_PENDENTE[bloco]))}.`;

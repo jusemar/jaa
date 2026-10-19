@@ -9,9 +9,9 @@ import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagen
  * para o remetente. Retry idempotente não recria a mensagem, logo não notifica de novo; edição e
  * exclusão não são mensagem nova. O estado persistente continua sendo lista + não lidas.
  *
- * Canais: publica `notificacao-nova-mensagem` no canal interno. Hoje o realtime entrega às conexões
- * do destinatário (aviso in-app); push Web/mobile futuro será outro assinante deste mesmo fato,
- * decidindo por conta própria (ex.: só quando não houver conexão ativa), sem mudar esta regra.
+ * Canais: publica `notificacao-nova-mensagem` no canal interno. O realtime entrega às conexões do
+ * destinatário (aviso in-app) e o PUSH (features/push) é outro assinante deste mesmo fato — nenhum
+ * dos dois refaz esta regra.
  */
 export function criarNotificadorNovasMensagens({
   banco,
@@ -27,6 +27,12 @@ export function criarNotificadorNovasMensagens({
   const cancelar = eventosMensagens.inscrever((evento) => {
     if (evento.tipo !== "mensagem-criada") return;
     const { mensagem } = evento;
+    /*
+     * Card de AGENDAMENTO: o aviso é o do próprio Jaaa ("Novo agendamento", na mesma confirmação). O
+     * card continua chegando na conversa (`mensagem:nova`) e contando como não lida; só não gera um
+     * SEGUNDO aviso genérico de mensagem pelo mesmo fato. Os outros tipos seguem iguais.
+     */
+    if (mensagem.tipo === "agendamento") return;
     const destinatarios = evento.destinatariosIdentidadeIds.filter((id) => id !== mensagem.remetenteIdentidadeId);
     if (destinatarios.length === 0) return;
 
@@ -44,6 +50,8 @@ export function criarNotificadorNovasMensagens({
           previaConteudo: caracteres.slice(0, PREVIA_MENSAGEM_RESPONDIDA_TAMANHO_MAXIMO).join(""),
           conteudoTruncado: caracteres.length > PREVIA_MENSAGEM_RESPONDIDA_TAMANHO_MAXIMO,
           criadoEm: mensagem.criadoEm,
+          tipoMensagem: mensagem.tipo,
+          operadorUsuarioId: mensagem.operadorUsuarioId ?? null,
           destinatariosIdentidadeIds: destinatarios,
         });
       } catch (erro) {

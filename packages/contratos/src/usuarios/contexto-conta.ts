@@ -49,8 +49,21 @@ export const capacidadePerfilProfissionalSchema = z.object({
   resumo: z.object({ pendencias: z.array(z.string()) }),
 });
 
+/*
+ * AGENDA PROFISSIONAL (área "Agenda" da pessoa): existe quando o Perfil Profissional tem ao menos uma
+ * atividade com "Permitir agendamento" — ou quando já recebeu agendamentos (atendimentos marcados não
+ * somem da navegação só porque o agendamento foi desligado depois). `ativa` = perfil ativo e com
+ * atividade aceitando agendamento; `inativa` = só há o que já foi marcado. `proximos` = confirmados que
+ * ainda não terminaram. Navegação apenas: cada rota da agenda autoriza sozinha.
+ */
+export const capacidadeAgendaProfissionalSchema = z.object({
+  tipo: z.literal("agenda_profissional"),
+  estado: z.enum(["ativa", "inativa"]),
+  resumo: z.object({ proximos: z.number().int().min(0) }),
+});
+
 // Capacidades que ESTA versão do contrato conhece (é o que a API monta).
-export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema]);
+export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema, capacidadeAgendaProfissionalSchema]);
 
 export type CapacidadeConta = z.infer<typeof capacidadeContaSchema>;
 

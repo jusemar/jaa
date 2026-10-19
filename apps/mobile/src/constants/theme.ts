@@ -20,6 +20,8 @@ export const Cores = {
 
   marca: "#009D72",
   marcaConteudo: "#FFFFFF",
+  // Verde FORTE da marca: fundo cheio com texto branco legível (6,4:1), ex.: dia com horário. `--cor-marca-forte` da Web.
+  marcaForte: "#2D6A4F",
   // Verde claro da marca: balão próprio, seleção, endereço escolhido. Texto escuro sobre ele.
   marcaSuave: "#DDF7D3",
   marcaSuaveConteudo: "#1D2822",
@@ -63,6 +65,10 @@ export const Raio = { bloco: 8, compacto: 6, total: 999 } as const;
 
 // Alvo de toque mínimo no celular (os 44px dos primitivos da Web).
 export const ALTURA_TOQUE = 44;
+
+// Linha da barra do topo, sem a área segura: um alvo de toque com respiro `dois` em cima e embaixo.
+// Fixa de propósito — nada que dependa de texto (nome, tamanho da fonte do sistema) mora nela.
+export const ALTURA_BARRA_TOPO = ALTURA_TOQUE + 2 * Espaco.dois;
 
 // Sombra curta dos cartões (`--sombra-cartao`): separa o card branco do fundo claro sem elevação dramática.
 export const SombraCartao = {

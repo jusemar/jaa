@@ -2,11 +2,13 @@
 
 import type { AtividadeDoPerfil } from "@jaa/contratos";
 import { useEffect, useState } from "react";
-import { IconeCheck, IconeLixeira, IconeMais } from "@/components/ui/icones";
+import { IconeCheck, IconeCopiar, IconeLixeira, IconeMais } from "@/components/ui/icones";
 import { Botao, BotaoIcone } from "@/components/ui/primitivos";
 import {
   DIAS,
   FAIXA_PADRAO,
+  copiarHorariosDoDia,
+  destinosDaCopia,
   erroDoDia,
   gradeDosPeriodos,
   gradeTemErro,
@@ -46,6 +48,8 @@ export function EditorHorarios({
   const [grade, setGrade] = useState<GradeSemanal>(() => gradeDosPeriodos(atividade.periodos));
   const alterado = JSON.stringify(periodosDaGrade(grade)) !== JSON.stringify(periodosDaGrade(gradeDosPeriodos(atividade.periodos)));
   const chave = `horarios-${atividade.id}`;
+  // "Copiar para outros dias": de qual dia e para quais (null = fechado). Só muda o rascunho.
+  const [copiando, setCopiando] = useState<{ origem: number; destinos: number[] } | null>(null);
 
   useEffect(() => {
     aoMudarPendencia(alterado);
@@ -54,7 +58,13 @@ export function EditorHorarios({
   const mudarDia = (dia: number, faixas: FaixaHorario[]) => setGrade((atual) => ({ ...atual, [dia]: faixas }));
   const descartar = () => {
     setGrade(gradeDosPeriodos(atividade.periodos));
+    setCopiando(null);
     setEditando(false);
+  };
+  const aplicarCopia = () => {
+    if (!copiando) return;
+    setGrade((atual) => copiarHorariosDoDia(atual, copiando.origem, copiando.destinos));
+    setCopiando(null);
   };
 
   async function salvar() {
@@ -138,6 +148,58 @@ export function EditorHorarios({
                   <p id={idErro} role="alert" className="text-xs text-perigo">
                     {erro}
                   </p>
+                )}
+                {faixas.length > 0 && copiando?.origem !== dia && (
+                  <Botao
+                    aparencia="discreto"
+                    data-copiar-horarios={dia}
+                    // Só copia um dia válido (o erro dele iria junto).
+                    disabled={erro !== null}
+                    onClick={() => setCopiando({ origem: dia, destinos: [] })}
+                    className="-ml-2 self-start !px-2 text-xs"
+                  >
+                    <IconeCopiar className="h-4 w-4" />
+                    Copiar para outros dias
+                  </Botao>
+                )}
+                {copiando?.origem === dia && (
+                  <div data-copiar-para-dias className="flex flex-col gap-3 rounded-jaa-compacto bg-superficie-suave p-3">
+                    <p className="text-sm text-conteudo">Copiar os horários de {rotulo.toLowerCase()} para:</p>
+                    <div className="grid grid-cols-2 gap-x-3 min-[400px]:grid-cols-3 sm:flex sm:flex-wrap sm:gap-x-4">
+                      {destinosDaCopia(dia).todos.map((destino) => (
+                        <label key={destino} data-destino={destino} className="flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-9">
+                          <input
+                            type="checkbox"
+                            checked={copiando.destinos.includes(destino)}
+                            onChange={(evento) =>
+                              setCopiando({ origem: dia, destinos: evento.target.checked ? [...copiando.destinos, destino] : copiando.destinos.filter((item) => item !== destino) })
+                            }
+                            className="h-5 w-5 shrink-0 accent-[var(--cor-marca)] sm:h-4 sm:w-4"
+                          />
+                          {DIAS.find((item) => item.dia === destino)?.rotulo}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex gap-1">
+                        <Botao aparencia="discreto" data-atalho-dias-uteis onClick={() => setCopiando({ origem: dia, destinos: destinosDaCopia(dia).diasUteis })} className="-ml-2 !px-2 text-xs">
+                          Dias úteis
+                        </Botao>
+                        <Botao aparencia="discreto" data-atalho-todos onClick={() => setCopiando({ origem: dia, destinos: destinosDaCopia(dia).todos })} className="!px-2 text-xs">
+                          Todos os outros
+                        </Botao>
+                      </div>
+                      <div className="flex gap-2">
+                        <Botao aparencia="discreto" onClick={() => setCopiando(null)}>
+                          Cancelar
+                        </Botao>
+                        <Botao data-aplicar-copia disabled={copiando.destinos.length === 0} onClick={aplicarCopia}>
+                          <IconeCheck className="h-4 w-4" />
+                          Aplicar
+                        </Botao>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
               {faixas.length > 0 && proxima && (

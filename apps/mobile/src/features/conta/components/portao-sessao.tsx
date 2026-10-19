@@ -6,8 +6,10 @@ import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco } from "@/constants/theme";
 import { TelaEntrar } from "@/features/autenticacao/components/tela-entrar";
 import { ProvedorIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
+import { ProvedorNotificacoes } from "@/features/notificacoes/components/provedor-notificacoes";
 import { conectarRealtime, desconectarRealtime } from "@/lib/realtime/cliente-realtime";
 import { useContextoConta } from "./provedor-contexto-conta";
+import { ProvedorPush } from "@/features/push/components/provedor-push";
 
 /*
  * PORTÃO DO APP: decide, a partir do contexto central da conta, se a pessoa vê a entrada, o término do
@@ -54,7 +56,15 @@ function SessaoAtiva({ children }: { children: ReactNode }) {
     return () => desconectarRealtime();
   }, []);
 
-  return <ProvedorIdentidadeAtiva>{children}</ProvedorIdentidadeAtiva>;
+  // Avisos do Jaaa (agendamentos) da identidade atuante: um estado só para o app inteiro.
+  return (
+    <ProvedorIdentidadeAtiva>
+      <ProvedorNotificacoes>
+        {/* Push no celular: registro do aparelho, permissão e o toque que abre o contexto certo. */}
+        <ProvedorPush>{children}</ProvedorPush>
+      </ProvedorNotificacoes>
+    </ProvedorIdentidadeAtiva>
+  );
 }
 
 const estilos = StyleSheet.create({

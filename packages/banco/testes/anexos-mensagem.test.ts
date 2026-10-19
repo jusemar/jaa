@@ -87,7 +87,7 @@ after(() => encerrar());
 describe("migrations aplicadas do zero", () => {
   test("enum, tabela, índices e triggers diferidos existem", async () => {
     const valores = (await banco.execute<{ v: string }>(sql`select unnest(enum_range(null::tipo_mensagem))::text as v`)).rows.map((linha) => linha.v);
-    assert.deepEqual(valores, ["texto", "pedido", "imagem", "audio"]);
+    assert.deepEqual(valores, ["texto", "pedido", "imagem", "audio", "agendamento"]);
     const anexo = (await banco.execute<{ v: string }>(sql`select unnest(enum_range(null::tipo_anexo))::text as v`)).rows.map((linha) => linha.v);
     assert.deepEqual(anexo, ["imagem", "audio"]);
 

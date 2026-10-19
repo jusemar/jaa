@@ -16,16 +16,21 @@ import {
 import {
   ETAPAS,
   ROTULO_SITUACAO,
+  avisoPendenciasAtividade,
   descricaoArea,
   estadoEtapa,
   etapaInicial,
   etapaVizinha,
   textoPendencias,
   type Etapa,
+  type PendenciasAtividade,
 } from "../lib/apresentacao-perfil-profissional";
+import { resumoAgenda } from "../lib/agenda-profissional";
 import { executarComFeedback } from "../lib/feedback";
 import { SecaoAreas } from "./secao-areas";
+import { SecaoAgenda } from "./secao-agenda";
 import { SecaoAtividades } from "./secao-atividades";
+import { SecaoPalavrasChave } from "./secao-palavras-chave";
 import { SecaoBase } from "./secao-base";
 import type { Aplicar, PropsEtapa } from "./tipos";
 
@@ -38,7 +43,7 @@ import type { Aplicar, PropsEtapa } from "./tipos";
 
 const TOM_SITUACAO = { ativo: "marca", incompleto: "atencao", inativo: "neutro" } as const;
 
-export function AreaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
+export function AreaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: { aoVoltar: () => void; etapaInicial?: Etapa | undefined }) {
   // undefined = carregando; null = ainda não ativou.
   const [perfil, setPerfil] = useState<PerfilProfissionalDoDono | null | undefined>(undefined);
   const [catalogo, setCatalogo] = useState<CatalogoServicos | null>(null);
@@ -46,8 +51,11 @@ export function AreaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
   // Último erro de uma ação: além do toast, fica visível na tela até a próxima ação dar certo.
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [pendente, setPendente] = useState<string | null>(null);
-  const [etapaEscolhida, setEtapaEscolhida] = useState<Etapa | null>(null);
-  const [atividadesPendentes, setAtividadesPendentes] = useState(false);
+  // Vindo do atalho "Configurar agenda" (área Agenda), abre direto na etapa pedida.
+  const [etapaEscolhida, setEtapaEscolhida] = useState<Etapa | null>(etapaPedida ?? null);
+  const [atividadesPendentes, setAtividadesPendentes] = useState<PendenciasAtividade | null>(null);
+  // Sobe a cada tentativa de sair com alteração não salva: o bloco pendente se destaca e a página rola até ele.
+  const [pedidoRevelar, setPedidoRevelar] = useState(0);
 
   useEffect(() => {
     let ativo = true;
@@ -76,7 +84,10 @@ export function AreaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
     return resposta.dados.perfil;
   }, []);
 
-  const aoMudarPendenciasAtividades = useCallback((valor: boolean) => setAtividadesPendentes(valor), []);
+  const aoMudarPendenciasAtividades = useCallback((pendencias: PendenciasAtividade | null) => {
+    setAtividadesPendentes(pendencias);
+    if (!pendencias) setPedidoRevelar(0);
+  }, []);
 
   const cabecalho = (
     <div className="flex items-center gap-2">
@@ -118,8 +129,10 @@ export function AreaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
   function irPara(destino: Etapa) {
     if (destino === etapa) return;
     // Sair de Atividades com alteração não salva perderia o que foi feito: avisa em vez de sair.
+    // Diz ONDE agir: o aviso nomeia o bloco, e a página leva até ele (nada é salvo nem descartado sozinho).
     if (etapa === "atividades" && atividadesPendentes) {
-      avisar.alerta("Salve ou descarte as alterações da atividade.");
+      avisar.alerta(avisoPendenciasAtividade(atividadesPendentes));
+      setPedidoRevelar((atual) => atual + 1);
       return;
     }
     setErroAcao(null);
@@ -136,7 +149,7 @@ export function AreaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
       {cabecalho}
 
       <nav aria-label="Etapas do perfil profissional">
-        <ol className="grid grid-cols-4 gap-1">
+        <ol className="grid grid-cols-5 gap-1">
           {ETAPAS.map((item, indice) => {
             const estado = estadoEtapa(perfil, item.id, etapa);
             return (
@@ -168,8 +181,14 @@ export function AreaPerfilProfissional({ aoVoltar }: { aoVoltar: () => void }) {
 
       <div>
         {etapa === "base" && <SecaoBase {...props} />}
-        {etapa === "atividades" && <SecaoAtividades {...props} catalogo={catalogo} aoMudarPendencias={aoMudarPendenciasAtividades} />}
+        {etapa === "atividades" && (
+          <div className="flex flex-col gap-6">
+            <SecaoAtividades {...props} catalogo={catalogo} aoMudarPendencias={aoMudarPendenciasAtividades} revelarPendencia={pedidoRevelar} />
+            <SecaoPalavrasChave {...props} />
+          </div>
+        )}
         {etapa === "areas" && <SecaoAreas {...props} />}
+        {etapa === "agenda" && <SecaoAgenda {...props} aoIrParaAtividades={() => irPara("atividades")} />}
         {etapa === "resumo" && <SecaoResumo {...props} aoIrPara={irPara} />}
       </div>
 
@@ -209,6 +228,7 @@ function SecaoResumo({ perfil, aplicar, pendente, aoIrPara }: PropsEtapa & { aoI
       etapa: "atividades",
     },
     { rotulo: "Área de atuação", valor: areasAtivas.map(descricaoArea).join(" · ") || "Nenhuma", ok: areasAtivas.length > 0, etapa: "areas" },
+    { rotulo: "Agenda", valor: resumoAgenda(perfil.agenda), ok: true, etapa: "agenda" },
   ];
 
   return (

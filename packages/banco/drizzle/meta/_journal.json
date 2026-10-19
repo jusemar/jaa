@@ -358,6 +358,104 @@
       "when": 1791560068787,
       "tag": "0050_biometria_do_dispositivo",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1792079627614,
+      "tag": "0051_identidades_visitantes",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1792101793792,
+      "tag": "0052_servicos_oferecidos_e_palavras_chave",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1792105467000,
+      "tag": "0053_agenda_configuracao_e_bloqueios",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1792109020227,
+      "tag": "0054_agendamentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1792110422776,
+      "tag": "0055_gestao_de_agendamentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1792115857509,
+      "tag": "0056_card_de_agendamento_na_conversa",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1792118838022,
+      "tag": "0057_notificacoes_e_lembretes",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1792141880371,
+      "tag": "0058_prazo_de_alteracao_pelo_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1792144705274,
+      "tag": "0059_card_enviado_por_quem_marcou",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1792179438137,
+      "tag": "0060_identidades_oficiais",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792185435882,
+      "tag": "0061_dispositivos_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1792245132318,
+      "tag": "0062_preferencias_push",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1792249841004,
+      "tag": "0063_catalogo_ampliado_profissional",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1792333283097,
+      "tag": "0064_passo_horarios_agenda",
+      "breakpoints": true
     }
   ]
 }

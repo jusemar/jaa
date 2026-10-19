@@ -17,6 +17,8 @@ import { assinarConversaEmLeitura, obterConversaEmLeitura } from "../lib/convers
 import { FILTROS_CONVERSAS, ROTULO_FILTRO_CONVERSAS, contarConversasNaoLidas, filtrarConversas, type FiltroConversas } from "../lib/lista-conversas";
 import { AcoesDaConversa, type AcaoConversa, type AlvoAcaoConversa } from "./acoes-conversa";
 import { ListaConversas } from "./lista-conversas";
+import { useSuporte } from "@/features/suporte/lib/suporte";
+import { CartaoAvisosNoCelular } from "@/features/push/components/avisos-no-celular";
 
 /*
  * CONVERSAS — a tela principal do Jaa, porta do `MensageiroTecnico` da Web no formato de celular: a
@@ -57,7 +59,8 @@ export function TelaConversas({ identidadeId }: { identidadeId: string; tipoIden
   const [alvoAcoes, setAlvoAcoes] = useState<ItemListaConversas | null>(null);
   // Recorte de leitura da inbox (Todas / Não lidas / Empresas), derivado da lista que já veio.
   const [filtro, setFiltro] = useState<FiltroConversas>("todas");
-  const itensVisiveis = filtrarConversas(lista.itens, filtro, conversaEmLeituraId);
+  const suporte = useSuporte();
+  const itensVisiveis = filtrarConversas(lista.itens, filtro, conversaEmLeituraId, suporte?.identidadeId ?? null);
   const conversasNaoLidas = contarConversasNaoLidas(lista.itens, conversaEmLeituraId);
 
   // Ações do menu da conversa (toque longo): executa no servidor e reflete na lista.
@@ -96,6 +99,8 @@ export function TelaConversas({ identidadeId }: { identidadeId: string; tipoIden
             );
           })}
         </View>
+
+        <CartaoAvisosNoCelular />
 
         {abrindo && (
           <Texto variante="pequeno" cor="conteudoSuave">
