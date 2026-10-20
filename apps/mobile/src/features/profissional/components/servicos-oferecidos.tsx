@@ -1,6 +1,6 @@
 import { LIMITES_SERVICOS_OFERECIDOS, type AtividadeDoPerfil, type ServicoOferecido, type UnidadeDuracao } from "@jaa/contratos";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
@@ -39,6 +39,8 @@ export function ServicosOferecidos({
   aoMudarPendencia: (pendente: boolean) => void;
 }) {
   const [abertoEscolhido, setAberto] = useState<string | null>(null);
+  // Prévia do Agendar (o que o cliente vê): fechada por padrão, para não alongar a página.
+  const [previaAberta, setPreviaAberta] = useState(false);
   const [rascunho, setRascunho] = useState<RascunhoServico>(RASCUNHO_SERVICO_VAZIO);
   const servicos = atividade.servicosOferecidos;
   // Derivado: serviço excluído (ou que sumiu na releitura) fecha o formulário sozinho.
@@ -67,49 +69,93 @@ export function ServicosOferecidos({
     <FormularioServico atividadeId={atividade.id} servico={servico} rascunho={rascunho} aoMudar={setRascunho} aplicar={aplicar} pendente={pendente} aoFechar={() => setAberto(null)} />
   );
 
+  const ativos = servicos.filter((servico) => servico.ativo);
+
   return (
     <View style={estilos.bloco}>
-      <Texto variante="corpoForte">Serviços oferecidos</Texto>
-      <Texto cor="conteudoSuave">O que você faz nesta atividade, com preço e duração.</Texto>
+      <View style={estilos.cabecalho}>
+        <View style={estilos.flex}>
+          <Texto variante="corpoForte">Serviços oferecidos</Texto>
+          <Texto cor="conteudoSuave">O que você faz nesta atividade, com preço e duração. O cliente vê esta lista, nesta ordem.</Texto>
+        </View>
+        {aberto === null && !noLimite && <Botao rotulo="Novo serviço" compacto disabled={pendente !== null} onPress={() => abrir(null)} />}
+      </View>
 
-      {servicos.length === 0 && aberto !== "novo" && <Texto cor="conteudoSuave">Nenhum serviço ainda. Exemplo: Corte — R$ 40,00 — 1 h.</Texto>}
+      {aberto === "novo" && <View style={[estilos.item, estilos.itemAberto]}>{formulario(null)}</View>}
+
+      {servicos.length === 0 && aberto !== "novo" && (
+        <View style={estilos.vazio}>
+          <Texto variante="corpoForte">Nenhum serviço ainda</Texto>
+          <Texto cor="conteudoSuave">Cadastre o que você vende nesta atividade: nome, preço e duração. Exemplo: Corte — R$ 40,00 — 1 h.</Texto>
+        </View>
+      )}
 
       {servicos.map((servico, indice) => (
-        <View key={servico.id} style={estilos.item}>
+        <View key={servico.id} style={[estilos.item, aberto === servico.id && estilos.itemAberto, !servico.ativo && aberto !== servico.id && estilos.itemInativo]}>
           {aberto === servico.id ? (
             formulario(servico)
           ) : (
             <View style={estilos.linha}>
-              <View style={estilos.flex}>
+              <View>
+                <BotaoMover nome={servico.nome} sentido="subir" desabilitado={indice === 0 || pendente !== null || aberto !== null} aoTocar={() => void mover(indice, -1)} />
+                <BotaoMover nome={servico.nome} sentido="descer" desabilitado={indice === servicos.length - 1 || pendente !== null || aberto !== null} aoTocar={() => void mover(indice, 1)} />
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Editar ${servico.nome}`} disabled={aberto !== null} onPress={() => abrir(servico)} style={estilos.flex}>
                 <View style={estilos.nome}>
-                  <Texto variante="corpoMedio" cor={servico.ativo ? "conteudo" : "conteudoSuave"}>
+                  <Texto variante="corpoForte" cor={servico.ativo ? "conteudo" : "conteudoSuave"}>
                     {servico.nome}
                   </Texto>
                   {!servico.ativo && <Selo rotulo="Desativado" />}
                 </View>
-                <Texto>{precoEDuracao(servico)}</Texto>
                 {servico.descricao && (
-                  <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={2}>
+                  <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
                     {servico.descricao}
                   </Texto>
                 )}
-              </View>
-              <BotaoMover nome={servico.nome} sentido="subir" desabilitado={indice === 0 || pendente !== null || aberto !== null} aoTocar={() => void mover(indice, -1)} />
-              <BotaoMover nome={servico.nome} sentido="descer" desabilitado={indice === servicos.length - 1 || pendente !== null || aberto !== null} aoTocar={() => void mover(indice, 1)} />
+                <Texto>{precoEDuracao(servico)}</Texto>
+              </Pressable>
+              <Switch
+                value={servico.ativo}
+                disabled={pendente !== null || aberto !== null}
+                onValueChange={(ativo) => void aplicar(editarServicoOferecido(atividade.id, servico.id, { ativo }), { sucesso: ativo ? `${servico.nome} ativado` : `${servico.nome} desativado`, chave: `servico-${servico.id}-ativo` })}
+                trackColor={{ true: Cores.marca, false: Cores.borda }}
+                thumbColor={Cores.superficie}
+                accessibilityLabel={`${servico.nome} ativo`}
+              />
             </View>
           )}
-          {aberto !== servico.id && <Botao rotulo="Editar" aparencia="secundario" compacto disabled={aberto !== null} onPress={() => abrir(servico)} />}
         </View>
       ))}
 
-      {aberto === "novo" && <View style={estilos.item}>{formulario(null)}</View>}
+      {aberto === null && noLimite && <Texto cor="conteudoSuave">Máximo de {LIMITES_SERVICOS_OFERECIDOS.maximoPorAtividade} serviços nesta atividade.</Texto>}
 
-      {aberto === null &&
-        (noLimite ? (
-          <Texto cor="conteudoSuave">Máximo de {LIMITES_SERVICOS_OFERECIDOS.maximoPorAtividade} serviços nesta atividade.</Texto>
-        ) : (
-          <Botao rotulo="Adicionar serviço" aparencia="secundario" compacto disabled={pendente !== null} onPress={() => abrir(null)} />
-        ))}
+      {/* Prévia com os dados de verdade: o que aparece ao tocar em "Agendar" na conversa. */}
+      {servicos.length > 0 && (
+        <View style={estilos.previa}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: previaAberta }} onPress={() => setPreviaAberta((atual) => !atual)} style={estilos.linha}>
+            <Texto variante="corpoMedio" style={estilos.flex}>
+              Prévia: o que o cliente vê ao tocar em Agendar
+            </Texto>
+            <Icone nome={previaAberta ? "recolher" : "expandir"} tamanho={18} />
+          </Pressable>
+          {previaAberta && (
+            <View style={estilos.previaCartao}>
+              {ativos.map((servico) => (
+                <View key={servico.id} style={estilos.linha}>
+                  <Texto style={estilos.flex}>{servico.nome}</Texto>
+                  <Texto cor="conteudoSuave">{precoEDuracao(servico)}</Texto>
+                </View>
+              ))}
+              {ativos.length === 0 && <Texto cor="conteudoSuave">Nenhum serviço ativo.</Texto>}
+              {!atividade.permiteAgendamento && (
+                <Texto variante="pequeno" cor="aviso">
+                  Agendamento desligado nesta atividade: o cliente não vê estes serviços no Agendar.
+                </Texto>
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -287,6 +333,12 @@ function CampoDuracao({
 const estilos = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   bloco: { alignItems: "stretch", gap: Espaco.dois },
+  cabecalho: { alignItems: "flex-start", flexDirection: "row", gap: Espaco.dois },
+  itemAberto: { borderColor: Cores.marca },
+  itemInativo: { backgroundColor: Cores.superficieSuave },
+  vazio: { alignItems: "center", borderColor: Cores.borda, borderRadius: Raio.bloco, borderStyle: "dashed", borderWidth: 1, gap: Espaco.um, padding: Espaco.cinco },
+  previa: { backgroundColor: Cores.conversaFundo, borderRadius: Raio.bloco, gap: Espaco.dois, padding: Espaco.tres },
+  previaCartao: { backgroundColor: Cores.superficie, borderRadius: Raio.bloco, gap: Espaco.dois, padding: Espaco.tres },
   item: { alignItems: "flex-start", borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, gap: Espaco.dois, padding: Espaco.tres },
   linha: { alignItems: "center", alignSelf: "stretch", flexDirection: "row", gap: Espaco.um },
   nome: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },

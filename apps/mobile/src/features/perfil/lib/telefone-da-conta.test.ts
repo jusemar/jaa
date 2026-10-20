@@ -37,7 +37,7 @@ describe("tela do telefone: mesmas rotas da Web, sem fluxo paralelo", () => {
     assert.ok(perfil.includes('<Secao titulo="Conta e segurança"'));
     const ordem = ["<FormularioTelefone />", "<FormularioEmail />", "<FormularioSenha />"].map((parte) => perfil.indexOf(parte));
     assert.ok(ordem.every((posicao) => posicao >= 0) && ordem[0]! < ordem[1]! && ordem[1]! < ordem[2]!, String(ordem));
-    for (const secao of ['"Meu perfil"', 'titulo="Seu link público"', 'titulo="Status"', 'titulo="Privacidade"', 'titulo="Perfil profissional"', 'titulo="Minhas empresas"', "<MinhasEmpresas />", "<SobreApp />"]) assert.ok(perfil.includes(secao), secao);
+    for (const secao of ['"Meu perfil"', 'titulo="Seu link público"', 'titulo="Status"', 'titulo="Privacidade"', '<EntradaPerfilProfissional />', 'titulo="Minhas empresas"', "<MinhasEmpresas />", "<SobreApp />"]) assert.ok(perfil.includes(secao), secao);
   });
 
   it("o servidor confere o número ANTES do SMS, e só a confirmação grava o telefone", () => {

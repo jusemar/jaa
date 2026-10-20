@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { IdentidadeOperavel } from "@jaa/contratos";
+import type { CapacidadeConta, IdentidadeOperavel } from "@jaa/contratos";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AREAS_EMPRESARIAIS, AREAS_PESSOAIS, areaValida, areasDaIdentidade } from "./areas.ts";
+import { AREAS_EMPRESARIAIS, AREAS_OFICIAIS, AREAS_PESSOAIS, MAXIMO_ITENS_BARRA, areaValida, areasDaIdentidade, capacidadesDeNavegacao, dividirBarraInferior } from "./areas.ts";
 import { NavegacaoApp } from "./navegacao-app.tsx";
 
 const texto = (html: string) => html.replace(/<[^>]+>/g, "").replace(/ /g, " ");
@@ -18,6 +18,12 @@ const empresarial: IdentidadeOperavel = {
   empresa: { id: "cccccccc-0000-4000-8000-000000000000", slug: "pizzaria-bh", papel: "proprietario" },
 };
 void empresarial;
+const oficial: IdentidadeOperavel = { ...empresarial, nomeUsuario: "suporte", oficial: "suporte" };
+
+const entregador = (estado: "ativa" | "pendente"): CapacidadeConta => ({ tipo: "entregador_empresa", estado, resumo: { vinculosAtivos: estado === "ativa" ? 1 : 0, convitesPendentes: estado === "pendente" ? 1 : 0 } });
+const perfilProfissional = (estado: "ativa" | "pendente" | "inativa"): CapacidadeConta => ({ tipo: "perfil_profissional", estado, resumo: { pendencias: [] } });
+const agenda = (estado: "ativa" | "inativa"): CapacidadeConta => ({ tipo: "agenda_profissional", estado, resumo: { proximos: 0 } });
+const ids = (capacidades: CapacidadeConta[] | null, identidade: IdentidadeOperavel = pessoal) => areasDaIdentidade(identidade, capacidadesDeNavegacao(capacidades)).map((area) => area.id);
 
 describe("áreas do aplicativo", () => {
   it("o menu depende de quem a pessoa está sendo agora", () => {
@@ -43,6 +49,70 @@ describe("áreas do aplicativo", () => {
     assert.equal(areaValida(AREAS_PESSOAIS, null), "conversas");
     // Área de empresa pedida enquanto se age como pessoa não abre: a API recusaria de qualquer forma.
     assert.equal(areaValida(AREAS_PESSOAIS, "pedidos"), "conversas");
+  });
+});
+
+describe("áreas pelas capacidades da conta", () => {
+  it("pessoa comum: só o mensageiro e o Perfil (Entregas não aparece sem motivo)", () => {
+    assert.deepEqual(ids([]), ["conversas", "contatos", "perfil"]);
+  });
+
+  it("Entregas aparece com entregador_empresa ATIVA e também PENDENTE (o convite precisa ser encontrado)", () => {
+    assert.deepEqual(ids([entregador("ativa")]), ["conversas", "contatos", "entregas", "perfil"]);
+    assert.deepEqual(ids([entregador("pendente")]), ["conversas", "contatos", "entregas", "perfil"]);
+  });
+
+  it("sem conseguir ler o contexto, Entregas continua à vista (falha nunca esconde um convite)", () => {
+    assert.deepEqual(ids(null), ["conversas", "contatos", "entregas", "perfil"]);
+  });
+
+  it("Profissional aparece com o Perfil Profissional em qualquer estado (é onde se conclui, pausa ou retoma)", () => {
+    for (const estado of ["ativa", "pendente", "inativa"] as const) assert.deepEqual(ids([perfilProfissional(estado)]), ["conversas", "contatos", "profissional", "perfil"], estado);
+  });
+
+  it("Agenda continua aparecendo com agenda_profissional (ativa, ou só com atendimentos já marcados)", () => {
+    assert.deepEqual(ids([perfilProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "profissional", "agenda", "perfil"]);
+    assert.ok(ids([perfilProfissional("inativa"), agenda("inativa")]).includes("agenda"));
+  });
+
+  it("todas juntas, na ordem: mensageiro, operação, Profissional/Agenda e Perfil por último", () => {
+    assert.deepEqual(ids([entregador("ativa"), perfilProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "entregas", "profissional", "agenda", "perfil"]);
+  });
+
+  it("empresa continua com a navegação empresarial e a oficial só com Conversas, tenha a CONTA o que tiver", () => {
+    const todas = [entregador("ativa"), perfilProfissional("ativa"), agenda("ativa")];
+    assert.deepEqual(areasDaIdentidade(empresarial, capacidadesDeNavegacao(todas)), AREAS_EMPRESARIAIS);
+    assert.deepEqual(areasDaIdentidade(oficial, capacidadesDeNavegacao(todas)), AREAS_OFICIAIS);
+  });
+});
+
+describe("barra inferior: no máximo 5 posições, nada some", () => {
+  const todas = areasDaIdentidade(pessoal, { entregas: true, profissional: true, agenda: true });
+
+  it("até 5 áreas cabem inteiras; 6 viram 4 + Mais", () => {
+    assert.equal(MAXIMO_ITENS_BARRA, 5);
+    assert.deepEqual(dividirBarraInferior(AREAS_EMPRESARIAIS).excedentes, []);
+    const { visiveis, excedentes } = dividirBarraInferior(todas);
+    assert.equal(visiveis.length + 1, MAXIMO_ITENS_BARRA);
+    assert.deepEqual(visiveis.map((area) => area.id), ["conversas", "contatos", "entregas", "agenda"], "mensageiro e operação ficam à mão");
+    assert.deepEqual(excedentes.map((area) => area.id), ["profissional", "perfil"], "configuração vai para Mais");
+    assert.deepEqual([...visiveis, ...excedentes].map((area) => area.id).sort(), todas.map((area) => area.id).sort(), "nenhuma área se perde");
+  });
+
+  it("Conversas nunca sai da barra", () => {
+    const muitas = [...todas, { ...todas[1]!, id: "extra-1" }, { ...todas[1]!, id: "extra-2" }];
+    assert.equal(dividirBarraInferior(muitas).visiveis[0]?.id, "conversas");
+  });
+
+  it("na tela: a barra tem no máximo 5 itens, com 'Mais'; a coluna do desktop mostra todas", () => {
+    const html = renderToStaticMarkup(createElement(NavegacaoApp, { areas: todas, areaAtiva: "perfil", aoAbrir: () => {} }));
+    const barra = html.slice(html.lastIndexOf("<nav"));
+    const coluna = html.slice(0, html.lastIndexOf("<nav"));
+    assert.equal(barra.match(/data-area="/g)?.length, MAXIMO_ITENS_BARRA);
+    assert.ok(barra.includes('data-area="mais"'));
+    // A área aberta está no "Mais": é ele que fica marcado na barra.
+    assert.match(barra, /data-area="mais" aria-current="page"/);
+    for (const area of todas) assert.ok(coluna.includes(`data-area="${area.id}"`), area.id);
   });
 });
 

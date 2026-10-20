@@ -1,6 +1,6 @@
 "use client";
 
-import type { ContaAtual } from "@jaa/contratos";
+import type { CapacidadeConta, ContaAtual } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MensageiroTecnico } from "@/features/conversas/components/mensageiro-tecnico";
 import { useAvisosMensagens } from "@/features/conversas/hooks/use-avisos-mensagens";
@@ -12,8 +12,10 @@ import { useIdentidadeAtiva } from "@/features/identidades/hooks/use-identidade-
 import { AreaPedidosEmpresa } from "@/features/pedidos/components/area-pedidos-empresa";
 import { usePedidosAguardando } from "@/features/pedidos/hooks/use-pedidos-aguardando";
 import { AreaPerfil } from "@/features/perfil/components/area-perfil";
-import { AreaAgenda } from "@/features/agenda/components/area-agenda";
-import { contaTemAgenda } from "@/features/agenda/lib/api-agenda";
+import { AreaAgenda, type SecaoAgenda } from "@/features/agenda/components/area-agenda";
+import { AreaPerfilProfissional } from "@/features/profissional/components/area-perfil-profissional";
+import type { SecaoProfissional } from "@/features/profissional/lib/apresentacao-perfil-profissional";
+import { buscarCapacidadesDaConta } from "@/lib/capacidades-conta";
 import { SinoAvisos } from "@/features/notificacoes/components/sino-avisos";
 import { avisar } from "@/components/ui/avisos";
 import { BotaoAjuda } from "@/features/suporte/components/ajuda";
@@ -29,8 +31,8 @@ import type { DestinoDoLink } from "@/features/link/lib/link-do-jaa";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { ouvirAbrirAgendar, ouvirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
 import { lerPendente, limparPendente, type AgendamentoPendente, type ClienteDoAgendar, type ProfissionalDoAgendar } from "@/features/agendar/lib/fluxo-agendar";
-import { areaValida, areasDaIdentidade } from "./areas";
-import { ProvedorCapacidades, RecursoComConta, TITULO_CONTA_NECESSARIA, type CapacidadesSessao } from "./capacidades-sessao";
+import { areaValida, areasDaIdentidade, capacidadesDeNavegacao } from "./areas";
+import { ProvedorCapacidades, TITULO_CONTA_NECESSARIA, type CapacidadesSessao } from "./capacidades-sessao";
 import { NavegacaoApp } from "./navegacao-app";
 
 /*
@@ -45,6 +47,10 @@ import { NavegacaoApp } from "./navegacao-app";
  *
  * A área aberta vive no ENDEREÇO (#pedidos). Assim o F5 volta para onde a pessoa estava, o botão
  * "voltar" do navegador funciona e um link leva direto à tela certa.
+ *
+ * As áreas da PESSOA seguem as CAPACIDADES da conta (`/conta/contexto`): Entregas, Profissional e
+ * Agenda só aparecem para quem as tem (`areas.ts`). Perfil é onde se DESCOBRE e ativa o Perfil
+ * Profissional; a gestão dele é a área Profissional.
  *
  * VISITANTE do Link do Jaa: é ESTE mesmo app (mesma navegação, conversas, pesquisa, Perfil, Empresas,
  * Perfil profissional), não uma tela à parte. O que muda são as CAPACIDADES (`capacidades-sessao`):
@@ -142,22 +148,31 @@ export function AppJaa({
   }, []);
 
   /*
-   * Área AGENDA: pela capacidade `agenda_profissional` do contexto da conta (só navegação). Relida a cada
-   * troca de área — ligar "Permitir agendamento" no Perfil profissional faz a Agenda aparecer ao sair dele.
+   * CAPACIDADES da conta (só navegação). Relidas a cada troca de área — ativar o Perfil Profissional ou
+   * ligar "Permitir agendamento" faz Profissional/Agenda aparecerem ao sair da tela. `undefined` = ainda
+   * lendo; `null` = não deu para ler (aí Entregas continua à vista: uma falha nunca esconde um convite).
    */
-  const [temAgenda, setTemAgenda] = useState(false);
+  const [capacidadesConta, setCapacidadesConta] = useState<CapacidadeConta[] | null | undefined>(undefined);
   const pessoaComConta = identidades.ativa?.tipo === "pessoal" && visitante === null;
   useEffect(() => {
     if (!pessoaComConta) return;
     let ativo = true;
-    void contaTemAgenda().then((tem) => ativo && setTemAgenda(tem));
+    void buscarCapacidadesDaConta().then((lidas) => ativo && setCapacidadesConta(lidas));
     return () => {
       ativo = false;
     };
   }, [pessoaComConta, areaPedida]);
-  // Atalho "Configurar agenda": abre o Perfil profissional já na etapa Agenda (só nessa ida a Perfil).
-  const [perfilNaAgenda, setPerfilNaAgenda] = useState(false);
-  const areas = areasDaIdentidade(identidades.ativa, { agenda: pessoaComConta && temAgenda });
+  const navegacao = pessoaComConta && capacidadesConta !== undefined ? capacidadesDeNavegacao(capacidadesConta) : {};
+  const temAgenda = Boolean(navegacao.agenda);
+  const areas = areasDaIdentidade(identidades.ativa, {
+    ...navegacao,
+    // Sem Perfil Profissional ainda, a área abre quando a pessoa pede (o "Ativar" do Perfil): é lá que ele nasce.
+    profissional: pessoaComConta && (Boolean(navegacao.profissional) || areaPedida === "profissional"),
+  });
+  // "Alterar horários" (Agenda → Regras) abre a área Profissional já nas Atividades (só nessa ida).
+  const [secaoProfissionalPedida, setSecaoProfissionalPedida] = useState<SecaoProfissional | undefined>(undefined);
+  // "Regras da agenda" (na atividade) abre a Agenda já em Regras (só nessa ida).
+  const [secaoAgendaPedida, setSecaoAgendaPedida] = useState<SecaoAgenda | undefined>(undefined);
   // A pessoa com Agenda também agenda os SEUS clientes (pela conversa ou pela área Agenda).
   const agendaPropria = pessoaComConta && temAgenda;
   const eu = identidades.ativa?.tipo === "pessoal" ? identidades.ativa : null;
@@ -171,7 +186,8 @@ export function AppJaa({
   const areaAtiva = areaValida(areas, areaPedida);
 
   function abrir(id: string) {
-    setPerfilNaAgenda(false);
+    setSecaoProfissionalPedida(undefined);
+    setSecaoAgendaPedida(undefined);
     setAreaPedida(id);
     if (typeof window !== "undefined") window.location.hash = id;
   }
@@ -382,20 +398,31 @@ export function AppJaa({
             <div data-area-de-trabalho className="min-h-0 flex-1 overflow-y-auto bg-superficie px-4 pb-24 pt-4 md:px-8 md:pb-10">
               {/* Produtos tem tela de duas colunas (formulário + prévia do cliente): precisa de mais largura. */}
               <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" ? "max-w-6xl" : "max-w-3xl"}`}>
-                {areaAtiva === "entregas" &&
-                  (visitante ? (
-                    <Secao titulo="Entregas">
-                      <RecursoComConta titulo="Entregue para empresas no Jaaa" descricao="Receba convites de empresas, fique disponível e acompanhe as entregas atribuídas a você." />
-                    </Secao>
-                  ) : (
-                    <AreaMinhasEntregas aoAbrirConversa={abrirConversaCom} />
-                  ))}
+                {areaAtiva === "entregas" && pessoaComConta && <AreaMinhasEntregas aoAbrirConversa={abrirConversaCom} />}
+
+                {areaAtiva === "profissional" && pessoaComConta && (
+                  <AreaPerfilProfissional
+                    key={secaoProfissionalPedida ?? "profissional"}
+                    secaoInicial={secaoProfissionalPedida}
+                    pessoa={eu ? { nomeExibicao: euNome, nomeUsuario: euUsuario } : undefined}
+                    {...(temAgenda
+                      ? {
+                          aoAbrirRegrasAgenda: () => {
+                            abrir("agenda");
+                            setSecaoAgendaPedida("regras");
+                          },
+                        }
+                      : {})}
+                  />
+                )}
 
                 {areaAtiva === "agenda" && pessoaComConta && (
                   <AreaAgenda
-                    aoConfigurar={() => {
-                      abrir("perfil");
-                      setPerfilNaAgenda(true);
+                    key={secaoAgendaPedida ?? "agenda"}
+                    secaoInicial={secaoAgendaPedida}
+                    aoAbrirProfissional={() => {
+                      abrir("profissional");
+                      setSecaoProfissionalPedida("atividades");
                     }}
                   />
                 )}
@@ -406,7 +433,7 @@ export function AppJaa({
                     // Visitante que acabou de criar a conta mantém a identidade: a chave muda para reler o perfil de verdade.
                     key={`${ativa.identidadeId}:${visitante ? "visitante" : "conta"}`}
                     ehEmpresa={ehEmpresa}
-                    abrirProfissionalNaAgenda={perfilNaAgenda}
+                    aoAbrirProfissional={() => abrir("profissional")}
                     visitante={visitante}
                     {...(ativa.tipo === "empresarial"
                       ? { horarios: <HorariosDeFuncionamento key={ativa.empresa.id} empresaId={ativa.empresa.id} /> }

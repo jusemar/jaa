@@ -5,10 +5,13 @@ import {
   PLACEHOLDER_OBSERVACAO_CLIENTE,
   avisoDoMes,
   navegacaoDoMes,
+  diaTocavel,
+  situacaoDoDia,
+  mesesDoCalendario,
+  avisoDiasDepoisDaJanela,
   textoLimiteDaJanela,
   candidatosACliente,
   chaveDoMes,
-  diaTocavel,
   VALIDADE_PENDENTE_MS,
   dentroDaJanela,
   etapaAposRecusa,
@@ -21,7 +24,6 @@ import {
   rotuloMes,
   salvarPendente,
   semanasDoMes,
-  situacaoDoDia,
   type AgendamentoPendente,
 } from "./fluxo-agendar";
 
@@ -214,9 +216,32 @@ describe("calendário: trocar de mês", () => {
   const calendario = readFileSync(new URL("../components/calendario.tsx", import.meta.url), "utf8");
   const fluxo = readFileSync(new URL("../components/fluxo-agendar.tsx", import.meta.url), "utf8");
 
-  it("janela de um mês só (ex.: 7 dias, 18–25/10): sem setas — nada de seta que parece clicável e não faz nada", () => {
+  it("janela de um mês só (ex.: 7 dias, 18–25/10): as setas CONTINUAM à vista; dá para ver o mês seguinte, todo fora do período", () => {
     assert.deepEqual(mesesDaJanela("2026-10-18", "2026-10-25"), [{ ano: 2026, mes: 10 }]);
-    assert.equal(navegacaoDoMes(0, 1).mostrar, false);
+    assert.deepEqual(mesesDoCalendario("2026-10-18", "2026-10-25"), [
+      { ano: 2026, mes: 10 },
+      { ano: 2026, mes: 11 },
+    ]);
+    assert.deepEqual(navegacaoDoMes(0, 2), { mostrar: true, anterior: false, proximo: true });
+    assert.deepEqual(navegacaoDoMes(1, 2), { mostrar: true, anterior: true, proximo: false });
+    // Mesmo com um mês só, a seta aparece (desabilitada), nunca some.
+    assert.equal(navegacaoDoMes(0, 1).mostrar, true);
+    assert.deepEqual(mesesDoCalendario("2026-12-20", "2026-12-31").at(-1), { ano: 2027, mes: 1 }, "virada de ano");
+  });
+
+  it("no mês seguinte à janela os dias ficam fora do período (desabilitados) e o aviso diz que é o LIMITE de marcação", () => {
+    assert.equal(situacaoDoDia("2026-11-05", "2026-10-19", "2026-10-26", new Set(["2026-11-05"])), "fora");
+    assert.equal(diaTocavel(situacaoDoDia("2026-11-05", "2026-10-19", "2026-10-26", new Set())), false);
+    assert.equal(avisoDoMes({ ano: 2026, mes: 11 }, new Set(), false, "2026-10-26"), "Fora do período de agendamento: as marcações vão até 26/10.");
+    // Mesmo antes da resposta do servidor: o mês está inteiro fora, não "sem horário".
+    assert.equal(avisoDoMes({ ano: 2026, mes: 11 }, null, false, "2026-10-26"), "Fora do período de agendamento: as marcações vão até 26/10.");
+  });
+
+  it("janela até 26/10: 27–31 são 'fora do período' pela JANELA (não por ocupação) e a tela explica", () => {
+    for (const dia of ["27", "28", "29", "30", "31"]) assert.equal(situacaoDoDia(`2026-10-${dia}`, "2026-10-19", "2026-10-26", new Set([`2026-10-${dia}`])), "fora", dia);
+    assert.equal(avisoDiasDepoisDaJanela({ ano: 2026, mes: 10 }, "2026-10-26"), "Depois de 26/10 os dias ficam fora do período: ainda não abrem para marcação.");
+    assert.equal(avisoDiasDepoisDaJanela({ ano: 2026, mes: 10 }, "2026-10-31"), null, "a janela vai até o fim do mês: nada a explicar");
+    assert.equal(avisoDiasDepoisDaJanela({ ano: 2026, mes: 11 }, "2026-10-26"), null, "mês sem o limite");
   });
 
   it("janela de dois meses: no 1º só a próxima; no último só a anterior (limites reais)", () => {
@@ -224,6 +249,14 @@ describe("calendário: trocar de mês", () => {
     assert.deepEqual(navegacaoDoMes(0, 2), { mostrar: true, anterior: false, proximo: true });
     assert.deepEqual(navegacaoDoMes(1, 2), { mostrar: true, anterior: true, proximo: false });
     assert.deepEqual(navegacaoDoMes(1, 3), { mostrar: true, anterior: true, proximo: true });
+  });
+
+  it("na tela: as duas setas são sempre desenhadas (nada de espaço vazio no lugar delas) e o mês extra entra no calendário", () => {
+    assert.ok(calendario.includes('{seta("anterior")}') && calendario.includes('{seta("proximo")}'));
+    assert.ok(!calendario.includes("navegacao.mostrar ?"));
+    assert.ok(calendario.includes("disabled={!navegacao[lado]}"), "nas pontas a seta fica desabilitada, não some");
+    assert.ok(calendario.includes("avisoDiasDepoisDaJanela(mes, ultimaData)"));
+    assert.ok(fluxo.includes("mesesDoCalendario(agenda.primeiraData, agenda.ultimaData)"));
   });
 
   it("o limite da janela fica escrito sob o mês", () => {

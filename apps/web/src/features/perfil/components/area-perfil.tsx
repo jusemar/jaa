@@ -19,7 +19,6 @@ import { avisar } from "@/components/ui/avisos";
 import { Aviso, Botao, CampoSelecao, CampoTexto, CampoTextoLongo, Cartao, Carregando, Secao } from "@/components/ui/primitivos";
 import { executarComFeedback } from "@/features/profissional/lib/feedback";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFoto, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
-import { AreaPerfilProfissional } from "@/features/profissional/components/area-perfil-profissional";
 import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
 import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { LinkDoJaa } from "@/features/link/components/link-do-jaa";
@@ -33,7 +32,8 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  *   Perfil              → quem eu sou (foto, nome, frase, link) e como estou (status);
  *   Privacidade         → quem vê o quê;
  *   Conta e segurança   → como eu entro (telefone, e-mail, senha, PIN) — só da pessoa;
- *   Perfil profissional → o que eu ofereço — só da pessoa;
+ *   Perfil profissional → a ENTRADA da capacidade (ativar, continuar, abrir) — só da pessoa; a gestão
+ *                         completa é a área Profissional;
  *   Agendamentos        → os horários que EU marquei com profissionais — só da pessoa;
  *   Minhas empresas     → as empresas desta conta — só da pessoa;
  *   Horários            → quando a empresa recebe pedidos — só da empresa.
@@ -68,11 +68,11 @@ export function AreaPerfil({
   empresas,
   horarios,
   visitante = null,
-  abrirProfissionalNaAgenda = false,
+  aoAbrirProfissional,
 }: {
   ehEmpresa: boolean;
-  // Atalho "Configurar agenda" (área Agenda): abre direto o Perfil profissional na etapa Agenda.
-  abrirProfissionalNaAgenda?: boolean;
+  // Leva à área Profissional, onde o Perfil Profissional é criado, configurado e administrado.
+  aoAbrirProfissional?: (() => void) | undefined;
   // Sessão de visitante: o que ele é vem de `/usuarios/eu`; nada de perfil é pedido ao servidor.
   visitante?: VisitanteAtual | null;
   /** "Minhas empresas" da conta (pessoa) e "Horários de funcionamento" (empresa): montados por quem conhece a conta/empresa. */
@@ -91,7 +91,6 @@ export function AreaPerfil({
   const [campos, setCampos] = useState<CamposPerfilEditados | null>(() => (visitante ? camposDe(perfilDoVisitante(visitante)) : null));
   const [salvandoPerfil, setSalvandoPerfil] = useState(false);
   // Perfil profissional abre DENTRO de Perfil (sem item novo no menu); só para a pessoa.
-  const [profissionalAberto, setProfissionalAberto] = useState(abrirProfissionalNaAgenda);
 
   const ehVisitante = visitante !== null;
   useEffect(() => {
@@ -153,8 +152,6 @@ export function AreaPerfil({
     void executarComFeedback(salvarPrivacidade({ [campo]: valor } as never), "Preferência salva", avisar)
       .then((resposta) => aplicar(resposta, "Preferência salva."));
   }
-
-  if (profissionalAberto && !ehEmpresa) return <AreaPerfilProfissional aoVoltar={() => setProfissionalAberto(false)} {...(abrirProfissionalNaAgenda ? { etapaInicial: "agenda" as const } : {})} />;
 
   if (!perfil || !campos) return erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />;
   const alterado = perfilFoiAlterado(perfil, campos);
@@ -301,7 +298,7 @@ export function AreaPerfil({
 
       {aba === "conta" && !ehEmpresa && <ContaESeguranca />}
 
-      {aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional aoAbrir={() => setProfissionalAberto(true)} />}
+      {aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional aoAbrir={() => aoAbrirProfissional?.()} />}
 
       {aba === "agendamentos" &&
         !ehEmpresa &&

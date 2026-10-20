@@ -26,11 +26,13 @@ import {
   navegacaoDoMes,
   textoLimiteDaJanela,
   PLACEHOLDER_OBSERVACAO_CLIENTE,
+  avisoDiasDepoisDaJanela,
   avisoDoMes,
   chaveDoMes,
   diaTocavel,
   etapaAposRecusa,
   mesesDaJanela,
+  mesesDoCalendario,
   rotuloAcessivelDoDia,
   rotuloMes,
   semanasDoMes,
@@ -90,7 +92,7 @@ export function FluxoAgendar({
   const [diasComHorario, setDiasComHorario] = useState<{ chave: string; dias: Exclude<DiasComHorario, null> } | null>(null);
   // Sobe quando algo pode ter mudado a agenda (horário recusado, dia que esvaziou): relê os dias do mês.
   const [releitura, setReleitura] = useState(0);
-  const meses = agenda ? mesesDaJanela(agenda.primeiraData, agenda.ultimaData) : [];
+  const meses = agenda ? mesesDoCalendario(agenda.primeiraData, agenda.ultimaData) : [];
   const mesVisivel = meses[Math.min(indiceMes, meses.length - 1)];
   const chaveDias = etapa === "dia" && servico && mesVisivel ? `${servico.id}|${chaveDoMes(mesVisivel)}|${releitura}` : null;
   const dias: DiasComHorario = diasComHorario && diasComHorario.chave === chaveDias ? diasComHorario.dias : null;
@@ -367,7 +369,7 @@ const ESTILO_DIA = {
 } as const satisfies Record<string, { fundo: Cor; texto: Cor }>;
 
 /**
- * Um mês por vez, só dentro da janela da API. Cada dia mostra o que o SERVIDOR respondeu para o
+ * Um mês por vez: os da janela da API e mais um depois dela, só para ver (`mesesDoCalendario`). Cada dia mostra o que o SERVIDOR respondeu para o
  * serviço: com horário (fundo suave da marca, número forte e um ponto — forma, não só cor), sem horário
  * (número simples, sem fundo, desabilitado) ou fora da janela (bem apagado). O escolhido é o círculo cheio.
  */
@@ -392,27 +394,25 @@ function Calendario({
 }) {
   const mes = meses[indice];
   if (!mes) return null;
-  const aviso = avisoDoMes(mes, dias, indice < meses.length - 1, ultimaData);
+  // "Veja o próximo mês" só quando o próximo ainda está DENTRO da janela (o mês extra é só para ver).
+  const aviso = avisoDoMes(mes, dias, indice < mesesDaJanela(primeiraData, ultimaData).length - 1, ultimaData);
+  const depoisDaJanela = avisoDiasDepoisDaJanela(mes, ultimaData);
   const navegacao = navegacaoDoMes(indice, meses.length);
   return (
     <View style={estilos.calendario}>
-      {/* Setas só quando a janela tem mais de um mês; a linha de baixo diz até quando se marca. */}
+      {/* Setas SEMPRE à vista (desabilitadas nas pontas); a linha de baixo diz até quando se marca. */}
       <View style={estilos.linhaMes}>
-        {navegacao.mostrar ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Mês anterior"
-            accessibilityState={{ disabled: !navegacao.anterior }}
-            disabled={!navegacao.anterior}
-            hitSlop={4}
-            onPress={() => aoMudarIndice(indice - 1)}
-            style={[estilos.botaoIcone, !navegacao.anterior && estilos.apagado]}
-          >
-            <Icone nome="voltar" tamanho={20} cor="conteudo" />
-          </Pressable>
-        ) : (
-          <View style={estilos.botaoIcone} />
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Mês anterior"
+          accessibilityState={{ disabled: !navegacao.anterior }}
+          disabled={!navegacao.anterior}
+          hitSlop={4}
+          onPress={() => aoMudarIndice(indice - 1)}
+          style={[estilos.botaoIcone, !navegacao.anterior && estilos.apagado]}
+        >
+          <Icone nome="voltar" tamanho={20} cor="conteudo" />
+        </Pressable>
         <View style={estilos.mes} accessibilityLiveRegion="polite">
           <Texto variante="corpoForte" style={estilos.centro}>
             {rotuloMes(mes)}
@@ -421,21 +421,17 @@ function Calendario({
             {textoLimiteDaJanela(ultimaData)}
           </Texto>
         </View>
-        {navegacao.mostrar ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Próximo mês"
-            accessibilityState={{ disabled: !navegacao.proximo }}
-            disabled={!navegacao.proximo}
-            hitSlop={4}
-            onPress={() => aoMudarIndice(indice + 1)}
-            style={[estilos.botaoIcone, !navegacao.proximo && estilos.apagado]}
-          >
-            <Icone nome="seta" tamanho={20} cor="conteudo" />
-          </Pressable>
-        ) : (
-          <View style={estilos.botaoIcone} />
-        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Próximo mês"
+          accessibilityState={{ disabled: !navegacao.proximo }}
+          disabled={!navegacao.proximo}
+          hitSlop={4}
+          onPress={() => aoMudarIndice(indice + 1)}
+          style={[estilos.botaoIcone, !navegacao.proximo && estilos.apagado]}
+        >
+          <Icone nome="seta" tamanho={20} cor="conteudo" />
+        </Pressable>
       </View>
       <View style={estilos.semana}>
         {DIAS_DA_SEMANA.map((letra, posicao) => (
@@ -484,6 +480,11 @@ function Calendario({
           </View>
         ))}
       </View>
+      {depoisDaJanela && (
+        <Texto variante="pequeno" cor="conteudoSuave">
+          {depoisDaJanela}
+        </Texto>
+      )}
       {(dias === null || dias === "erro" || aviso) && (
         <View style={estilos.avisoCalendario} accessibilityLiveRegion="polite">
           <Texto cor={aviso && dias !== null && dias !== "erro" ? "conteudo" : "conteudoSuave"}>

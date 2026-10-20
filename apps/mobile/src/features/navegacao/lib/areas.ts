@@ -1,0 +1,104 @@
+import type { CapacidadeConta } from "@jaa/contratos";
+
+/*
+ * ÁREAS DO APP — as mesmas regras da Web (`apps/web/src/components/navegacao/areas.ts`):
+ * agindo como PESSOA, o Jaa é um mensageiro (Conversas, Contatos, Perfil) e as outras áreas aparecem
+ * pelas CAPACIDADES da conta: Entregas (entregadora, mesmo só convidada), Profissional (tem Perfil
+ * Profissional) e Agenda. Agindo como EMPRESA ficam as cinco áreas de operação; a identidade OFICIAL
+ * só conversa. Não é filtro de permissão: a API autoriza cada chamada de qualquer forma.
+ */
+
+export type IdArea = "conversas" | "contatos" | "entregas" | "profissional" | "agenda" | "perfil" | "pedidos" | "produtos" | "logistica";
+
+// A ROTA (arquivo em `app/(abas)`) de cada área.
+export const ROTA_DA_AREA: Record<IdArea, string> = {
+  conversas: "index",
+  contatos: "contatos",
+  entregas: "entrega",
+  profissional: "profissional",
+  agenda: "agenda",
+  perfil: "perfil",
+  pedidos: "pedidos",
+  produtos: "produtos",
+  logistica: "logistica",
+};
+
+export const ROTULO_DA_AREA: Record<IdArea, string> = {
+  conversas: "Conversas",
+  contatos: "Contatos",
+  entregas: "Entregas",
+  profissional: "Profissional",
+  agenda: "Agenda",
+  perfil: "Perfil",
+  pedidos: "Pedidos",
+  produtos: "Produtos",
+  logistica: "Logística",
+};
+
+export const DESCRICAO_DA_AREA: Record<IdArea, string> = {
+  conversas: "Suas conversas no Jaaa",
+  contatos: "Sua agenda e a pesquisa no Jaaa",
+  entregas: "Convites e entregas atribuídas a você",
+  profissional: "Suas atividades, onde você atende e como encontram você",
+  agenda: "Seus atendimentos, regras e bloqueios",
+  perfil: "Seu perfil, status, privacidade e conta",
+  pedidos: "Pedidos recebidos e a próxima ação de cada um",
+  produtos: "Catálogo e categorias da empresa",
+  logistica: "Entregadores, saídas, base e zonas",
+};
+
+export interface CapacidadesNavegacao {
+  entregas?: boolean;
+  profissional?: boolean;
+  agenda?: boolean;
+}
+
+/**
+ * Capacidades da conta → áreas opcionais. `null` = o contexto não pôde ser lido: Entregas continua à
+ * vista (como sempre esteve), para uma falha de rede nunca esconder um convite ou uma entrega em curso.
+ * Profissional e Agenda valem em qualquer estado (pausado/pendente; agenda só com atendimentos já
+ * marcados continua à vista — regra do servidor).
+ */
+export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null): CapacidadesNavegacao {
+  if (capacidades === null) return { entregas: true };
+  const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
+  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: tem("agenda_profissional") };
+}
+
+// Só o que decide a navegação: o tipo da identidade atuante e se ela é OFICIAL (vale para a leitura tolerante do contexto).
+type IdentidadeParaAreas = { tipo: "pessoal" } | { tipo: "empresarial"; oficial?: string | undefined };
+
+export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capacidades: CapacidadesNavegacao = {}): IdArea[] {
+  if (identidade?.tipo === "empresarial") return identidade.oficial ? ["conversas"] : ["conversas", "pedidos", "produtos", "logistica", "perfil"];
+  return [
+    "conversas",
+    "contatos",
+    ...(capacidades.entregas ? (["entregas"] as const) : []),
+    ...(capacidades.profissional ? (["profissional"] as const) : []),
+    ...(capacidades.agenda ? (["agenda"] as const) : []),
+    "perfil",
+  ];
+}
+
+/*
+ * BARRA INFERIOR: no máximo 5 posições (o limite da barra nativa; com 6 os rótulos ficam ilegíveis).
+ * Com mais áreas, as 4 mais usadas no dia a dia ficam na barra e o resto vai para "Mais" — nenhuma
+ * área some, só muda de lugar. Sai primeiro o que é CONFIGURAÇÃO (Profissional, depois Perfil).
+ */
+export const MAXIMO_ITENS_BARRA = 5;
+
+const SAI_PRIMEIRO_DA_BARRA: readonly IdArea[] = ["profissional", "perfil", "produtos", "logistica", "entregas", "agenda", "pedidos", "contatos"];
+
+export function dividirBarraInferior(areas: readonly IdArea[], maximo = MAXIMO_ITENS_BARRA): { visiveis: IdArea[]; excedentes: IdArea[] } {
+  if (areas.length <= maximo) return { visiveis: [...areas], excedentes: [] };
+  // Uma posição fica para o "Mais".
+  const sobra = areas.length - (maximo - 1);
+  const prioridade = (area: IdArea) => {
+    const posicao = SAI_PRIMEIRO_DA_BARRA.indexOf(area);
+    return posicao === -1 ? SAI_PRIMEIRO_DA_BARRA.length : posicao;
+  };
+  const saem = new Set([...areas].sort((a, b) => prioridade(a) - prioridade(b)).slice(0, sobra));
+  return { visiveis: areas.filter((area) => !saem.has(area)), excedentes: areas.filter((area) => saem.has(area)) };
+}
+
+export const ehIdArea = (valor: unknown): valor is IdArea => typeof valor === "string" && valor in ROTA_DA_AREA;

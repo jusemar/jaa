@@ -369,3 +369,12 @@ export const IconeEtiqueta = (props: PropsIcone) => (
     <path d="M8 8h.01" />
   </Icone>
 );
+
+// Maleta: a área Profissional (o que a pessoa oferece como profissional).
+export const IconeMaleta = (props: PropsIcone) => (
+  <Icone {...props}>
+    <rect x="3" y="7" width="18" height="13" rx="2" />
+    <path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7" />
+    <path d="M3 12.5h18" />
+  </Icone>
+);

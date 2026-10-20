@@ -1,10 +1,11 @@
-import type { IdentidadeOperavel } from "@jaa/contratos";
+import type { CapacidadeConta, IdentidadeOperavel } from "@jaa/contratos";
 import type { ComponentType, SVGProps } from "react";
 import {
   IconeCaixa,
   IconeCalendario,
   IconeConversa,
   IconeEntrega,
+  IconeMaleta,
   IconeMapa,
   IconePedidos,
   IconePerfil,
@@ -12,12 +13,13 @@ import {
 } from "@/components/ui/icones";
 
 /*
- * ÁREAS DO APP — a lista de telas depende de QUEM a pessoa está sendo agora.
+ * ÁREAS DO APP — a lista de telas depende de QUEM a pessoa está sendo agora e do que ela TEM.
  *
- * Agindo como PESSOA, o Jaa é um mensageiro: conversas, contatos, perfil (e entregas, se ela
- * entrega para alguma empresa). Agindo como EMPRESA aparecem as telas de operação. Não é filtro
- * visual de permissão — a API autoriza cada chamada de qualquer forma; aqui é só não mostrar à
- * pessoa um menu que não tem nada a ver com o que ela está fazendo.
+ * Agindo como PESSOA, o Jaa é um mensageiro: Conversas, Contatos e Perfil. As outras áreas pessoais
+ * aparecem pelas CAPACIDADES da conta (`/conta/contexto`): Entregas (entregadora de alguma empresa,
+ * mesmo só convidada), Profissional (tem Perfil Profissional) e Agenda (agenda profissional). Agindo
+ * como EMPRESA aparecem as telas de operação. Não é filtro de permissão — a API autoriza cada chamada
+ * de qualquer forma; aqui é só não mostrar à pessoa um menu que não tem nada a ver com ela.
  *
  * O `id` vai para o endereço (#conversas), então a tela aberta sobrevive ao F5, pode ser enviada por
  * link e o botão "voltar" do navegador funciona.
@@ -31,12 +33,17 @@ export interface AreaApp {
   descricao: string;
 }
 
-export const AREAS_PESSOAIS: AreaApp[] = [
-  { id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Suas conversas no Jaaa" },
-  { id: "contatos", rotulo: "Contatos", Icone: IconePessoas, descricao: "Sua agenda e a pesquisa no Jaaa" },
-  { id: "entregas", rotulo: "Entregas", Icone: IconeEntrega, descricao: "Convites e entregas atribuídas a você" },
-  { id: "perfil", rotulo: "Perfil", Icone: IconePerfil, descricao: "Seu perfil, status, privacidade e conta" },
-];
+const CONVERSAS: AreaApp = { id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Suas conversas no Jaaa" };
+const PERFIL: AreaApp = { id: "perfil", rotulo: "Perfil", Icone: IconePerfil, descricao: "Seu perfil, status, privacidade e conta" };
+
+// A pessoa SEM capacidade nenhuma (e o padrão seguro antes de a identidade carregar).
+export const AREAS_PESSOAIS: AreaApp[] = [CONVERSAS, { id: "contatos", rotulo: "Contatos", Icone: IconePessoas, descricao: "Sua agenda e a pesquisa no Jaaa" }, PERFIL];
+
+export const AREA_ENTREGAS: AreaApp = { id: "entregas", rotulo: "Entregas", Icone: IconeEntrega, descricao: "Convites e entregas atribuídas a você" };
+
+export const AREA_PROFISSIONAL: AreaApp = { id: "profissional", rotulo: "Profissional", Icone: IconeMaleta, descricao: "Suas atividades, onde você atende e como encontram você" };
+
+export const AREA_AGENDA: AreaApp = { id: "agenda", rotulo: "Agenda", Icone: IconeCalendario, descricao: "Seus atendimentos, regras e bloqueios" };
 
 export const AREAS_EMPRESARIAIS: AreaApp[] = [
   { id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Conversas da empresa" },
@@ -47,22 +54,67 @@ export const AREAS_EMPRESARIAIS: AreaApp[] = [
 ];
 
 /*
- * AGENDA: só para a pessoa com a capacidade `agenda_profissional` (contexto da conta) — logo antes de
- * Perfil. Não é filtro de segurança: as rotas da agenda autorizam sozinhas.
- */
-export const AREA_AGENDA: AreaApp = { id: "agenda", rotulo: "Agenda", Icone: IconeCalendario, descricao: "Seus atendimentos, dia a dia" };
-
-/*
  * Identidade OFICIAL (ex.: Suporte): por baixo é empresarial, mas não vende — só conversa. Sem
  * pedidos, produtos, logística nem perfil editável (o servidor também recusa tudo isso).
  */
 export const AREAS_OFICIAIS: AreaApp[] = [{ id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Atendimento do Suporte" }];
 
-export function areasDaIdentidade(identidade: IdentidadeOperavel | null, opcoes: { agenda?: boolean } = {}): AreaApp[] {
+/** Quais áreas pessoais OPCIONAIS a conta tem (lidas das capacidades; só navegação). */
+export interface CapacidadesNavegacao {
+  entregas?: boolean;
+  profissional?: boolean;
+  agenda?: boolean;
+}
+
+/**
+ * Capacidades da conta → áreas opcionais. `null` = o contexto não pôde ser lido: Entregas continua à
+ * vista (como sempre esteve), para uma falha de rede nunca esconder um convite ou uma entrega em curso.
+ *
+ * - Entregas: `entregador_empresa` ativa OU pendente (o convite pendente precisa ser encontrado);
+ * - Profissional: `perfil_profissional` em qualquer estado (ativo, pendente ou pausado — é onde se
+ *   conclui, retoma ou pausa);
+ * - Agenda: `agenda_profissional` em qualquer estado. "inativa" = só há atendimentos já marcados, e
+ *   eles não somem da navegação porque o agendamento foi desligado (regra do servidor).
+ */
+export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null): CapacidadesNavegacao {
+  if (capacidades === null) return { entregas: true };
+  const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
+  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: tem("agenda_profissional") };
+}
+
+export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacidades: CapacidadesNavegacao = {}): AreaApp[] {
   if (identidade?.tipo === "empresarial") return identidade.oficial ? AREAS_OFICIAIS : AREAS_EMPRESARIAIS;
-  if (!opcoes.agenda) return AREAS_PESSOAIS;
-  const perfil = AREAS_PESSOAIS.findIndex((area) => area.id === "perfil");
-  return [...AREAS_PESSOAIS.slice(0, perfil), AREA_AGENDA, ...AREAS_PESSOAIS.slice(perfil)];
+  const [conversas, contatos] = AREAS_PESSOAIS as [AreaApp, AreaApp, AreaApp];
+  return [
+    conversas,
+    contatos,
+    ...(capacidades.entregas ? [AREA_ENTREGAS] : []),
+    ...(capacidades.profissional ? [AREA_PROFISSIONAL] : []),
+    ...(capacidades.agenda ? [AREA_AGENDA] : []),
+    PERFIL,
+  ];
+}
+
+/*
+ * BARRA INFERIOR (celular): no máximo 5 posições, porque com 6 os rótulos ficam ilegíveis e o toque
+ * pequeno demais. Com mais áreas do que isso, as 4 mais usadas no dia a dia ficam na barra e o resto
+ * vai para "Mais" — nenhuma área some, só muda de lugar. Sai primeiro o que é CONFIGURAÇÃO
+ * (Profissional, depois Perfil); operação (Agenda, Entregas) e o mensageiro ficam à mão.
+ */
+export const MAXIMO_ITENS_BARRA = 5;
+
+const SAI_PRIMEIRO_DA_BARRA = ["profissional", "perfil", "produtos", "logistica", "entregas", "agenda", "pedidos", "contatos"];
+
+export function dividirBarraInferior(areas: readonly AreaApp[], maximo = MAXIMO_ITENS_BARRA): { visiveis: AreaApp[]; excedentes: AreaApp[] } {
+  if (areas.length <= maximo) return { visiveis: [...areas], excedentes: [] };
+  // Uma posição fica para o "Mais".
+  const sobra = areas.length - (maximo - 1);
+  const prioridade = (area: AreaApp) => {
+    const posicao = SAI_PRIMEIRO_DA_BARRA.indexOf(area.id);
+    return posicao === -1 ? SAI_PRIMEIRO_DA_BARRA.length : posicao;
+  };
+  const saem = new Set([...areas].sort((a, b) => prioridade(a) - prioridade(b)).slice(0, sobra).map((area) => area.id));
+  return { visiveis: areas.filter((area) => !saem.has(area.id)), excedentes: areas.filter((area) => saem.has(area.id)) };
 }
 
 /** Área pedida no endereço, aceita só se existir para a identidade atual (cair em "conversas" é o certo). */

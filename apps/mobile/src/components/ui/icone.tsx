@@ -54,6 +54,9 @@ const SIMBOLOS = {
   camadas: { ios: "square.stack.3d.up", android: "layers", web: "layers" },
   informacao: { ios: "info.circle", android: "info", web: "info" },
   sair: { ios: "rectangle.portrait.and.arrow.right", android: "logout", web: "logout" },
+  // Área Profissional (o que a pessoa oferece) e "Mais" (áreas que não couberam na barra).
+  maleta: { ios: "briefcase.fill", android: "work", web: "work" },
+  maisAreas: { ios: "ellipsis.circle", android: "more_horiz", web: "more_horiz" },
   /*
    * LOGÍSTICA — os três papéis de uma entrega, sempre com o MESMO desenho (mapa, rota, pedido):
    * a BASE de onde a rota sai, o ENTREGADOR (moto) e o CLIENTE (destino).

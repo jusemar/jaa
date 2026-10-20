@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { AreaAtuacaoDoDono, AtividadeDoPerfil, CatalogoServicos } from "@jaa/contratos";
 import {
-  ETAPAS,
+  SECOES_PROFISSIONAL,
   copiarHorariosDoDia,
   destinosDaCopia,
   avisoPendenciasAtividade,
@@ -15,9 +15,8 @@ import {
   atributosSemEscolha,
   desenhoPronto,
   mascararHora,
-  estadoEtapa,
-  etapaInicial,
-  etapaVizinha,
+  pendenciasPorSecao,
+  secaoComPendencia,
   resumoEscolhas,
   resumoHorarios,
   aplicacaoArea,
@@ -206,29 +205,32 @@ describe("base: endereço do formulário × endereço salvo", () => {
   });
 });
 
-describe("etapas: Base primeiro, com progresso", () => {
-  const perfil = (pendencias: ("base" | "atividade" | "area")[], situacao: "ativo" | "incompleto" | "inativo" = "inativo") => ({ pendencias, situacao });
+describe("área Profissional: seções e pendências", () => {
+  const perfil = (pendencias: ("base" | "atividade" | "area")[]) => ({ pendencias });
 
-  it("a ordem é Base → Atividades → Área → Resumo", () => {
-    assert.deepEqual(ETAPAS.map((etapa) => etapa.id), ["base", "atividades", "areas", "agenda", "resumo"]);
-    assert.equal(etapaVizinha("base", 1), "atividades");
-    assert.equal(etapaVizinha("base", -1), null);
-    assert.equal(etapaVizinha("resumo", 1), null);
+  it("quatro seções, na ordem: Visão geral → Atividades → Onde atende → Como encontram você (Agenda não é daqui)", () => {
+    assert.deepEqual(SECOES_PROFISSIONAL.map((secao) => secao.id), ["geral", "atividades", "atendimento", "encontrar"]);
+    assert.ok(!SECOES_PROFISSIONAL.some((secao) => (secao.id as string) === "agenda"));
   });
 
-  it("abre na primeira etapa que falta; tudo pronto abre no Resumo", () => {
-    assert.equal(etapaInicial(perfil(["base", "atividade", "area"])), "base");
-    assert.equal(etapaInicial(perfil(["atividade", "area"])), "atividades");
-    assert.equal(etapaInicial(perfil(["area"])), "areas");
-    assert.equal(etapaInicial(perfil([], "ativo")), "resumo");
+  it("cada pendência do servidor marca a seção onde ela se resolve", () => {
+    const meio = perfil(["base", "area"]);
+    assert.equal(secaoComPendencia(meio, "atendimento"), true);
+    assert.equal(secaoComPendencia(meio, "atividades"), false);
+    assert.equal(secaoComPendencia(perfil(["atividade"]), "atividades"), true);
+    for (const secao of ["geral", "encontrar"] as const) assert.equal(secaoComPendencia(perfil(["base", "atividade", "area"]), secao), false, secao);
   });
 
-  it("cada etapa diz se está concluída, é a atual ou está pendente", () => {
-    const meio = perfil(["area"]);
+  it("pendências na ordem das dependências (base primeiro), com a ação e a seção", () => {
     assert.deepEqual(
-      ETAPAS.map((etapa) => estadoEtapa(meio, etapa.id, "areas")),
-      ["concluida", "concluida", "atual", "concluida", "pendente"],
+      pendenciasPorSecao(perfil(["area", "atividade", "base"])).map((item) => [item.pendencia, item.secao]),
+      [
+        ["base", "atendimento"],
+        ["atividade", "atividades"],
+        ["area", "atendimento"],
+      ],
     );
+    assert.deepEqual(pendenciasPorSecao(perfil([])), []);
   });
 });
 
@@ -354,11 +356,13 @@ describe("horários: copiar para outros dias", () => {
     assert.deepEqual(destinosDaCopia(6).diasUteis, [1, 2, 3, 4, 5]);
   });
 
-  it("a tela de horários tem a ação, escolhe os dias e só aplica no rascunho", () => {
+  it("a tela de horários tem UMA ação 'Copiar horários' (origem → destinos → aplicar) e só aplica no rascunho", () => {
     const editor = readFileSync(new URL("../components/etapa-atividades.tsx", import.meta.url), "utf8");
-    assert.match(editor, /Copiar para outros dias/);
+    assert.equal(editor.match(/rotulo="Copiar horários"/g)?.length, 1, "a ação aparece uma vez, fora da lista de dias");
+    assert.doesNotMatch(editor, /Copiar para outros dias/, "nada de um botão repetido em cada dia");
+    assert.match(editor, /titulo="Copiar de"/, "escolhe o dia de origem");
     assert.match(editor, /copiarHorariosDoDia\(atual, copiando\.origem, copiando\.destinos\)/);
-    assert.match(editor, /destinosDaCopia\(dia\)\.diasUteis/);
+    assert.match(editor, /destinosDaCopia\(copiando\.origem\)\.diasUteis/);
     assert.match(editor, /Todos os outros/);
     assert.match(editor, /salvarHorarios\(atividade\.id, \{ periodos: periodosDaGrade\(grade\) \}\)/, "gravar continua sendo Salvar horários");
   });

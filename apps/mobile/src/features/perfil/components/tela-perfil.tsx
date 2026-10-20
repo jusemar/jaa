@@ -17,7 +17,7 @@ import { SairDaConta } from "@/features/conta/components/sair-da-conta";
 import { HorariosDeFuncionamento } from "@/features/empresas/components/horarios-de-funcionamento";
 import { MinhasEmpresas } from "@/features/empresas/components/minhas-empresas";
 import { ROTULO_DA_ABA_DA_EMPRESA, abasDoPerfilDaEmpresa, type AbaPerfilEmpresa } from "@/features/empresas/lib/rascunho-funcionamento";
-import { TelaPerfilProfissional } from "@/features/profissional/components/tela-perfil-profissional";
+import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
 import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFotoPerfil, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
 import { opcoesDaFoto, removerFotoDoPerfil, trocarFotoDoPerfil, type OrigemFoto, type ResultadoFoto } from "../lib/foto-perfil";
@@ -33,12 +33,13 @@ import { SecaoAvisosNoCelular } from "@/features/push/components/avisos-no-celul
  *
  * Três blocos, na ordem em que as pessoas pensam: quem eu sou (foto, nome, frase), como estou (status
  * escolhido) e quem vê o quê (privacidade). Depois, o que é da CONTA e só existe para a pessoa: link
- * público, Perfil profissional (abre DENTRO de Perfil, como na Web), senha e Minhas empresas.
+ * público, a ENTRADA do Perfil Profissional (ativar, continuar, abrir — a gestão é a aba Profissional,
+ * como na Web), senha e Minhas empresas.
  *
  * Agindo como a EMPRESA, a tela é organizada pelas mesmas áreas da Web, uma por vez: Perfil ·
  * Privacidade · Horários (`empresaId` vem da identidade operável que o servidor devolveu).
  */
-export function TelaPerfil({ ehEmpresa, empresaId, abrirProfissionalNaAgenda = false }: { ehEmpresa: boolean; empresaId?: string | undefined; abrirProfissionalNaAgenda?: boolean }) {
+export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empresaId?: string | undefined }) {
   const router = useRouter();
   const [aba, setAba] = useState<AbaPerfilEmpresa>("perfil");
   const [perfil, setPerfil] = useState<MeuPerfil | null>(null);
@@ -55,8 +56,6 @@ export function TelaPerfil({ ehEmpresa, empresaId, abrirProfissionalNaAgenda = f
   const { recarregar: recarregarContexto } = useContextoConta();
   const [menuFotoAberto, setMenuFotoAberto] = useState(false);
   const [fotoOcupada, setFotoOcupada] = useState<"enviando" | "removendo" | null>(null);
-  // Perfil profissional abre DENTRO de Perfil (sem aba nova); só para a pessoa.
-  const [profissionalAberto, setProfissionalAberto] = useState(abrirProfissionalNaAgenda);
 
   function receber(dados: MeuPerfil) {
     setPerfil(dados);
@@ -183,8 +182,6 @@ export function TelaPerfil({ ehEmpresa, empresaId, abrirProfissionalNaAgenda = f
       .then(mostrarResultadoFoto)
       .finally(() => setFotoOcupada(null));
   }
-
-  if (profissionalAberto && !ehEmpresa) return <TelaPerfilProfissional aoVoltar={() => setProfissionalAberto(false)} {...(abrirProfissionalNaAgenda ? { etapaInicial: "agenda" as const } : {})} />;
 
   // Sem perfil carregado, sair continua ao alcance (o cabeçalho não tem mais "Sair").
   if (!perfil)
@@ -372,11 +369,7 @@ export function TelaPerfil({ ehEmpresa, empresaId, abrirProfissionalNaAgenda = f
       )}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
-      {!ehEmpresa && (
-        <Secao titulo="Perfil profissional" descricao="Ofereça seus serviços: atividades, horários e onde você atende.">
-          <Botao rotulo="Abrir perfil profissional" aparencia="secundario" onPress={() => setProfissionalAberto(true)} />
-        </Secao>
-      )}
+      {!ehEmpresa && <EntradaPerfilProfissional />}
 
       {/* Os horários que a PESSOA marcou com profissionais (o app não cria visitantes: sempre há conta). */}
       {!ehEmpresa && <AreaAgendamentos papel="cliente" titulo="Seus agendamentos" descricao="Horários que você marcou com profissionais." />}

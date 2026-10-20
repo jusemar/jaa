@@ -12,17 +12,31 @@ import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { adicionarBloqueioAgenda, removerBloqueioAgenda } from "@/features/profissional/lib/api-perfil-profissional";
 import { abrirAgendarCliente, ouvirAgendamentoCriado } from "@/features/agendar/lib/abrir-agendar";
 import { buscarAgendaDoDia, buscarResumoDoMes } from "../lib/api-agenda";
+import { ConfiguracaoAgenda, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
 import { arrumarDia, linhaServico, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
 
 type Modo = "dia" | "proximos" | "mes";
 
+export type SecaoAgenda = "agenda" | ConfiguracaoDaAgenda;
+
+// Navegação INTERNA da área: a operação (Agenda) e a configuração dela, uma de cada vez.
+export const SECOES_AGENDA: ReadonlyArray<{ id: SecaoAgenda; rotulo: string }> = [
+  { id: "agenda", rotulo: "Agenda" },
+  { id: "regras", rotulo: "Regras" },
+  { id: "bloqueios", rotulo: "Bloqueios" },
+  { id: "lembretes", rotulo: "Lembretes" },
+];
+
 /**
- * AGENDA — a operação do dia a dia do profissional: quem ele atende, quando, e o que está bloqueado.
- * Abre em HOJE. A configuração (serviços, preços, horários semanais, regras) continua no Perfil
- * profissional — daqui só há o atalho "Configurar agenda". Detalhe e ações de cada agendamento são os
- * da gestão (as ações vêm do servidor); bloqueios usam as mesmas rotas da configuração.
+ * AGENDA — reservas e compromissos do profissional, separados do Perfil Profissional:
+ * - Agenda: a operação do dia a dia (abre em HOJE): quem ele atende, quando, e o que está bloqueado;
+ * - Regras, Bloqueios e Lembretes: como a agenda recebe reservas (`ConfiguracaoAgenda`).
+ * Serviços, preços e os horários de atendimento continuam em cada atividade (área Profissional).
+ * Detalhe e ações de cada agendamento são os da gestão (as ações vêm do servidor); bloqueios usam as
+ * mesmas rotas da configuração.
  */
-export function AreaAgenda({ aoConfigurar }: { aoConfigurar: () => void }) {
+export function AreaAgenda({ secaoInicial = "agenda", aoAbrirProfissional }: { secaoInicial?: SecaoAgenda | undefined; aoAbrirProfissional?: (() => void) | undefined }) {
+  const [secao, setSecao] = useState<SecaoAgenda>(secaoInicial);
   const [modo, setModo] = useState<Modo>("dia");
   const [data, setData] = useState<string | null>(null);
 
@@ -36,19 +50,37 @@ export function AreaAgenda({ aoConfigurar }: { aoConfigurar: () => void }) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="text-xl font-bold text-conteudo">Agenda</h1>
-          <p className="text-sm text-conteudo-suave">Seus atendimentos. Serviços, horários semanais e regras ficam no Perfil profissional.</p>
+          <p className="text-sm text-conteudo-suave">Seus atendimentos e como você recebe reservas. Serviços e horários de atendimento ficam em cada atividade.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {/* O profissional agenda um cliente (combinou direto com ele): começa escolhendo quem. */}
           <Botao data-agendar-cliente onClick={() => abrirAgendarCliente(null)}>
             + Agendar
           </Botao>
-          <Botao aparencia="secundario" onClick={aoConfigurar}>
-            Configurar agenda
-          </Botao>
         </div>
       </header>
 
+      <div role="tablist" aria-label="Seções da Agenda" className="-mx-1 flex overflow-x-auto border-b border-borda">
+        {SECOES_AGENDA.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            data-secao-agenda={item.id}
+            aria-selected={secao === item.id}
+            onClick={() => setSecao(item.id)}
+            className={`flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-sm ${
+              secao === item.id ? "border-marca font-bold text-conteudo" : "border-transparent text-conteudo-suave hover:text-conteudo"
+            }`}
+          >
+            {item.rotulo}
+          </button>
+        ))}
+      </div>
+
+      {secao !== "agenda" && <ConfiguracaoAgenda parte={secao} aoAbrirProfissional={aoAbrirProfissional} />}
+
+      {secao === "agenda" && (
       <div role="tablist" aria-label="Como ver a agenda" className="flex gap-2">
         {(
           [
@@ -71,10 +103,11 @@ export function AreaAgenda({ aoConfigurar }: { aoConfigurar: () => void }) {
           </button>
         ))}
       </div>
+      )}
 
-      {modo === "dia" && <VisaoDoDia data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
-      {modo === "proximos" && <AreaAgendamentos papel="profissional" titulo="Próximos atendimentos" descricao="Do mais cedo ao mais tarde. Em Anteriores, os que já passaram ou foram cancelados." />}
-      {modo === "mes" && <VisaoDoMes dataInicial={data} aoAbrirDia={abrirDia} />}
+      {secao === "agenda" && modo === "dia" && <VisaoDoDia data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
+      {secao === "agenda" && modo === "proximos" && <AreaAgendamentos papel="profissional" titulo="Próximos atendimentos" descricao="Do mais cedo ao mais tarde. Em Anteriores, os que já passaram ou foram cancelados." />}
+      {secao === "agenda" && modo === "mes" && <VisaoDoMes dataInicial={data} aoAbrirDia={abrirDia} />}
     </div>
   );
 }
@@ -207,7 +240,7 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
   );
 }
 
-/** Bloqueio rápido NESTE dia (dia inteiro ou um horário). Férias e períodos longos: Configurar agenda. */
+/** Bloqueio rápido NESTE dia (dia inteiro ou um horário). Férias e períodos longos: seção Bloqueios. */
 function FormularioBloqueio({ data, aoFechar, aoBloquear }: { data: string; aoFechar: () => void; aoBloquear: () => void }) {
   const [diaInteiro, setDiaInteiro] = useState(false);
   const [inicio, setInicio] = useState("");

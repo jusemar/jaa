@@ -1,7 +1,7 @@
 import { somarDias, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
@@ -17,21 +17,36 @@ import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { adicionarBloqueioAgenda, removerBloqueioAgenda } from "@/features/profissional/lib/api-perfil-profissional";
 import { mascararHora } from "@/features/profissional/lib/apresentacao-perfil-profissional";
+import { useAreas } from "@/features/navegacao/components/provedor-areas";
 import { buscarAgendaDoDia, buscarResumoDoMes } from "../lib/api-agenda";
+import { ConfiguracaoAgenda, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
 import { arrumarDia, linhaServico, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
 import { CartaoAvisosNoCelular } from "@/features/push/components/avisos-no-celular";
 
 type Modo = "dia" | "proximos" | "mes";
 
+export type SecaoAgenda = "agenda" | ConfiguracaoDaAgenda;
+
+// Navegação INTERNA da aba: a operação (Agenda) e a configuração dela, uma de cada vez (como na Web).
+export const SECOES_AGENDA: readonly { id: SecaoAgenda; rotulo: string }[] = [
+  { id: "agenda", rotulo: "Agenda" },
+  { id: "regras", rotulo: "Regras" },
+  { id: "bloqueios", rotulo: "Bloqueios" },
+  { id: "lembretes", rotulo: "Lembretes" },
+];
+
 /**
- * AGENDA no app — a mesma operação da Web, pensada para leitura rápida e toque: abre em HOJE, com os
- * atendimentos em ordem e os bloqueios no meio deles. Tocar num atendimento abre o detalhe (histórico
- * e as ações que o servidor permite) no próprio cartão. A configuração fica no Perfil profissional
- * ("Configurar agenda").
+ * AGENDA no app — reservas e compromissos, separados do Perfil Profissional (a mesma da Web):
+ * - Agenda: a operação, pensada para leitura rápida e toque: abre em HOJE, com os atendimentos em ordem
+ *   e os bloqueios no meio deles. Tocar num atendimento abre o detalhe (histórico e as ações que o
+ *   servidor permite) no próprio cartão;
+ * - Regras, Bloqueios e Lembretes: como a agenda recebe reservas (`ConfiguracaoAgenda`).
+ * Serviços e horários de atendimento continuam em cada atividade (aba Profissional).
  */
-export function TelaAgenda() {
-  const router = useRouter();
+export function TelaAgenda({ secaoInicial = "agenda" }: { secaoInicial?: SecaoAgenda | undefined }) {
   const { ativa } = useIdentidadeAtiva();
+  const { abrirArea } = useAreas();
+  const [secao, setSecao] = useState<SecaoAgenda>(secaoInicial);
   const [modo, setModo] = useState<Modo>("dia");
   const [data, setData] = useState<string | null>(null);
   // "+ Agendar": o profissional agenda um cliente (combinou direto com ele). Depois, o dia é relido.
@@ -43,13 +58,22 @@ export function TelaAgenda() {
       <View style={estilos.cabecalho}>
         <View style={estilos.flex}>
           <Texto variante="titulo">Agenda</Texto>
-          <Texto cor="conteudoSuave">Seus atendimentos. Serviços e horários ficam no Perfil profissional.</Texto>
+          <Texto cor="conteudoSuave">Seus atendimentos e como você recebe reservas. Serviços e horários de atendimento ficam em cada atividade.</Texto>
         </View>
       </View>
       <View style={estilos.acoes}>
         <Botao rotulo="+ Agendar" compacto onPress={() => setAgendando(true)} />
-        <Botao rotulo="Configurar agenda" aparencia="secundario" compacto onPress={() => router.push("/perfil?abrir=agenda")} />
       </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={estilos.secoes}>
+        {SECOES_AGENDA.map((item) => (
+          <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: secao === item.id }} onPress={() => setSecao(item.id)} style={[estilos.secao, secao === item.id && estilos.secaoAtual]}>
+            <Texto variante={secao === item.id ? "corpoForte" : "corpoMedio"} cor={secao === item.id ? "conteudo" : "conteudoSuave"}>
+              {item.rotulo}
+            </Texto>
+          </Pressable>
+        ))}
+      </ScrollView>
+      {secao !== "agenda" && <ConfiguracaoAgenda parte={secao} aoAbrirProfissional={() => abrirArea("profissional", { secao: "atividades" })} />}
       {/* Quem tem agenda quer saber de agendamentos com o app fechado: o lugar certo para oferecer. */}
       <CartaoAvisosNoCelular />
       {agendando && ativa?.tipo === "pessoal" && (
@@ -61,6 +85,7 @@ export function TelaAgenda() {
         />
       )}
 
+      {secao === "agenda" && (
       <View style={estilos.modos} accessibilityRole="tablist">
         {(
           [
@@ -76,10 +101,11 @@ export function TelaAgenda() {
           </Pressable>
         ))}
       </View>
+      )}
 
-      {modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
-      {modo === "proximos" && <AreaAgendamentos papel="profissional" titulo="Próximos atendimentos" descricao="Em Anteriores, os que já passaram ou foram cancelados." />}
-      {modo === "mes" && (
+      {secao === "agenda" && modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
+      {secao === "agenda" && modo === "proximos" && <AreaAgendamentos papel="profissional" titulo="Próximos atendimentos" descricao="Em Anteriores, os que já passaram ou foram cancelados." />}
+      {secao === "agenda" && modo === "mes" && (
         <VisaoDoMes
           dataInicial={data}
           aoAbrirDia={(dia) => {
@@ -373,6 +399,10 @@ const estilos = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   cabecalho: { flexDirection: "row", gap: Espaco.dois },
   modos: { flexDirection: "row", gap: Espaco.dois },
+  // Seções da aba (Agenda · Regras · Bloqueios · Lembretes): sublinhado, para não competir com os modos Dia/Próximos/Mês.
+  secoes: { borderBottomColor: Cores.borda, borderBottomWidth: StyleSheet.hairlineWidth },
+  secao: { borderBottomColor: "transparent", borderBottomWidth: 2, justifyContent: "center", minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.tres },
+  secaoAtual: { borderBottomColor: Cores.marca },
   modo: { alignItems: "center", borderColor: Cores.borda, borderRadius: 999, borderWidth: 1, justifyContent: "center", minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.quatro },
   modoAtual: { backgroundColor: Cores.marcaSuave, borderColor: Cores.marca },
   bloco: { gap: Espaco.tres },

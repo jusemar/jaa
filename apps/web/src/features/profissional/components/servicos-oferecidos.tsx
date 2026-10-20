@@ -3,7 +3,7 @@
 import { LIMITES_SERVICOS_OFERECIDOS, UNIDADES_DURACAO, type AtividadeDoPerfil, type ServicoOferecido } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { IconeLapis, IconeMais, IconeSetaBaixo } from "@/components/ui/icones";
-import { Botao, BotaoIcone, CampoSelecao, CampoTexto, CampoTextoLongo, Interruptor, Selo } from "@/components/ui/primitivos";
+import { Botao, BotaoIcone, CampoSelecao, CampoTexto, CampoTextoLongo, Interruptor } from "@/components/ui/primitivos";
 import { adicionarServicoOferecido, editarServicoOferecido, excluirServicoOferecido, ordenarServicosOferecidos } from "../lib/api-perfil-profissional";
 import {
   RASCUNHO_SERVICO_VAZIO,
@@ -20,9 +20,10 @@ import {
 import type { PropsEtapa } from "./tipos";
 
 /**
- * SERVIÇOS OFERECIDOS de UMA atividade ("Corte — R$ 40,00 — 1 h"), dentro do editor da atividade.
- * Uma linha por serviço; "Editar" abre o formulário no lugar da linha, "Adicionar serviço" abre um
- * vazio no fim. Um formulário aberto por vez, e alteração não salva segura o "Concluir" da atividade.
+ * SERVIÇOS OFERECIDOS de UMA atividade ("Corte — R$ 40,00 — 1 h"), na aba Serviços da atividade.
+ * Um cartão por serviço (ordem, ativo, editar); "Editar" abre o formulário no lugar do cartão e "Novo
+ * serviço" abre um vazio no topo. Um formulário aberto por vez, e alteração não salva segura o
+ * "Voltar" da atividade. A prévia mostra o que o cliente vê no Agendar.
  */
 export function ServicosOferecidos({
   atividade,
@@ -73,45 +74,69 @@ export function ServicosOferecidos({
     />
   );
 
+  const ativos = servicos.filter((servico) => servico.ativo);
+
   return (
     <section className="flex flex-col gap-3" aria-labelledby={`servicos-${atividade.id}-titulo`}>
-      <div className="flex flex-col gap-0.5">
-        <h4 id={`servicos-${atividade.id}-titulo`} className="text-sm font-bold text-conteudo">
-          Serviços oferecidos
-        </h4>
-        <p className="text-sm text-conteudo-suave">O que você faz nesta atividade, com preço e duração.</p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h4 id={`servicos-${atividade.id}-titulo`} className="font-semibold text-conteudo">
+            Serviços oferecidos
+          </h4>
+          <p className="text-sm text-conteudo-suave">O que você faz nesta atividade, com preço e duração. O cliente vê esta lista, nesta ordem.</p>
+        </div>
+        {aberto === null && !noLimite && (
+          <Botao data-novo-servico className="shrink-0" disabled={pendente !== null} onClick={() => abrir(null)}>
+            <IconeMais className="h-4 w-4" /> <span className="hidden sm:inline">Novo serviço</span>
+            <span className="sm:hidden">Novo</span>
+          </Botao>
+        )}
       </div>
 
-      {servicos.length === 0 && aberto !== "novo" && <p className="text-sm text-conteudo-suave">Nenhum serviço ainda. Exemplo: Corte — R$ 40,00 — 1 h.</p>}
+      {aberto === "novo" && <div className="rounded-jaa border border-marca bg-superficie p-4">{formulario(null)}</div>}
+
+      {servicos.length === 0 && aberto !== "novo" && (
+        <div className="flex flex-col items-center gap-1 rounded-jaa border border-dashed border-borda px-4 py-6 text-center">
+          <p className="text-sm font-bold text-conteudo">Nenhum serviço ainda</p>
+          <p className="text-sm text-conteudo-suave">Cadastre o que você vende nesta atividade: nome, preço e duração. Exemplo: Corte — R$ 40,00 — 1 h.</p>
+        </div>
+      )}
 
       {servicos.length > 0 && (
-        <ul className="flex flex-col divide-y divide-borda rounded-jaa-compacto border border-borda">
+        <ul className="flex flex-col gap-2">
           {servicos.map((servico, indice) => (
-            <li key={servico.id} data-servico-oferecido={servico.id} className="p-3">
+            <li key={servico.id} data-servico-oferecido={servico.id} className={`rounded-jaa border p-3 sm:p-4 ${aberto === servico.id ? "border-marca bg-superficie" : servico.ativo ? "border-borda bg-superficie" : "border-borda bg-superficie-suave"}`}>
               {aberto === servico.id ? (
                 formulario(servico)
               ) : (
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={`font-medium ${servico.ativo ? "text-conteudo" : "text-conteudo-suave"}`}>{servico.nome}</span>
-                      {!servico.ativo && <Selo>Desativado</Selo>}
-                    </div>
-                    <span className="whitespace-nowrap text-sm text-conteudo">{precoEDuracao(servico)}</span>
-                    {servico.descricao && <span className="line-clamp-2 text-sm text-conteudo-suave">{servico.descricao}</span>}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex flex-col">
                     <BotaoIcone aria-label={`Subir ${servico.nome}`} disabled={indice === 0 || pendente !== null || aberto !== null} onClick={() => void mover(indice, -1)}>
                       <IconeSetaBaixo className="h-4 w-4 rotate-180" />
                     </BotaoIcone>
                     <BotaoIcone aria-label={`Descer ${servico.nome}`} disabled={indice === servicos.length - 1 || pendente !== null || aberto !== null} onClick={() => void mover(indice, 1)}>
                       <IconeSetaBaixo className="h-4 w-4" />
                     </BotaoIcone>
-                    {/* Só ícone: no celular o texto do serviço precisa do espaço. */}
-                    <BotaoIcone aparencia="secundario" aria-label={`Editar ${servico.nome}`} title="Editar" disabled={aberto !== null} onClick={() => abrir(servico)}>
-                      <IconeLapis className="h-4 w-4" />
-                    </BotaoIcone>
                   </div>
+                  <button type="button" className="flex min-w-0 flex-1 flex-col gap-0.5 text-left" disabled={aberto !== null} onClick={() => abrir(servico)}>
+                    <span className={`font-semibold ${servico.ativo ? "text-conteudo" : "text-conteudo-suave"}`}>
+                      {servico.nome} {!servico.ativo && <span className="text-xs font-normal">· desativado</span>}
+                    </span>
+                    {servico.descricao && <span className="truncate text-sm text-conteudo-suave">{servico.descricao}</span>}
+                    <span className="text-sm text-conteudo">{precoEDuracao(servico)}</span>
+                  </button>
+                  <Interruptor
+                    id={`servico-${servico.id}-ativo-lista`}
+                    rotulo={`${servico.nome} ativo`}
+                    somenteControle
+                    ligado={servico.ativo}
+                    disabled={pendente !== null || aberto !== null}
+                    aoMudar={(ativo) => void aplicar(editarServicoOferecido(atividade.id, servico.id, { ativo }), { sucesso: ativo ? `${servico.nome} ativado` : `${servico.nome} desativado`, chave: `servico-${servico.id}-ativo` })}
+                  />
+                  {/* Só ícone: no celular o texto do serviço precisa do espaço. */}
+                  <BotaoIcone aparencia="secundario" aria-label={`Editar ${servico.nome}`} title="Editar" disabled={aberto !== null} onClick={() => abrir(servico)}>
+                    <IconeLapis className="h-4 w-4" />
+                  </BotaoIcone>
                 </div>
               )}
             </li>
@@ -119,18 +144,24 @@ export function ServicosOferecidos({
         </ul>
       )}
 
-      {aberto === "novo" && <div className="rounded-jaa-compacto border border-borda p-3">{formulario(null)}</div>}
+      {aberto === null && noLimite && <p className="text-sm text-conteudo-suave">Máximo de {LIMITES_SERVICOS_OFERECIDOS.maximoPorAtividade} serviços nesta atividade.</p>}
 
-      {aberto === null &&
-        (noLimite ? (
-          <p className="text-sm text-conteudo-suave">Máximo de {LIMITES_SERVICOS_OFERECIDOS.maximoPorAtividade} serviços nesta atividade.</p>
-        ) : (
-          <div>
-            <Botao aparencia="secundario" disabled={pendente !== null} onClick={() => abrir(null)}>
-              <IconeMais className="h-4 w-4" /> Adicionar serviço
-            </Botao>
+      {/* Prévia com os dados de verdade: o que aparece ao tocar em "Agendar" na conversa. */}
+      {servicos.length > 0 && (
+        <details data-previa-servicos className="rounded-jaa bg-conversa-fundo p-4">
+          <summary className="cursor-pointer text-sm font-medium text-conteudo">Prévia: o que o cliente vê ao tocar em Agendar</summary>
+          <div className="mt-3 flex max-w-sm flex-col gap-2 rounded-jaa bg-superficie p-3 shadow-cartao">
+            {ativos.map((servico) => (
+              <div key={servico.id} className="flex justify-between gap-2 border-b border-borda pb-2 text-sm last:border-0 last:pb-0">
+                <span className="text-conteudo">{servico.nome}</span>
+                <span className="shrink-0 text-conteudo-suave">{precoEDuracao(servico)}</span>
+              </div>
+            ))}
+            {ativos.length === 0 && <p className="text-sm text-conteudo-suave">Nenhum serviço ativo.</p>}
+            {!atividade.permiteAgendamento && <p className="text-xs text-aviso">Agendamento desligado nesta atividade: o cliente não vê estes serviços no Agendar.</p>}
           </div>
-        ))}
+        </details>
+      )}
     </section>
   );
 }

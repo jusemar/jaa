@@ -1,52 +1,51 @@
-import type { CatalogoServicos, PerfilProfissionalDoDono } from "@jaa/contratos";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, Pressable, StyleSheet, View, type ScrollView } from "react-native";
+import type { CatalogoServicos, ServicoCatalogo } from "@jaa/contratos";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { AccessibilityInfo, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
-import { Icone } from "@/components/ui/icone";
+import { Icone, type NomeIcone } from "@/components/ui/icone";
 import { Aviso, Carregando, Cartao, Secao, Selo } from "@/components/ui/superficies";
 import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
-import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { ativarPerfilProfissional, buscarCatalogoProfissional, buscarPerfilProfissional, pausarPerfil, salvarPreferencias, tornarPerfilAtivo } from "../lib/api-perfil-profissional";
+import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
+import { useAreas } from "@/features/navegacao/components/provedor-areas";
+import { usePerfilProfissionalDoDono } from "../hooks/use-perfil-profissional-do-dono";
+import { ativarPerfilProfissional, buscarCatalogoProfissional, pausarPerfil, salvarPreferencias, tornarPerfilAtivo } from "../lib/api-perfil-profissional";
 import {
-  ETAPAS,
   ROTULO_SITUACAO,
+  SECOES_PROFISSIONAL,
   avisoPendenciasAtividade,
   descricaoArea,
-  estadoEtapa,
-  etapaInicial,
-  etapaVizinha,
-  textoPendencias,
-  type Etapa,
+  pendenciasPorSecao,
+  resumoEscolhas,
+  resumoHorarios,
+  secaoComPendencia,
+  servicosDoCatalogo,
   type PendenciasAtividade,
+  type SecaoProfissional,
 } from "../lib/apresentacao-perfil-profissional";
-import { resumoAgenda } from "../lib/agenda-profissional";
 import { EtapaAreas } from "./etapa-areas";
-import { EtapaAgenda } from "./etapa-agenda";
 import { EtapaAtividades } from "./etapa-atividades";
 import { SecaoPalavrasChave } from "./secao-palavras-chave";
 import { EtapaBase } from "./etapa-base";
-import { Divisoria, LinhaInterruptor, type Aplicar, type PropsEtapa } from "./pecas";
+import { LinhaInterruptor, type PropsEtapa } from "./pecas";
 
 /*
- * PERFIL PROFISSIONAL do próprio usuário (Perfil → Perfil profissional) — a mesma área da Web, com a
- * mesma API e as mesmas regras: quatro etapas na ordem das DEPENDÊNCIAS (Base → Atividades → Área →
- * Resumo), com progresso visível. "Salvar" persiste; "Continuar" só muda de etapa. O servidor é a
+ * ÁREA PROFISSIONAL no app — a mesma da Web, com a mesma API e as mesmas regras: o Perfil Profissional
+ * da pessoa organizado pelo que ele responde, uma seção por vez (Visão geral, Atividades, Onde atende,
+ * Como encontram você). Regras, bloqueios e lembretes da Agenda são da aba Agenda. O servidor é a
  * autoridade: a tela sempre passa a mostrar o que ele devolveu.
  */
 const TOM_SITUACAO = { ativo: "marca", incompleto: "atencao", inativo: "neutro" } as const;
 
-export function TelaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: { aoVoltar: () => void; etapaInicial?: Etapa | undefined }) {
-  // undefined = carregando; null = ainda não ativou.
-  const [perfil, setPerfil] = useState<PerfilProfissionalDoDono | null | undefined>(undefined);
+export function TelaPerfilProfissional({ aoVoltar, secaoInicial = "geral" }: { aoVoltar?: (() => void) | undefined; secaoInicial?: SecaoProfissional | undefined }) {
+  const { perfil, erroCarga, retorno, setRetorno, pendente, aplicar } = usePerfilProfissionalDoDono();
+  const { areas, abrirArea } = useAreas();
+  const { ativa } = useIdentidadeAtiva();
+  const pessoa = ativa?.tipo === "pessoal" ? { nomeExibicao: ativa.nomeExibicao, nomeUsuario: ativa.nomeUsuario } : null;
   const [catalogo, setCatalogo] = useState<CatalogoServicos | null>(null);
-  const [erroCarga, setErroCarga] = useState<string | null>(null);
-  // Resultado da última ação: fica na tela até a próxima (o app não tem os avisos flutuantes da Web).
-  const [retorno, setRetorno] = useState<{ tom: "sucesso" | "erro"; texto: string } | null>(null);
-  const [pendente, setPendente] = useState<string | null>(null);
-  // Vindo do atalho "Configurar agenda" (aba Agenda), abre direto na etapa pedida.
-  const [etapaEscolhida, setEtapaEscolhida] = useState<Etapa | null>(etapaPedida ?? null);
+  const [erroCatalogo, setErroCatalogo] = useState<string | null>(null);
+  const [secao, setSecao] = useState<SecaoProfissional>(secaoInicial);
   const [atividadesPendentes, setAtividadesPendentes] = useState<PendenciasAtividade | null>(null);
   // Sobe a cada tentativa de sair com alteração não salva: o bloco pendente se destaca e a tela rola até ele.
   const [pedidoRevelar, setPedidoRevelar] = useState(0);
@@ -71,20 +70,19 @@ export function TelaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: 
 
   useEffect(() => {
     let ativo = true;
-    void Promise.all([buscarPerfilProfissional(), buscarCatalogoProfissional()]).then(([respostaPerfil, respostaCatalogo]) => {
+    void buscarCatalogoProfissional().then((resposta) => {
       if (!ativo) return;
-      if (respostaPerfil.ok) setPerfil(respostaPerfil.dados.perfil);
-      else setErroCarga(respostaPerfil.mensagem);
-      if (respostaCatalogo.ok) setCatalogo(respostaCatalogo.dados);
-      else setErroCarga(respostaCatalogo.mensagem);
+      if (resposta.ok) setCatalogo(resposta.dados);
+      else setErroCatalogo(resposta.mensagem);
     });
     return () => {
       ativo = false;
     };
   }, []);
 
-  // O "Voltar" do Android sai do Perfil profissional para o Perfil, não do aplicativo.
+  // Aberta por cima de outra tela (`aoVoltar`): o "Voltar" do Android volta para ela, não sai do app.
   useEffect(() => {
+    if (!aoVoltar) return;
     const assinatura = BackHandler.addEventListener("hardwareBackPress", () => {
       aoVoltar();
       return true;
@@ -92,30 +90,21 @@ export function TelaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: 
     return () => assinatura.remove();
   }, [aoVoltar]);
 
-  const { recarregar: recarregarContexto } = useContextoConta();
-  const aplicar: Aplicar = useCallback(async (requisicao, opcoes = {}) => {
-    setPendente(opcoes.chave ?? "acao");
-    const resposta = await requisicao;
-    setPendente(null);
-    if (!resposta.ok) {
-      setRetorno({ tom: "erro", texto: resposta.status === 0 ? "Sem conexão. Tente de novo." : resposta.mensagem });
-      return null;
-    }
-    setRetorno(opcoes.sucesso ? { tom: "sucesso", texto: opcoes.sucesso } : null);
-    setPerfil(resposta.dados.perfil);
-    // "Permitir agendamento" (e o perfil ativo) decidem a aba Agenda: o contexto da conta é relido.
-    void recarregarContexto();
-    return resposta.dados.perfil;
-  }, [recarregarContexto]);
-
   const cabecalho = (
     <View style={estilos.cabecalho}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Voltar ao perfil" hitSlop={8} onPress={aoVoltar} style={({ pressed }) => [estilos.voltar, pressed && estilos.apagado]}>
-        <Icone nome="voltar" tamanho={22} cor="conteudo" />
-      </Pressable>
-      <Texto variante="titulo" accessibilityRole="header" style={estilos.flex}>
-        Perfil profissional
-      </Texto>
+      {aoVoltar && (
+        <Pressable accessibilityRole="button" accessibilityLabel="Voltar" hitSlop={8} onPress={aoVoltar} style={({ pressed }) => [estilos.voltar, pressed && estilos.apagado]}>
+          <Icone nome="voltar" tamanho={22} cor="conteudo" />
+        </Pressable>
+      )}
+      <View style={estilos.flex}>
+        <Texto variante="titulo" accessibilityRole="header">
+          Profissional
+        </Texto>
+        <Texto variante="pequeno" cor="conteudoSuave">
+          O que você faz, onde atende e como encontram você.
+        </Texto>
+      </View>
       {perfil && <Selo rotulo={ROTULO_SITUACAO[perfil.situacao]} tom={TOM_SITUACAO[perfil.situacao]} />}
     </View>
   );
@@ -135,11 +124,12 @@ export function TelaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: 
     </View>
   );
 
+  const erro = erroCarga ?? erroCatalogo;
   if (perfil === undefined || !catalogo) {
     return (
       <Tela>
         {cabecalho}
-        {erroCarga ? <Aviso tom="erro">{erroCarga}</Aviso> : <Carregando />}
+        {erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />}
       </Tela>
     );
   }
@@ -151,155 +141,274 @@ export function TelaPerfilProfissional({ aoVoltar, etapaInicial: etapaPedida }: 
         {mensagem}
         <Cartao style={estilos.convite}>
           <Texto variante="titulo">Ofereça seus serviços pelo Jaaa</Texto>
-          <Texto cor="conteudoSuave">Até 3 atividades, com seus horários e onde você atende.</Texto>
+          <Texto cor="conteudoSuave">Até 3 atividades, com seus serviços, horários de atendimento e onde você atende. Clientes encontram você pela busca e conversam com você aqui mesmo.</Texto>
           <Botao rotulo="Ativar perfil" carregando={pendente !== null} textoCarregando="Ativando…" onPress={() => void aplicar(ativarPerfilProfissional(), { sucesso: "Perfil criado" })} />
         </Cartao>
       </Tela>
     );
   }
 
-  const etapa = etapaEscolhida ?? etapaInicial(perfil);
-
-  function irPara(destino: Etapa) {
-    if (destino === etapa) return;
+  function irPara(destino: SecaoProfissional) {
+    if (destino === secao) return;
     // Sair de Atividades com alteração não salva perderia o que foi feito: avisa em vez de sair.
     // Diz ONDE agir: o aviso nomeia o bloco, e a tela leva até ele (nada é salvo nem descartado sozinho).
-    if (etapa === "atividades" && atividadesPendentes) {
+    if (secao === "atividades" && atividadesPendentes) {
       setRetorno({ tom: "erro", texto: avisoPendenciasAtividade(atividadesPendentes) });
       setPedidoRevelar((atual) => atual + 1);
       return;
     }
     setRetorno(null);
-    setEtapaEscolhida(destino);
+    setSecao(destino);
   }
 
-  const anterior = etapaVizinha(etapa, -1);
-  const proxima = etapaVizinha(etapa, 1);
-  const rotuloDe = (id: Etapa) => ETAPAS.find((item) => item.id === id)?.rotulo ?? "";
   const props: PropsEtapa = { perfil, aplicar, pendente };
+  const temAgenda = areas.includes("agenda");
 
   return (
     <Tela rolagem={rolagem}>
       {cabecalho}
 
-      <View accessibilityRole="tablist" accessibilityLabel="Etapas do perfil profissional" style={estilos.etapas}>
-        {ETAPAS.map((item, indice) => {
-          const estado = estadoEtapa(perfil, item.id, etapa);
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={estilos.secoes}>
+        {SECOES_PROFISSIONAL.map((item) => {
+          const atual = secao === item.id;
+          const falta = secaoComPendencia(perfil, item.id);
           return (
             <Pressable
               key={item.id}
               accessibilityRole="tab"
-              accessibilityState={{ selected: estado === "atual" }}
-              accessibilityLabel={`${item.rotulo}, ${estado === "concluida" ? "concluída" : estado === "atual" ? "etapa atual" : "pendente"}`}
+              accessibilityState={{ selected: atual }}
+              accessibilityLabel={`${item.rotulo}${falta ? ", falta configurar" : ""}`}
               onPress={() => irPara(item.id)}
-              style={({ pressed }) => [estilos.etapa, pressed && estilos.apagado]}>
-              <View style={[estilos.marcador, estado === "concluida" && estilos.marcadorConcluido, estado === "atual" && estilos.marcadorAtual]}>
-                {estado === "concluida" ? (
-                  <Icone nome="check" tamanho={16} cor="marcaConteudo" />
-                ) : (
-                  <Texto variante="pequeno" cor={estado === "atual" ? "marca" : "conteudoSuave"} style={estilos.numero}>
-                    {indice + 1}
-                  </Texto>
-                )}
-              </View>
-              <Texto variante="pequeno" cor={estado === "atual" ? "conteudo" : "conteudoSuave"} style={estado === "atual" ? estilos.rotuloAtual : undefined} numberOfLines={1}>
+              style={({ pressed }) => [estilos.secao, atual && estilos.secaoAtual, pressed && estilos.apagado]}>
+              <Texto variante="corpoMedio" cor={atual ? "marca" : "conteudoSuave"} style={atual ? estilos.rotuloAtual : undefined}>
                 {item.rotulo}
               </Texto>
-              <View style={[estilos.trilho, estado === "concluida" && estilos.trilhoConcluido]} />
+              {falta && <View style={estilos.ponto} />}
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {mensagem}
 
-      {etapa === "base" && <EtapaBase {...props} />}
-      {etapa === "atividades" && (
+      {secao === "geral" && <VisaoGeral {...props} catalogo={catalogo} pessoa={pessoa} aoIrPara={irPara} />}
+      {secao === "atividades" && (
+        <EtapaAtividades
+          {...props}
+          catalogo={catalogo}
+          aoMudarPendencias={aoMudarPendencias}
+          revelarPendencia={pedidoRevelar}
+          aoRevelar={revelar}
+          {...(temAgenda ? { aoAbrirRegrasAgenda: () => abrirArea("agenda", { secao: "regras" }) } : {})}
+        />
+      )}
+      {secao === "atendimento" && (
         <>
-          <EtapaAtividades {...props} catalogo={catalogo} aoMudarPendencias={aoMudarPendencias} revelarPendencia={pedidoRevelar} aoRevelar={revelar} />
-          <SecaoPalavrasChave {...props} />
+          <EtapaBase {...props} />
+          <EtapaAreas {...props} />
+          <Secao titulo="Fora das suas áreas">
+            <Cartao style={estilos.cartao}>
+              <LinhaInterruptor
+                rotulo="Oportunidades de outras regiões"
+                descricao="Empresas de fora da sua área podem te chamar."
+                ligado={perfil.recebeOportunidadesOutrasRegioes}
+                desabilitado={pendente !== null}
+                aoMudar={(ligado) => void aplicar(salvarPreferencias(ligado), { sucesso: "Preferência salva", chave: "oportunidades" })}
+              />
+            </Cartao>
+          </Secao>
         </>
       )}
-      {etapa === "areas" && <EtapaAreas {...props} />}
-      {etapa === "agenda" && <EtapaAgenda {...props} aoIrParaAtividades={() => irPara("atividades")} />}
-      {etapa === "resumo" && <EtapaResumo {...props} aoIrPara={irPara} />}
-
-      {/* Navegação entre etapas — não salva nada ("Salvar" fica em cada bloco). */}
-      <View style={estilos.navegacao}>
-        {anterior ? <Botao rotulo="Voltar" aparencia="discreto" onPress={() => irPara(anterior)} /> : <View />}
-        {proxima && <Botao rotulo={`Continuar para ${rotuloDe(proxima).toLowerCase()}`} aparencia={estadoEtapa(perfil, etapa, "resumo") === "concluida" ? "principal" : "secundario"} onPress={() => irPara(proxima)} />}
-      </View>
+      {secao === "encontrar" && <ComoEncontram {...props} catalogo={catalogo} aoIrPara={irPara} />}
     </Tela>
   );
 }
 
-function EtapaResumo({ perfil, aplicar, pendente, aoIrPara }: PropsEtapa & { aoIrPara: (etapa: Etapa) => void }) {
+/* ---------- Visão geral ---------- */
+
+/*
+ * VISÃO GERAL — só o Perfil Profissional (a mesma da Web): quem é e a situação, o que falta, as partes
+ * públicas e a privada (base), e a prévia da busca. A Agenda é outra aba: não tem bloco aqui.
+ */
+function VisaoGeral({ perfil, aplicar, pendente, catalogo, pessoa, aoIrPara }: PropsEtapa & { catalogo: CatalogoServicos; pessoa: { nomeExibicao: string; nomeUsuario: string } | null; aoIrPara: (secao: SecaoProfissional) => void }) {
+  const pendencias = pendenciasPorSecao(perfil);
   const areasAtivas = perfil.areas.filter((area) => area.ativa);
-  const pendencias = textoPendencias(perfil.pendencias);
-  const linhas: { rotulo: string; valor: string; ok: boolean; etapa: Etapa }[] = [
-    {
-      rotulo: "Base",
-      valor: perfil.base ? `${perfil.base.cidade}–${perfil.base.uf}${perfil.base.coordenadas ? "" : " · falta confirmar no mapa"}` : "Não cadastrada",
-      ok: Boolean(perfil.base?.coordenadas),
-      etapa: "base",
-    },
-    {
-      rotulo: "Atividades",
-      valor: perfil.atividades.map((atividade) => `${atividade.nome}${atividade.permiteAgendamento ? " (agenda)" : ""}`).join(", ") || "Nenhuma",
-      ok: perfil.atividades.length > 0,
-      etapa: "atividades",
-    },
-    { rotulo: "Área de atuação", valor: areasAtivas.map(descricaoArea).join(" · ") || "Nenhuma", ok: areasAtivas.length > 0, etapa: "areas" },
-    { rotulo: "Agenda", valor: resumoAgenda(perfil.agenda), ok: true, etapa: "agenda" },
-  ];
+  const doCatalogo = catalogoPorId(catalogo);
+  const especialidades = perfil.atividades.flatMap((atividade) => resumoEscolhas(atividade, doCatalogo.get(atividade.atividadeId)));
+  const inicial = (pessoa?.nomeExibicao.trim()[0] ?? "?").toUpperCase();
 
   return (
-    <Secao titulo="Resumo">
-      <Cartao style={estilos.cartao}>
-        {linhas.map((linha) => (
-          <View key={linha.rotulo} style={estilos.linhaResumo}>
-            <View style={estilos.flex} accessibilityLabel={`${linha.rotulo}, ${linha.ok ? "pronto" : "pendente"}: ${linha.valor}`}>
-              <View style={estilos.rotuloResumo}>
-                {linha.ok && <Icone nome="check" tamanho={14} cor="marca" />}
-                <Texto variante="pequeno" cor="conteudoSuave">
-                  {linha.rotulo}
-                </Texto>
-              </View>
-              <Texto>{linha.valor}</Texto>
-            </View>
-            <Botao rotulo="Alterar" aparencia="discreto" compacto onPress={() => aoIrPara(linha.etapa)} />
-          </View>
-        ))}
-        <Divisoria />
-        <LinhaInterruptor
-          rotulo="Oportunidades de outras regiões"
-          descricao="Empresas de fora da sua área podem te chamar."
-          ligado={perfil.recebeOportunidadesOutrasRegioes}
-          desabilitado={pendente !== null}
-          aoMudar={(ligado) => void aplicar(salvarPreferencias(ligado), { sucesso: "Preferência salva", chave: "oportunidades" })}
-        />
-      </Cartao>
-
-      <Cartao style={estilos.cartao}>
-        <View style={estilos.situacao}>
-          <Texto variante="corpoForte">Situação</Texto>
-          <Selo rotulo={ROTULO_SITUACAO[perfil.situacao]} tom={TOM_SITUACAO[perfil.situacao]} />
+    <>
+      <Cartao style={estilos.identidade}>
+        <View style={estilos.avatar}>
+          <Texto variante="titulo" cor="marcaSuaveConteudo">
+            {inicial}
+          </Texto>
         </View>
-        {pendencias && <Texto cor="aviso">{pendencias}</Texto>}
-        {perfil.ativo ? (
-          <Botao rotulo="Pausar perfil" aparencia="secundario" carregando={pendente === "situacao"} textoCarregando="Pausando…" disabled={pendente !== null} onPress={() => void aplicar(pausarPerfil(), { sucesso: "Perfil pausado", chave: "situacao" })} />
-        ) : (
-          <Botao
-            rotulo="Ativar perfil"
-            carregando={pendente === "situacao"}
-            textoCarregando="Ativando…"
-            disabled={pendente !== null || perfil.pendencias.length > 0}
-            onPress={() => void aplicar(tornarPerfilAtivo(), { sucesso: "Perfil ativo", chave: "situacao" })}
-          />
-        )}
+        <View style={estilos.flex}>
+          <Texto variante="subtitulo" numberOfLines={1}>
+            {pessoa?.nomeExibicao ?? "Seu perfil profissional"}
+          </Texto>
+          {pessoa?.nomeUsuario ? (
+            <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
+              @{pessoa.nomeUsuario}
+            </Texto>
+          ) : null}
+        </View>
+        <Selo rotulo={ROTULO_SITUACAO[perfil.situacao]} tom={TOM_SITUACAO[perfil.situacao]} />
       </Cartao>
-    </Secao>
+      {perfil.ativo ? (
+        <Botao rotulo="Pausar perfil" aparencia="secundario" carregando={pendente === "situacao"} textoCarregando="Pausando…" disabled={pendente !== null} onPress={() => void aplicar(pausarPerfil(), { sucesso: "Perfil pausado", chave: "situacao" })} />
+      ) : (
+        <Botao
+          rotulo="Ativar perfil"
+          carregando={pendente === "situacao"}
+          textoCarregando="Ativando…"
+          disabled={pendente !== null || perfil.pendencias.length > 0}
+          onPress={() => void aplicar(tornarPerfilAtivo(), { sucesso: "Perfil ativo", chave: "situacao" })}
+        />
+      )}
+
+      {pendencias.length > 0 && (
+        <View style={estilos.faltaPouco} accessibilityLabel="O que falta">
+          <View style={estilos.situacao}>
+            <Icone nome="informacao" tamanho={16} cor="aviso" />
+            <Texto variante="corpoForte">Falta pouco para clientes encontrarem você</Texto>
+          </View>
+          {pendencias.map((item) => (
+            <View key={item.pendencia} style={estilos.pendencia}>
+              <Texto style={estilos.flex}>{item.rotulo}</Texto>
+              <Botao rotulo="Resolver" aparencia="discreto" compacto onPress={() => aoIrPara(item.secao)} />
+            </View>
+          ))}
+        </View>
+      )}
+      {perfil.situacao === "inativo" && pendencias.length === 0 && <Aviso>Pausado: ninguém encontra você até reativar. Nada do que você configurou se perde.</Aviso>}
+
+      <GrupoDestinos titulo="Onde e como encontram você">
+        <LinhaDestino
+          titulo="Atividades"
+          icone="maleta"
+          aviso={perfil.atividades.length === 0}
+          resumo={perfil.atividades.length === 0 ? ["Nenhuma ainda"] : perfil.atividades.map((atividade) => `${atividade.nome} · ${atividade.periodos.length === 0 ? "sem horários" : (resumoHorarios(atividade.periodos)[0] ?? "")}`)}
+          aoAbrir={() => aoIrPara("atividades")}
+        />
+        <LinhaDestino titulo="Área de atendimento" icone="local" aviso={areasAtivas.length === 0} resumo={[areasAtivas.length > 0 ? areasAtivas.map(descricaoArea).join(" · ") : "Nenhuma área ligada"]} aoAbrir={() => aoIrPara("atendimento")} />
+        <LinhaDestino
+          titulo="Como encontram você"
+          icone="busca"
+          aviso={false}
+          resumo={[[especialidades.slice(0, 4).join(" · "), perfil.palavrasChave.length > 0 ? `palavras: ${perfil.palavrasChave.slice(0, 4).join(", ")}${perfil.palavrasChave.length > 4 ? "…" : ""}` : ""].filter(Boolean).join(" · ") || "Pelas suas atividades"]}
+          aoAbrir={() => aoIrPara("encontrar")}
+        />
+      </GrupoDestinos>
+
+      <GrupoDestinos titulo="Privado">
+        <LinhaDestino
+          titulo="Sua base"
+          icone="base"
+          aviso={!perfil.base?.coordenadas}
+          resumo={[perfil.base ? `${perfil.base.logradouro}, ${perfil.base.numero} · ${perfil.base.coordenadas ? "confirmada no mapa" : "falta confirmar no mapa"}` : "Endereço de referência — só você vê"]}
+          aoAbrir={() => aoIrPara("atendimento")}
+        />
+      </GrupoDestinos>
+
+      {/* Como aparece em público: nunca endereço nem ponto exato — no máximo cidade e UF. */}
+      <View style={estilos.previa} accessibilityLabel="Prévia na busca">
+        <Texto variante="pequenoMedio">Prévia: como você aparece na busca do Jaaa</Texto>
+        {perfil.situacao === "ativo" ? (
+          <Cartao style={estilos.identidade}>
+            <View style={estilos.avatarPequeno}>
+              <Texto variante="corpoForte" cor="marcaSuaveConteudo">
+                {inicial}
+              </Texto>
+            </View>
+            <View style={estilos.flex}>
+              <Texto variante="corpoForte">{pessoa?.nomeExibicao ?? "Você"}</Texto>
+              <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
+                {perfil.atividades.map((atividade) => atividade.nome).join(" · ")}
+              </Texto>
+              {perfil.base && (
+                <Texto variante="pequeno" cor="conteudoSuave">
+                  {perfil.base.cidade} – {perfil.base.uf}
+                </Texto>
+              )}
+            </View>
+          </Cartao>
+        ) : (
+          <Texto cor="conteudoSuave">{perfil.situacao === "inativo" ? "Perfil pausado: você não aparece na busca." : "Complete o perfil para aparecer na busca."}</Texto>
+        )}
+        <Texto variante="pequeno" cor="conteudoSuave">
+          Seu endereço e o desenho das áreas nunca aparecem para clientes.
+        </Texto>
+      </View>
+    </>
   );
+}
+
+function GrupoDestinos({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <View style={estilos.grupo} accessibilityLabel={titulo}>
+      <Texto variante="pequenoForte" cor="conteudoSuave">
+        {titulo.toUpperCase()}
+      </Texto>
+      <Cartao style={estilos.listaDestinos}>{children}</Cartao>
+    </View>
+  );
+}
+
+function LinhaDestino({ titulo, icone, resumo, aviso, aoAbrir }: { titulo: string; icone: NomeIcone; resumo: string[]; aviso: boolean; aoAbrir: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${titulo}${aviso ? ", falta configurar" : ""}. ${resumo.join(". ")}`} onPress={aoAbrir} style={({ pressed }) => [estilos.destino, pressed && estilos.apagado]}>
+      <View style={[estilos.iconeDestino, aviso && estilos.iconeDestinoAviso]}>
+        <Icone nome={icone} tamanho={20} cor={aviso ? "aviso" : "marca"} />
+      </View>
+      <View style={estilos.flex}>
+        <Texto variante="corpoForte">{titulo}</Texto>
+        {resumo.map((linha) => (
+          <Texto key={linha} variante="pequeno" cor="conteudoSuave" numberOfLines={2}>
+            {linha}
+          </Texto>
+        ))}
+      </View>
+      <Icone nome="seta" tamanho={18} cor="conteudoSuave" />
+    </Pressable>
+  );
+}
+
+/* ---------- Como encontram você ---------- */
+
+function ComoEncontram({ perfil, aplicar, pendente, catalogo, aoIrPara }: PropsEtapa & { catalogo: CatalogoServicos; aoIrPara: (secao: SecaoProfissional) => void }) {
+  const doCatalogo = catalogoPorId(catalogo);
+  return (
+    <>
+      <Aviso>
+        Quem procura no Jaaa encontra você pela atividade, pelas especialidades e opções que você marcou, pelos nomes dos seus serviços e pelas suas palavras de busca — sempre dentro de onde você atende e só
+        com o perfil ativo.
+      </Aviso>
+      <Secao titulo="Pelas suas atividades" descricao="Especialidades e opções são marcadas em cada atividade.">
+        {perfil.atividades.length === 0 ? (
+          <Texto cor="conteudoSuave">Adicione uma atividade para aparecer na busca.</Texto>
+        ) : (
+          <Cartao style={estilos.cartao}>
+            {perfil.atividades.map((atividade) => (
+              <View key={atividade.id}>
+                <Texto variante="corpoForte">{atividade.nome}</Texto>
+                <Texto cor="conteudoSuave">{resumoEscolhas(atividade, doCatalogo.get(atividade.atividadeId)).join(" · ") || "Sem especialidades marcadas"}</Texto>
+                {atividade.servicosOferecidos.length > 0 && <Texto cor="conteudoSuave">Serviços: {atividade.servicosOferecidos.map((servico) => servico.nome).join(", ")}</Texto>}
+              </View>
+            ))}
+            <Botao rotulo="Alterar nas atividades" aparencia="discreto" compacto onPress={() => aoIrPara("atividades")} />
+          </Cartao>
+        )}
+      </Secao>
+      <SecaoPalavrasChave perfil={perfil} aplicar={aplicar} pendente={pendente} />
+    </>
+  );
+}
+
+function catalogoPorId(catalogo: CatalogoServicos): Map<string, ServicoCatalogo> {
+  return new Map(servicosDoCatalogo(catalogo).map((servico) => [servico.id, servico]));
 }
 
 const estilos = StyleSheet.create({
@@ -309,18 +418,22 @@ const estilos = StyleSheet.create({
   voltar: { alignItems: "center", height: ALTURA_TOQUE, justifyContent: "center", width: ALTURA_TOQUE },
   sucesso: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
   convite: { alignItems: "flex-start", gap: Espaco.tres, padding: Espaco.cinco },
-  etapas: { flexDirection: "row", gap: Espaco.um },
-  etapa: { alignItems: "center", flex: 1, gap: Espaco.um, minHeight: ALTURA_TOQUE, paddingVertical: Espaco.um },
-  marcador: { alignItems: "center", borderColor: Cores.borda, borderRadius: Raio.total, borderWidth: 1, height: 28, justifyContent: "center", width: 28 },
-  marcadorConcluido: { backgroundColor: Cores.marca, borderColor: Cores.marca },
-  marcadorAtual: { borderColor: Cores.marca, borderWidth: 2 },
-  numero: { fontWeight: "700" },
+  secoes: { gap: Espaco.dois },
+  secao: { alignItems: "center", borderColor: Cores.borda, borderRadius: Raio.total, borderWidth: 1, flexDirection: "row", gap: Espaco.um, minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.quatro },
+  secaoAtual: { backgroundColor: Cores.marcaSuave, borderColor: Cores.marca },
   rotuloAtual: { fontWeight: "700" },
-  trilho: { alignSelf: "stretch", backgroundColor: Cores.borda, borderRadius: Raio.total, height: 2, marginHorizontal: Espaco.dois },
-  trilhoConcluido: { backgroundColor: Cores.marca },
-  navegacao: { alignItems: "center", borderTopColor: Cores.borda, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois, justifyContent: "space-between", paddingTop: Espaco.quatro },
+  ponto: { backgroundColor: Cores.ouro, borderRadius: Raio.total, height: 8, width: 8 },
   cartao: { gap: Espaco.tres, padding: Espaco.quatro },
-  linhaResumo: { alignItems: "center", flexDirection: "row", gap: Espaco.tres },
-  rotuloResumo: { alignItems: "center", flexDirection: "row", gap: Espaco.um },
   situacao: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
+  pendencia: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
+  identidade: { alignItems: "center", flexDirection: "row", gap: Espaco.tres, padding: Espaco.quatro },
+  avatar: { alignItems: "center", backgroundColor: Cores.marcaSuave, borderRadius: Raio.total, height: 56, justifyContent: "center", width: 56 },
+  avatarPequeno: { alignItems: "center", backgroundColor: Cores.marcaSuave, borderRadius: Raio.total, height: 44, justifyContent: "center", width: 44 },
+  faltaPouco: { backgroundColor: Cores.ouroSuave, borderColor: Cores.aviso, borderRadius: Raio.bloco, borderWidth: StyleSheet.hairlineWidth, gap: Espaco.dois, padding: Espaco.quatro },
+  grupo: { gap: Espaco.dois },
+  listaDestinos: { overflow: "hidden" },
+  destino: { alignItems: "center", borderBottomColor: Cores.borda, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: "row", gap: Espaco.tres, minHeight: 64, paddingHorizontal: Espaco.quatro, paddingVertical: Espaco.tres },
+  iconeDestino: { alignItems: "center", backgroundColor: Cores.marcaSuave, borderRadius: Raio.compacto, height: 40, justifyContent: "center", width: 40 },
+  iconeDestinoAviso: { backgroundColor: Cores.ouroSuave },
+  previa: { backgroundColor: Cores.conversaFundo, borderRadius: Raio.bloco, gap: Espaco.dois, padding: Espaco.quatro },
 });

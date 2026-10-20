@@ -67,6 +67,20 @@ export function mesesDaJanela(primeiraData: DataLocal, ultimaData: DataLocal): M
   return meses;
 }
 
+/**
+ * Os meses que o CALENDÁRIO deixa ver: os da janela e mais UM depois dela, todo fora do período. Assim as
+ * setas sempre funcionam e quem chega ao fim da janela vê que a agenda continua — só não abre ainda.
+ */
+export function mesesDoCalendario(primeiraData: DataLocal, ultimaData: DataLocal): MesDoCalendario[] {
+  const meses = mesesDaJanela(primeiraData, ultimaData);
+  const ultimo = meses.at(-1);
+  if (!ultimo) return meses;
+  return [...meses, ultimo.mes === 12 ? { ano: ultimo.ano + 1, mes: 1 } : { ano: ultimo.ano, mes: ultimo.mes + 1 }];
+}
+
+// O mês começa depois do último dia aberto para marcação (inteiro fora do período).
+const mesDepoisDaJanela = (mes: MesDoCalendario, ultimaData: DataLocal) => `${mes.ano}-${String(mes.mes).padStart(2, "0")}-01` > ultimaData;
+
 /** Semanas do mês, de domingo a sábado; `null` = casa vazia antes do dia 1 ou depois do último. */
 export function semanasDoMes({ ano, mes }: MesDoCalendario): Array<Array<DataLocal | null>> {
   const primeiro = `${ano}-${doisDigitos(mes)}-01`;
@@ -120,6 +134,8 @@ export const LEGENDA_CALENDARIO = [
 
 /** Aviso abaixo do calendário quando o mês inteiro está sem horário (para não procurar dia a dia). */
 export function avisoDoMes(mes: MesDoCalendario, dias: DiasComHorario, temProximoMes: boolean, ultimaData: DataLocal): string | null {
+  // Mês inteiro depois da janela: é o LIMITE do profissional, não falta de horário nem ocupação.
+  if (mesDepoisDaJanela(mes, ultimaData)) return `Fora do período de agendamento: as marcações vão até ${rotuloDiaMes(ultimaData)}.`;
   if (dias === null || dias === "erro" || dias.size > 0) return null;
   const nome = MESES[mes.mes - 1] ?? "";
   if (temProximoMes) return `Nenhum dia com horário para este serviço em ${nome}. Veja o próximo mês.`;
@@ -131,11 +147,23 @@ export function avisoDoMes(mes: MesDoCalendario, dias: DiasComHorario, temProxim
 export const rotuloDiaMes = (data: DataLocal) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
 
 /**
- * As setas do mês: só aparecem quando a janela de marcação tem mais de um mês (com um mês só não há
- * para onde ir — seta "morta" parece defeito); nas pontas, a seta daquele lado fica desabilitada.
+ * As setas do mês ficam SEMPRE à vista (sumir parecia defeito); nas pontas do que o calendário deixa ver,
+ * a seta daquele lado fica desabilitada. `mostrar` continua no resultado para quem já o lia.
  */
 export function navegacaoDoMes(indice: number, totalDeMeses: number): { mostrar: boolean; anterior: boolean; proximo: boolean } {
-  return { mostrar: totalDeMeses > 1, anterior: indice > 0, proximo: indice < totalDeMeses - 1 };
+  return { mostrar: true, anterior: indice > 0, proximo: indice < totalDeMeses - 1 };
+}
+
+/**
+ * Mês com dias DEPOIS do último dia aberto (ex.: janela até 26/10 em outubro): diz por que 27–31 estão
+ * cinza claro — é o limite de marcação, não falta de horário. Mês sem esses dias: nada a dizer.
+ */
+export function avisoDiasDepoisDaJanela(mes: MesDoCalendario, ultimaData: DataLocal): string | null {
+  const chave = `${mes.ano}-${String(mes.mes).padStart(2, "0")}`;
+  if (!ultimaData.startsWith(chave)) return null;
+  const ultimoDoMes = new Date(Date.UTC(mes.ano, mes.mes, 0)).getUTCDate();
+  if (Number(ultimaData.slice(8, 10)) >= ultimoDoMes) return null;
+  return `Depois de ${rotuloDiaMes(ultimaData)} os dias ficam fora do período: ainda não abrem para marcação.`;
 }
 
 /** Linha sob o mês: até quando o profissional aceita marcação (o limite real das setas). */

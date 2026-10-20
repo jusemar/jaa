@@ -101,13 +101,14 @@ describe("Perfil no app: os recursos de conta da Web", () => {
   const tela = ler("../components/tela-perfil.tsx");
 
   it("link público, Perfil profissional, senha e Minhas empresas estão na tela", () => {
-    for (const trecho of ['titulo="Seu link público"', "<LinkPublico nomeUsuario={perfil.nomeUsuario} />", "<TelaPerfilProfissional", "<FormularioSenha />", "<MinhasEmpresas />"]) assert.ok(tela.includes(trecho), trecho);
+    for (const trecho of ['titulo="Seu link público"', "<LinkPublico nomeUsuario={perfil.nomeUsuario} />", "<EntradaPerfilProfissional />", "<FormularioSenha />", "<MinhasEmpresas />"]) assert.ok(tela.includes(trecho), trecho);
     assert.equal(tela.includes("ficam no Jaaa Web por enquanto"), false);
   });
 
   it("Perfil profissional, senha e Minhas empresas são só da pessoa (agindo como empresa não aparecem)", () => {
-    assert.ok(tela.includes("if (profissionalAberto && !ehEmpresa)"));
-    assert.equal((tela.match(/\{!ehEmpresa && \(/g) ?? []).length, 3);
+    // A ENTRADA do Perfil Profissional (a gestão é a aba Profissional), só da pessoa.
+    assert.ok(tela.includes("{!ehEmpresa && <EntradaPerfilProfissional />}"));
+    assert.equal((tela.match(/\{!ehEmpresa && \(/g) ?? []).length, 2);
   });
 
   it("o Perfil profissional do app usa as mesmas rotas da Web", () => {

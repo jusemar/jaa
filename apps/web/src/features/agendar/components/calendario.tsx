@@ -4,8 +4,10 @@ import { rotuloData, type DataLocal } from "@jaa/contratos";
 import { IconeSetaBaixo } from "@/components/ui/icones";
 import {
   LEGENDA_CALENDARIO,
+  avisoDiasDepoisDaJanela,
   avisoDoMes,
   diaTocavel,
+  mesesDaJanela,
   navegacaoDoMes,
   rotuloAcessivelDoDia,
   rotuloMes,
@@ -44,8 +46,8 @@ const TEXTO_DIA = {
 } as const;
 
 /**
- * Calendário de UM mês por vez, só com a janela que a API devolveu (`primeiraData` a `ultimaData`, no
- * fuso do profissional). Cada dia mostra o que o SERVIDOR respondeu para o serviço escolhido (`dias`):
+ * Calendário de UM mês por vez: os meses da janela que a API devolveu (`primeiraData` a `ultimaData`, no
+ * fuso do profissional) e mais um depois dela, só para ver (`mesesDoCalendario`). Cada dia mostra o que o SERVIDOR respondeu para o serviço escolhido (`dias`):
  * com horário (verde forte), sem horário (cinza forte, desabilitado), hoje (dourado = `primeiraData`) e
  * fora da janela (cinza claro). O escolhido ganha um contorno escuro afastado — forma, não só cor.
  * Não sabe nada da grade semanal nem calcula disponibilidade.
@@ -71,7 +73,9 @@ export function Calendario({
 }) {
   const mes = meses[indice];
   if (!mes) return null;
-  const aviso = avisoDoMes(mes, dias, indice < meses.length - 1, ultimaData);
+  // "Veja o próximo mês" só quando o próximo ainda está DENTRO da janela (o mês extra é só para ver).
+  const aviso = avisoDoMes(mes, dias, indice < mesesDaJanela(primeiraData, ultimaData).length - 1, ultimaData);
+  const depoisDaJanela = avisoDiasDepoisDaJanela(mes, ultimaData);
   const navegacao = navegacaoDoMes(indice, meses.length);
   const seta = (lado: "anterior" | "proximo") => (
     <button
@@ -88,16 +92,16 @@ export function Calendario({
 
   return (
     <div data-calendario className="flex flex-col gap-2">
-      {/* Setas só quando a janela tem mais de um mês; a linha de baixo diz até quando se marca. */}
+      {/* Setas SEMPRE à vista (desabilitadas nas pontas); a linha de baixo diz até quando se marca. */}
       <div className="flex items-center justify-between">
-        {navegacao.mostrar ? seta("anterior") : <span className="h-11 w-11 sm:h-9 sm:w-9" aria-hidden="true" />}
+        {seta("anterior")}
         <span className="flex flex-col items-center text-center" aria-live="polite">
           <span className="text-sm font-bold text-conteudo">{rotuloMes(mes)}</span>
           <span data-limite-janela className="text-xs text-conteudo-suave">
             {textoLimiteDaJanela(ultimaData)}
           </span>
         </span>
-        {navegacao.mostrar ? seta("proximo") : <span className="h-11 w-11 sm:h-9 sm:w-9" aria-hidden="true" />}
+        {seta("proximo")}
       </div>
       <div role="grid" aria-label={rotuloMes(mes)} aria-busy={dias === null} className="grid grid-cols-7 gap-1 text-center">
         {DIAS_DA_SEMANA.map(([letra, nome], posicao) => (
@@ -143,6 +147,11 @@ export function Calendario({
           </li>
         ))}
       </ul>
+      {depoisDaJanela && (
+        <p data-dias-depois-da-janela className="text-sm text-conteudo-suave">
+          {depoisDaJanela}
+        </p>
+      )}
       <p aria-live="polite" className={`text-sm ${aviso ? "font-medium text-conteudo" : "text-conteudo-suave"}`}>
         {dias === null ? "Verificando os dias com horário…" : dias === "erro" ? "Não foi possível verificar os dias agora. Toque num dia para ver os horários." : aviso}
       </p>

@@ -30,22 +30,24 @@ import { RASCUNHO_BLOQUEIO_VAZIO, entradaDoBloqueio, opcoesComAtual, opcoesFuso,
 import { mascararHora, resumoHorarios } from "../lib/apresentacao-perfil-profissional";
 import { Divisoria, Escolha, GrupoEscolhas, type PropsEtapa } from "./pecas";
 
-/**
- * AGENDA (configuração) — a mesma da Web: quando trabalho (grade semanal, que continua em cada
- * atividade), regras de marcação e bloqueios/folgas (nunca mostrados a clientes). Os atendimentos
- * marcados ficam na ABA Agenda (operação), não aqui.
+/*
+ * CONFIGURAÇÃO DA AGENDA — a mesma da Web, em peças que a aba Agenda mostra uma por vez (Regras,
+ * Bloqueios, Lembretes). Os HORÁRIOS DE ATENDIMENTO não moram aqui: são de cada atividade, no Perfil
+ * Profissional; daqui só se vê o resumo e o caminho até lá. Mesmas rotas e o mesmo perfil do servidor.
  * Escolhas por toque (chips); datas digitadas como DD/MM/AAAA e horas como HH:MM, como no resto do app.
  */
-export function EtapaAgenda({ perfil, aplicar, pendente, aoIrParaAtividades }: PropsEtapa & { aoIrParaAtividades: () => void }) {
+
+/** Regras de agendamento (e o fuso em que horários e bloqueios valem), com o resumo dos horários. */
+export function SecaoRegrasAgenda({ perfil, aplicar, pendente, aoIrParaAtividades }: PropsEtapa & { aoIrParaAtividades?: (() => void) | undefined }) {
   const { agenda } = perfil;
   const ocupado = pendente !== null;
   const salvarRegra = (entrada: ConfiguracaoAgendaEntrada) => void aplicar(salvarConfiguracaoAgenda(entrada), { sucesso: "Agenda salva", chave: "agenda-regras" });
 
   return (
     <>
-      <Aviso>Aqui você configura quando e como recebe agendamentos. Os atendimentos marcados ficam na aba Agenda. Estas regras valem para as atividades com “Permitir agendamento” ligado.</Aviso>
+      <Aviso>Estas regras valem para as atividades com “Permitir agendamento” ligado. Os dias e horários em que você atende são de cada atividade, no Perfil Profissional.</Aviso>
 
-      <Secao titulo="Horários semanais" descricao="Quando você normalmente trabalha. Cada atividade tem os seus.">
+      <Secao titulo="Horários de atendimento" descricao="Quando você atende em cada atividade. A agenda só oferece horários dentro deles.">
         <Cartao style={estilos.cartao}>
           {perfil.atividades.length === 0 && <Texto cor="conteudoSuave">Adicione uma atividade para definir seus horários.</Texto>}
           {perfil.atividades.map((atividade) => (
@@ -54,7 +56,7 @@ export function EtapaAgenda({ perfil, aplicar, pendente, aoIrParaAtividades }: P
               <Texto cor="conteudoSuave">{resumoHorarios(atividade.periodos).join(" · ")}</Texto>
             </View>
           ))}
-          <Botao rotulo="Alterar horários" aparencia="secundario" compacto onPress={aoIrParaAtividades} />
+          {aoIrParaAtividades && <Botao rotulo="Alterar horários" aparencia="secundario" compacto onPress={aoIrParaAtividades} />}
           <Divisoria />
           <GrupoEscolhas titulo="Fuso horário" dica="Seus horários e bloqueios valem neste fuso.">
             {opcoesFuso(agenda.fusoHorario).map((item) => (
@@ -139,8 +141,16 @@ export function EtapaAgenda({ perfil, aplicar, pendente, aoIrParaAtividades }: P
           </Regra>
         </GrupoRegras>
       </Secao>
+    </>
+  );
+}
 
-      {/* Avisos do Jaaa para o CLIENTE antes do atendimento (nunca uma mensagem sua na conversa). */}
+/** Lembretes do Jaaa para o CLIENTE antes do atendimento (nunca uma mensagem sua na conversa). */
+export function SecaoLembretesAgenda({ perfil, aplicar, pendente }: PropsEtapa) {
+  const { agenda } = perfil;
+  const ocupado = pendente !== null;
+  const salvarRegra = (entrada: ConfiguracaoAgendaEntrada) => void aplicar(salvarConfiguracaoAgenda(entrada), { sucesso: "Agenda salva", chave: "agenda-regras" });
+  return (
       <Secao titulo="Lembretes" descricao="O Jaaa lembra o cliente do atendimento. Você recebe só os avisos de novos agendamentos, remarcações e cancelamentos.">
         <Cartao>
           <GrupoEscolhas titulo="Lembrar o cliente">
@@ -161,9 +171,6 @@ export function EtapaAgenda({ perfil, aplicar, pendente, aoIrParaAtividades }: P
           </GrupoEscolhas>
         </Cartao>
       </Secao>
-
-      <SecaoBloqueios perfil={perfil} aplicar={aplicar} pendente={pendente} />
-    </>
   );
 }
 
@@ -179,7 +186,8 @@ interface Campos {
 
 const CAMPOS_VAZIOS: Campos = { tipo: "dia", data: "", ate: "", horaInicio: "", horaFim: "", motivo: "" };
 
-function SecaoBloqueios({ perfil, aplicar, pendente }: PropsEtapa) {
+/** Bloqueios e folgas: dia inteiro, vários dias (férias) ou só um horário, com motivo que só você vê. */
+export function SecaoBloqueios({ perfil, aplicar, pendente }: PropsEtapa) {
   const { bloqueios } = perfil.agenda;
   const [campos, setCampos] = useState<Campos>(CAMPOS_VAZIOS);
   const [erro, setErro] = useState<string | null>(null);

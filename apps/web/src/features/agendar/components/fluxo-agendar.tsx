@@ -34,6 +34,7 @@ import {
   horarioContinuaLivre,
   limparPendente,
   mesesDaJanela,
+  mesesDoCalendario,
   salvarPendente,
   type AgendamentoPendente,
   type ClienteDoAgendar,
@@ -99,7 +100,7 @@ export function FluxoAgendar({
   const [diasComHorario, setDiasComHorario] = useState<{ chave: string; dias: Exclude<DiasComHorario, null> } | null>(null);
   // Sobe quando algo pode ter mudado a agenda (horário recusado, dia que esvaziou): relê os dias do mês.
   const [releitura, setReleitura] = useState(0);
-  const meses = agenda ? mesesDaJanela(agenda.primeiraData, agenda.ultimaData) : [];
+  const meses = agenda ? mesesDoCalendario(agenda.primeiraData, agenda.ultimaData) : [];
   const mesVisivel = meses[Math.min(indiceMes, meses.length - 1)];
   const chaveDias = etapa === "dia" && servico && mesVisivel ? `${servico.id}|${chaveDoMes(mesVisivel)}|${releitura}` : null;
   const dias: DiasComHorario = diasComHorario && diasComHorario.chave === chaveDias ? diasComHorario.dias : null;

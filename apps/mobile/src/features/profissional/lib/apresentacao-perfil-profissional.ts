@@ -128,46 +128,96 @@ export function gradeTemErro(grade: GradeSemanal): boolean {
   return DIAS.some(({ dia }) => erroDoDia(dia, grade[dia] ?? []) !== null);
 }
 
-/* ---------- Etapas (ordem das DEPENDÊNCIAS: a base é a referência de tudo) ---------- */
+/* ---------- Atividade: abas do detalhe e situação do agendamento ---------- */
 
-export const ETAPAS = [
-  { id: "base", rotulo: "Base" },
-  { id: "atividades", rotulo: "Atividades" },
-  { id: "areas", rotulo: "Área" },
-  // Opcional (regras e bloqueios com padrões que já valem): nunca é pendência.
-  { id: "agenda", rotulo: "Agenda" },
-  { id: "resumo", rotulo: "Resumo" },
+// O detalhe de uma atividade, como no protótipo aprovado: o que vende, quando atende e os detalhes do catálogo.
+export const ABAS_ATIVIDADE = [
+  { id: "servicos", rotulo: "Serviços" },
+  { id: "horarios", rotulo: "Horários" },
+  { id: "detalhes", rotulo: "Detalhes" },
 ] as const;
 
-export type Etapa = (typeof ETAPAS)[number]["id"];
-export type EstadoEtapa = "concluida" | "atual" | "pendente";
+export type AbaAtividade = (typeof ABAS_ATIVIDADE)[number]["id"];
 
-interface PerfilParaEtapas {
+// Em que aba mora cada bloco que pode ter alteração não salva (para levar a pessoa até ele).
+export const ABA_DO_BLOCO: Record<BlocoPendente, AbaAtividade> = { escolhas: "detalhes", servicos: "servicos", horarios: "horarios" };
+
+export type SituacaoAgendamentoAtividade = "desligado" | "perfil-inativo" | "sem-servico" | "sem-horario" | "ligado";
+
+/**
+ * O que o "Permitir agendamento" desta atividade significa AGORA para o cliente — as mesmas condições
+ * do servidor para um serviço ser agendável (perfil ativo, atividade aceitando, serviço ativo), mais a
+ * grade: sem horário ninguém encontra vaga. Só leitura do que já veio do servidor.
+ */
+export function situacaoAgendamentoDaAtividade(atividade: Pick<AtividadeDoPerfil, "permiteAgendamento" | "periodos" | "servicosOferecidos">, perfilAtivo: boolean): SituacaoAgendamentoAtividade {
+  if (!atividade.permiteAgendamento) return "desligado";
+  if (!perfilAtivo) return "perfil-inativo";
+  if (!atividade.servicosOferecidos.some((servico) => servico.ativo)) return "sem-servico";
+  if (atividade.periodos.length === 0) return "sem-horario";
+  return "ligado";
+}
+
+export const TEXTO_SITUACAO_AGENDAMENTO: Record<SituacaoAgendamentoAtividade, string> = {
+  ligado: "Clientes marcam horário pelo botão Agendar das conversas.",
+  desligado: "Clientes não marcam horário nesta atividade. Você continua aparecendo na busca.",
+  "perfil-inativo": "Agendamento ligado, mas o perfil não está ativo: ninguém consegue marcar.",
+  "sem-servico": "Agendamento ligado, mas sem serviço ativo: ninguém consegue marcar.",
+  "sem-horario": "Agendamento ligado, mas sem horários de atendimento: ninguém consegue marcar.",
+};
+
+export const situacaoComAlerta = (situacao: SituacaoAgendamentoAtividade) => situacao === "perfil-inativo" || situacao === "sem-servico" || situacao === "sem-horario";
+
+/** "2 serviços ativos" / "1 serviço ativo" / "Nenhum serviço ativo". */
+export function resumoServicosAtivos(servicos: readonly { ativo: boolean }[]): string {
+  const ativos = servicos.filter((servico) => servico.ativo).length;
+  if (ativos === 0) return servicos.length === 0 ? "Nenhum serviço" : "Nenhum serviço ativo";
+  return ativos === 1 ? "1 serviço ativo" : `${ativos} serviços ativos`;
+}
+
+/* ---------- Seções da área Profissional ---------- */
+
+/*
+ * A área Profissional responde a quatro perguntas, uma por seção: como está o meu perfil (Visão geral),
+ * o que eu faço (Atividades: especialidades, serviços e horários de cada uma), onde eu atendo (base e
+ * áreas) e como me encontram (catálogo + palavras de busca). Agenda NÃO é seção daqui: regras,
+ * bloqueios e lembretes são da área Agenda.
+ */
+export const SECOES_PROFISSIONAL = [
+  { id: "geral", rotulo: "Visão geral" },
+  { id: "atividades", rotulo: "Atividades" },
+  { id: "atendimento", rotulo: "Onde atende" },
+  { id: "encontrar", rotulo: "Como encontram você" },
+] as const;
+
+export type SecaoProfissional = (typeof SECOES_PROFISSIONAL)[number]["id"];
+
+interface PerfilParaSecoes {
   pendencias: readonly PendenciaPerfilProfissional[];
-  situacao: SituacaoPerfilProfissional;
 }
 
-export function etapaConcluida(perfil: PerfilParaEtapas, etapa: Etapa): boolean {
-  if (etapa === "base") return !perfil.pendencias.includes("base");
-  if (etapa === "atividades") return !perfil.pendencias.includes("atividade");
-  if (etapa === "areas") return !perfil.pendencias.includes("area");
-  if (etapa === "agenda") return true;
-  return perfil.situacao === "ativo";
+// De qual seção é cada pendência do servidor (é lá que ela se resolve).
+const SECAO_DA_PENDENCIA: Record<PendenciaPerfilProfissional, SecaoProfissional> = {
+  atividade: "atividades",
+  base: "atendimento",
+  area: "atendimento",
+};
+
+/** A seção tem algo que falta para ativar o perfil? (Só Atividades e Onde atende podem ter.) */
+export function secaoComPendencia(perfil: PerfilParaSecoes, secao: SecaoProfissional): boolean {
+  return perfil.pendencias.some((pendencia) => SECAO_DA_PENDENCIA[pendencia] === secao);
 }
 
-export function estadoEtapa(perfil: PerfilParaEtapas, etapa: Etapa, atual: Etapa): EstadoEtapa {
-  if (etapa === atual) return "atual";
-  return etapaConcluida(perfil, etapa) ? "concluida" : "pendente";
-}
+const ROTULO_PENDENCIA_ACAO: Record<PendenciaPerfilProfissional, string> = {
+  base: "Cadastrar e confirmar sua base no mapa",
+  atividade: "Adicionar uma atividade",
+  area: "Definir onde você atende",
+};
 
-/** Abre na primeira etapa que ainda falta; tudo pronto = Resumo. */
-export function etapaInicial(perfil: PerfilParaEtapas): Etapa {
-  return ETAPAS.find((etapa) => etapa.id !== "resumo" && !etapaConcluida(perfil, etapa.id))?.id ?? "resumo";
-}
-
-export function etapaVizinha(etapa: Etapa, passo: 1 | -1): Etapa | null {
-  const indice = ETAPAS.findIndex((item) => item.id === etapa) + passo;
-  return ETAPAS[indice]?.id ?? null;
+/** As pendências na ordem das DEPENDÊNCIAS (a base é a referência do raio), com a seção onde resolver. */
+export function pendenciasPorSecao(perfil: PerfilParaSecoes): { pendencia: PendenciaPerfilProfissional; rotulo: string; secao: SecaoProfissional }[] {
+  return (["base", "atividade", "area"] as const)
+    .filter((pendencia) => perfil.pendencias.includes(pendencia))
+    .map((pendencia) => ({ pendencia, rotulo: ROTULO_PENDENCIA_ACAO[pendencia], secao: SECAO_DA_PENDENCIA[pendencia] }));
 }
 
 /* ---------- Base ---------- */
