@@ -49,23 +49,35 @@ function concluir(resposta: FastifyReply, resultado: ResultadoGestao | Exclude<A
  * AGENDAMENTOS. Ver serviços e horários é público (`/profissionais/:id/agenda...`); o resto exige conta
  * (visitante = CONTA_NECESSARIA pelo preHandler, sem `permitirVisitante`).
  *
- * Dois LADOS, duas famílias de rotas — o papel vem da ROTA, a identidade da SESSÃO:
+ * Dois LADOS — o papel vem da ROTA, a identidade da SESSÃO:
  * - `/agendamentos...`: o CLIENTE (identidade atuante) vê os seus, cancela e reagenda;
- * - `/profissional/agendamentos...`: o PROFISSIONAL (identidade pessoal dona do perfil) vê os recebidos,
- *   cancela, reagenda, conclui e marca não comparecimento.
- * Agendamento de outra pessoa = 404 (indistinguível de inexistente).
+ * - o DONO DA AGENDA (identidade pessoal; papel legado "profissional") vê os recebidos, marca, cancela,
+ *   reagenda, conclui e marca não comparecimento. Por DUAS PORTAS, com os mesmos casos de uso:
+ *   `/profissional/...` (as de sempre, do Perfil Profissional) e `/agenda/...` (agenda sem perfil).
+ * Agendamento de outra pessoa = 404 (indistinguível de inexistente). Empresa ainda não tem agenda.
  */
+
+// As portas do dono: a do Perfil Profissional (apps instalados) e a da agenda independente.
+const PORTAS_DO_DONO = [
+  { agendamentos: "/profissional/agendamentos", agenda: "/profissional/agenda", naoPessoal: "Os agendamentos recebidos são do seu perfil profissional pessoal.", semAgenda: "Você ainda não tem perfil profissional." },
+  { agendamentos: "/agenda/agendamentos", agenda: "/agenda", naoPessoal: "A agenda é da sua conta pessoal.", semAgenda: "Ative sua agenda primeiro." },
+] as const;
 export function registrarRotasAgendamentos(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao; eventosMensagens: CanalEventosMensagens }) {
   const preHandler = exigirIdentidadeAtuante(dependencias);
   const { banco } = dependencias;
   // O card do agendamento na conversa é publicado pelo mesmo canal das mensagens.
   const comCard = { banco, eventosMensagens: dependencias.eventosMensagens };
 
-  // Lado da requisição. Profissional: só a identidade PESSOAL (o perfil profissional é da pessoa).
-  function lado(requisicao: FastifyRequest, resposta: FastifyReply, papel: PapelNoAgendamento): { papel: PapelNoAgendamento; identidadeId: string } | null {
+  // Lado da requisição. Dono da agenda: só a identidade PESSOAL (empresa ainda não tem agenda).
+  function lado(
+    requisicao: FastifyRequest,
+    resposta: FastifyReply,
+    papel: PapelNoAgendamento,
+    naoPessoal: string = PORTAS_DO_DONO[0].naoPessoal,
+  ): { papel: PapelNoAgendamento; identidadeId: string } | null {
     const contexto = obterIdentidadeExigida(requisicao);
     if (papel === "profissional" && contexto.tipoIdentidade !== "pessoal") {
-      responder(resposta, 403, { codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: "Os agendamentos recebidos são do seu perfil profissional pessoal." });
+      responder(resposta, 403, { codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: naoPessoal });
       return null;
     }
     return { papel, identidadeId: contexto.identidadeId };
@@ -110,50 +122,52 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
   }
 
   /*
-   * O PROFISSIONAL agenda um cliente direto na própria Agenda (combinou com ele) — só a identidade
-   * PESSOAL dona do perfil. Horários pelas regras de quem administra a Agenda: sem a antecedência
-   * mínima (ela é para o cliente marcar online), com todo o resto.
+   * O DONO agenda um cliente direto na própria Agenda (combinou com ele) — só a identidade PESSOAL dona
+   * da agenda. Horários pelas regras de quem administra a Agenda: sem a antecedência mínima (ela é para
+   * o cliente marcar online), com todo o resto.
    */
-  servidor.post("/profissional/agendamentos", { preHandler }, async (requisicao, resposta) => {
-    const quem = lado(requisicao, resposta, "profissional");
-    if (!quem) return resposta;
-    const { usuarioId } = obterIdentidadeExigida(requisicao);
-    return responderConfirmacao(resposta, await agendarClienteComoProfissional(comCard, quem.identidadeId, requisicao.body, { operadorUsuarioId: usuarioId }));
-  });
+  for (const porta of PORTAS_DO_DONO) {
+    servidor.post(porta.agendamentos, { preHandler }, async (requisicao, resposta) => {
+      const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
+      if (!quem) return resposta;
+      const { usuarioId } = obterIdentidadeExigida(requisicao);
+      return responderConfirmacao(resposta, await agendarClienteComoProfissional(comCard, quem.identidadeId, requisicao.body, { operadorUsuarioId: usuarioId }));
+    });
 
-  servidor.get("/profissional/agenda/servicos/:servicoId/disponibilidade", { preHandler }, async (requisicao, resposta) => {
-    const quem = lado(requisicao, resposta, "profissional");
-    if (!quem) return resposta;
-    const servico = z.object({ servicoId: z.uuid() }).safeParse(requisicao.params);
-    if (!servico.success) return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
-    const resultado = await consultarDisponibilidade(banco, quem.identidadeId, servico.data.servicoId, requisicao.query, new Date(), "profissional");
-    if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
-    if (resultado.tipo === "servico-nao-encontrado") return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
-    resposta.header("cache-control", "no-store");
-    return disponibilidadeServicoSchema.parse(resultado.disponibilidade);
-  });
+    servidor.get(`${porta.agenda}/servicos/:servicoId/disponibilidade`, { preHandler }, async (requisicao, resposta) => {
+      const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
+      if (!quem) return resposta;
+      const servico = z.object({ servicoId: z.uuid() }).safeParse(requisicao.params);
+      if (!servico.success) return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
+      const resultado = await consultarDisponibilidade(banco, quem.identidadeId, servico.data.servicoId, requisicao.query, new Date(), "profissional");
+      if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
+      if (resultado.tipo === "servico-nao-encontrado") return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
+      resposta.header("cache-control", "no-store");
+      return disponibilidadeServicoSchema.parse(resultado.disponibilidade);
+    });
 
-  // Dias do mês com horário, pelas regras do profissional (como os horários acima).
-  servidor.get("/profissional/agenda/servicos/:servicoId/dias", { preHandler }, async (requisicao, resposta) => {
-    const quem = lado(requisicao, resposta, "profissional");
-    if (!quem) return resposta;
-    const servico = z.object({ servicoId: z.uuid() }).safeParse(requisicao.params);
-    if (!servico.success) return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
-    const resultado = await consultarDiasDisponiveis(banco, quem.identidadeId, servico.data.servicoId, requisicao.query, new Date(), "profissional");
-    if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
-    if (resultado.tipo === "servico-nao-encontrado") return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
-    resposta.header("cache-control", "no-store");
-    return diasDisponiveisServicoSchema.parse(resultado.dias);
-  });
+    // Dias do mês com horário, pelas regras do profissional (como os horários acima).
+    servidor.get(`${porta.agenda}/servicos/:servicoId/dias`, { preHandler }, async (requisicao, resposta) => {
+      const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
+      if (!quem) return resposta;
+      const servico = z.object({ servicoId: z.uuid() }).safeParse(requisicao.params);
+      if (!servico.success) return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
+      const resultado = await consultarDiasDisponiveis(banco, quem.identidadeId, servico.data.servicoId, requisicao.query, new Date(), "profissional");
+      if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
+      if (resultado.tipo === "servico-nao-encontrado") return responder(resposta, 404, { codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." });
+      resposta.header("cache-control", "no-store");
+      return diasDisponiveisServicoSchema.parse(resultado.dias);
+    });
+  }
 
   /* ---------- Rotas de cada lado ---------- */
 
-  for (const [prefixo, papel] of [
-    ["/agendamentos", "cliente"],
-    ["/profissional/agendamentos", "profissional"],
+  for (const [prefixo, papel, naoPessoal] of [
+    ["/agendamentos", "cliente", undefined],
+    ...PORTAS_DO_DONO.map((porta) => [porta.agendamentos, "profissional", porta.naoPessoal] as const),
   ] as const) {
     servidor.get(prefixo, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, papel);
+      const quem = lado(requisicao, resposta, papel, naoPessoal);
       if (!quem) return resposta;
       const resultado = await listarAgendamentos(banco, quem, requisicao.query);
       if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
@@ -162,7 +176,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
     });
 
     servidor.get(`${prefixo}/:agendamentoId`, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, papel);
+      const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
       return concluir(resposta, await obterAgendamento(banco, quem, id));
@@ -170,7 +184,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
 
     // Horários para reagendar numa data (?data=AAAA-MM-DD): mesma duração, sem o próprio agendamento.
     servidor.get(`${prefixo}/:agendamentoId/horarios`, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, papel);
+      const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
       const resultado = await horariosParaReagendar(banco, quem, id, requisicao.query);
@@ -181,7 +195,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
 
     // Dias para reagendar num mês (?mes=AAAA-MM): o calendário, com as mesmas regras dos horários acima.
     servidor.get(`${prefixo}/:agendamentoId/dias`, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, papel);
+      const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
       const resultado = await diasParaReagendar(banco, quem, id, requisicao.query);
@@ -191,46 +205,50 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
     });
 
     servidor.post(`${prefixo}/:agendamentoId/cancelar`, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, papel);
+      const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
       return concluir(resposta, await cancelarAgendamento(comCard, quem, id));
     });
 
     servidor.post(`${prefixo}/:agendamentoId/reagendar`, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, papel);
+      const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
       return concluir(resposta, await reagendarAgendamento(comCard, quem, id, requisicao.body));
     });
   }
 
-  /* ---------- Só o profissional ---------- */
+  /* ---------- Só o dono da agenda ---------- */
 
-  // Área "Agenda": um dia (agendamentos + bloqueios; sem ?data = hoje no fuso do perfil) e o mês (calendário).
-  for (const [caminho, consultar, schema] of [
-    ["/profissional/agenda/dia", agendaDoDia, agendaDoDiaSchema],
-    ["/profissional/agenda/mes", resumoDoMes, resumoMesAgendaSchema],
-  ] as const) {
-    servidor.get(caminho, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, "profissional");
-      if (!quem) return resposta;
-      const resultado = await consultar(banco, quem.identidadeId, requisicao.query);
-      if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
-      if (resultado.tipo === "sem-perfil") return responder(resposta, 404, { codigo: "AGENDA_NAO_ENCONTRADA", mensagem: "Você ainda não tem perfil profissional." });
-      return schema.parse("agenda" in resultado ? resultado.agenda : resultado.resumo);
-    });
+  // Área "Agenda": um dia (agendamentos + bloqueios; sem ?data = hoje no fuso da agenda) e o mês (calendário).
+  for (const porta of PORTAS_DO_DONO) {
+    for (const [caminho, consultar, schema] of [
+      [`${porta.agenda}/dia`, agendaDoDia, agendaDoDiaSchema],
+      [`${porta.agenda}/mes`, resumoDoMes, resumoMesAgendaSchema],
+    ] as const) {
+      servidor.get(caminho, { preHandler }, async (requisicao, resposta) => {
+        const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
+        if (!quem) return resposta;
+        const resultado = await consultar(banco, quem.identidadeId, requisicao.query);
+        if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
+        if (resultado.tipo === "sem-agenda") return responder(resposta, 404, { codigo: "AGENDA_NAO_ENCONTRADA", mensagem: porta.semAgenda });
+        return schema.parse("agenda" in resultado ? resultado.agenda : resultado.resumo);
+      });
+    }
   }
 
-  for (const [caminho, final] of [
-    ["concluir", "concluido"],
-    ["nao-compareceu", "nao_compareceu"],
-  ] as const) {
-    servidor.post(`/profissional/agendamentos/:agendamentoId/${caminho}`, { preHandler }, async (requisicao, resposta) => {
-      const quem = lado(requisicao, resposta, "profissional");
-      const id = quem && idDoAgendamento(requisicao, resposta);
-      if (!quem || !id) return resposta;
-      return concluir(resposta, await encerrarAgendamento(comCard, quem.identidadeId, id, final));
-    });
+  for (const porta of PORTAS_DO_DONO) {
+    for (const [caminho, final] of [
+      ["concluir", "concluido"],
+      ["nao-compareceu", "nao_compareceu"],
+    ] as const) {
+      servidor.post(`${porta.agendamentos}/:agendamentoId/${caminho}`, { preHandler }, async (requisicao, resposta) => {
+        const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
+        const id = quem && idDoAgendamento(requisicao, resposta);
+        if (!quem || !id) return resposta;
+        return concluir(resposta, await encerrarAgendamento(comCard, quem.identidadeId, id, final));
+      });
+    }
   }
 }

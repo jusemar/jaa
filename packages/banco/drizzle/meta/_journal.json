@@ -484,6 +484,13 @@
       "when": 1792558328699,
       "tag": "0068_agenda_sem_perfil",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1792560104427,
+      "tag": "0069_atividade_livre",
+      "breakpoints": true
     }
   ]
 }

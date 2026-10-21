@@ -16,7 +16,8 @@ import {
 import { acompanharFusoDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 import { restricaoViolada } from "../repositorios/repositorio-oferta-profissional.js";
 import { servicoAtivo } from "../repositorios/repositorio-taxonomia.js";
-import { RESTRICAO_SERVICO_COM_AGENDAMENTO } from "./gerir-oferta-profissional.js";
+import { atividadeDoDono, type SemAgenda, type Via } from "../../agendas/casos-de-uso/dono-da-agenda.js";
+import { RESTRICOES_SERVICO_COM_AGENDAMENTO } from "./gerir-oferta-profissional.js";
 import {
   atualizarPerfil,
   buscarAreaDoPerfil,
@@ -221,7 +222,7 @@ export async function removerServicoDoPerfilProfissional(
     return (await removerServicoDoPerfil(banco, perfil.id, servicoPerfilId)) ? { tipo: "removido" } : { tipo: "servico-nao-encontrado" };
   } catch (erro) {
     // A cascata chegaria a serviços com agendamento (RESTRICT): o histórico fica, a atividade também.
-    if (restricaoViolada(erro, "23001") === RESTRICAO_SERVICO_COM_AGENDAMENTO) return { tipo: "atividade-com-agendamentos" };
+    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricaoViolada(erro, "23001"))) return { tipo: "atividade-com-agendamentos" };
     throw erro;
   }
 }
@@ -235,13 +236,13 @@ export async function definirHorariosAtendimentoServico(
   identidadeId: string,
   servicoPerfilId: string,
   entrada: unknown,
-): Promise<{ tipo: "definidos" } | SemPerfil | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
+  via: Via = "perfil",
+): Promise<{ tipo: "definidos" } | SemPerfil | SemAgenda | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
   const dados = horariosAtendimentoEntradaSchema.safeParse(entrada);
   if (!dados.success) return invalido(dados.error);
   return banco.transaction(async (transacao) => {
-    const perfil = await travarPerfilPorIdentidade(transacao, identidadeId);
-    if (!perfil) return { tipo: "perfil-nao-encontrado" };
-    if (!(await buscarServicoDoPerfil(transacao, perfil.id, servicoPerfilId))) return { tipo: "servico-nao-encontrado" };
+    const atividade = await atividadeDoDono(transacao, identidadeId, servicoPerfilId, via);
+    if ("tipo" in atividade) return atividade;
     await substituirPeriodosDoServico(transacao, servicoPerfilId, dados.data.periodos);
     return { tipo: "definidos" };
   });
@@ -253,14 +254,16 @@ export async function definirConfiguracaoServico(
   identidadeId: string,
   servicoPerfilId: string,
   entrada: unknown,
-): Promise<{ tipo: "salva" } | SemPerfil | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
+  via: Via = "perfil",
+): Promise<{ tipo: "salva" } | SemPerfil | SemAgenda | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
   const dados = configuracaoServicoDoPerfilEntradaSchema.safeParse(entrada);
   if (!dados.success) return invalido(dados.error);
-  const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
-  if (!perfil) return { tipo: "perfil-nao-encontrado" };
-  if (!(await buscarServicoDoPerfil(banco, perfil.id, servicoPerfilId))) return { tipo: "servico-nao-encontrado" };
-  await definirPermiteAgendamentoDoServico(banco, servicoPerfilId, dados.data.permiteAgendamento);
-  return { tipo: "salva" };
+  return banco.transaction(async (transacao) => {
+    const atividade = await atividadeDoDono(transacao, identidadeId, servicoPerfilId, via);
+    if ("tipo" in atividade) return atividade;
+    await definirPermiteAgendamentoDoServico(transacao, servicoPerfilId, dados.data.permiteAgendamento);
+    return { tipo: "salva" as const };
+  });
 }
 
 /* ---------- Áreas ---------- */

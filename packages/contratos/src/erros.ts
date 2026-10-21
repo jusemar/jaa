@@ -90,6 +90,8 @@ export const codigoErroApiSchema = z.enum([
   "BLOQUEIO_AGENDA_NAO_ENCONTRADO",
   "LIMITE_DE_BLOQUEIOS_ATINGIDO",
   "AGENDA_NAO_ENCONTRADA",
+  // Agenda sem Perfil Profissional: a atividade do catálogo é do perfil (renomear/remover é por lá).
+  "ATIVIDADE_DO_PERFIL_PROFISSIONAL",
   // Agendamento: o horário deixou de estar livre (ou nunca esteve) na hora de confirmar.
   "HORARIO_INDISPONIVEL",
   // Serviço/atividade com agendamentos não é apagado (o histórico fica): desative.

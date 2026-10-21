@@ -10,6 +10,7 @@ import {
   type DisponibilidadeServico,
 } from "@jaa/contratos";
 import { listarOcupacoesDaAgenda } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
+import { buscarAgendaDaIdentidade } from "../../agendas/repositorios/repositorio-agendas.js";
 import { calcularHorariosDisponiveis, janelaDeDatas, type HorarioCalculado } from "../lib/motor-disponibilidade.js";
 import { lerConfiguracaoAgenda } from "../repositorios/repositorio-agenda.js";
 import {
@@ -48,6 +49,31 @@ export async function obterAgendaPublica(banco: Banco, identidadeId: string, ago
 }
 
 // O motor trabalha pela AGENDA do serviço (a da atividade) e no fuso DELA; o perfil não entra no cálculo.
+/**
+ * AGENDA PÚBLICA DA IDENTIDADE (sem exigir Perfil Profissional): aberta só com a agenda ATIVA e ao menos um
+ * serviço agendável — é a resposta para "esta pessoa recebe agendamentos?". Mesma projeção pública da
+ * agenda do profissional; nada da busca/vitrine profissional entra aqui.
+ */
+export async function obterAgendaPublicaDaIdentidade(banco: Banco, identidadeId: string, agora = new Date()): Promise<AgendaPublica | null> {
+  const agenda = await buscarAgendaDaIdentidade(banco, identidadeId);
+  if (!agenda?.ativa) return null;
+  const [configuracao, servicos] = await Promise.all([lerConfiguracaoAgenda(banco, agenda.id), listarServicosAgendaveis(banco, identidadeId)]);
+  if (servicos.length === 0) return null;
+  return {
+    identidadeId,
+    fusoHorario: agenda.fusoHorario,
+    ...janelaDeDatas(agora, agenda.fusoHorario, configuracao.janelaMaximaDias),
+    servicos: servicos.map((servico) => ({
+      id: servico.id,
+      nome: servico.nome,
+      descricao: servico.descricao,
+      precoCentavos: servico.precoCentavos,
+      duracaoMinutos: servico.duracaoMinutos,
+      atividade: { nome: servico.atividadeNome },
+    })),
+  };
+}
+
 type ServicoDoMotor = Pick<ServicoAgendavelRegistro, "agendaId" | "servicoPerfilId" | "fusoHorario" | "duracaoMinutos">;
 
 /**

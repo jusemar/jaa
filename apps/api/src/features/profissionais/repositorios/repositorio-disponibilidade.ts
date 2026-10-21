@@ -1,23 +1,25 @@
 import { agendas, bloqueiosAgenda, perfisProfissionais, servicosOferecidos, servicosPerfil, servicosProfissionais } from "@jaa/banco/schema";
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import type { Executor } from "./repositorio-perfis-profissionais.js";
 
 /*
- * LEITURA para a disponibilidade. "Agendável" é UMA condição só, usada nas duas consultas: perfil
- * ATIVO, atividade do catálogo ATIVA, atividade do perfil com `permite_agendamento` e serviço oferecido
- * ATIVO. Fora disso o serviço não existe para quem pergunta.
- *
- * O perfil decide se o serviço está À VENDA (vitrine ativa, de quem é); o resto é da AGENDA da
- * atividade: `agendaId` e o `fusoHorario` dela são o escopo do motor (configuração, bloqueios, ocupação).
+ * LEITURA para a disponibilidade. "Agendável" é UMA condição só, usada por todas as consultas (agenda
+ * pública, horários, dias, confirmação e reagendamento): a AGENDA da identidade está ATIVA, a atividade
+ * tem `permite_agendamento` e o serviço oferecido está ATIVO. Além disso, conforme a atividade:
+ * - do catálogo: a atividade do catálogo está ativa; - livre: não há catálogo;
+ * - do Perfil Profissional: o perfil está ativo (a vitrine); - sem perfil: a agenda basta.
+ * Fora disso o serviço não existe para quem pergunta. `agendaId` e o `fusoHorario` da agenda são o
+ * escopo do motor (configuração, bloqueios, ocupação).
  */
 
 const agendavel = (identidadeId: string) =>
   and(
-    eq(perfisProfissionais.identidadeId, identidadeId),
-    eq(perfisProfissionais.ativo, true),
-    eq(servicosProfissionais.ativo, true),
+    eq(agendas.identidadeId, identidadeId),
+    eq(agendas.ativa, true),
     eq(servicosPerfil.permiteAgendamento, true),
     eq(servicosOferecidos.ativo, true),
+    or(isNull(servicosPerfil.servicoId), eq(servicosProfissionais.ativo, true)),
+    or(isNull(servicosPerfil.perfilId), eq(perfisProfissionais.ativo, true)),
   );
 
 function consultaAgendaveis(banco: Executor) {
@@ -26,7 +28,8 @@ function consultaAgendaveis(banco: Executor) {
       agendaId: servicosPerfil.agendaId,
       fusoHorario: agendas.fusoHorario,
       servicoPerfilId: servicosPerfil.id,
-      atividadeNome: servicosProfissionais.nome,
+      // O nome próprio (atividade livre) ou o do catálogo.
+      atividadeNome: sql<string>`coalesce(${servicosPerfil.nome}, ${servicosProfissionais.nome})`,
       id: servicosOferecidos.id,
       nome: servicosOferecidos.nome,
       descricao: servicosOferecidos.descricao,
@@ -35,14 +38,14 @@ function consultaAgendaveis(banco: Executor) {
     })
     .from(servicosOferecidos)
     .innerJoin(servicosPerfil, eq(servicosPerfil.id, servicosOferecidos.servicoPerfilId))
-    .innerJoin(servicosProfissionais, eq(servicosProfissionais.id, servicosPerfil.servicoId))
-    .innerJoin(perfisProfissionais, eq(perfisProfissionais.id, servicosPerfil.perfilId))
-    .innerJoin(agendas, eq(agendas.id, servicosPerfil.agendaId));
+    .innerJoin(agendas, eq(agendas.id, servicosPerfil.agendaId))
+    .leftJoin(servicosProfissionais, eq(servicosProfissionais.id, servicosPerfil.servicoId))
+    .leftJoin(perfisProfissionais, eq(perfisProfissionais.id, servicosPerfil.perfilId));
 }
 
 export type ServicoAgendavelRegistro = Awaited<ReturnType<typeof listarServicosAgendaveis>>[number];
 
-/** Serviços agendáveis do profissional, na ordem dele (atividade, depois a ordem de exibição). */
+/** Serviços agendáveis da identidade, na ordem dela (atividade, depois a ordem de exibição). */
 export function listarServicosAgendaveis(banco: Executor, identidadeId: string) {
   return consultaAgendaveis(banco)
     .where(agendavel(identidadeId))

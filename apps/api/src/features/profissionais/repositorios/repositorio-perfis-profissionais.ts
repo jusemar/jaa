@@ -121,10 +121,12 @@ export function contarServicosDoPerfil(banco: Executor, perfilId: string): Promi
     .then(([linha]) => linha?.total ?? 0);
 }
 
+// Atividade do PERFIL: sempre do catálogo (o banco exige), daí o id do catálogo vir do próprio catálogo.
 export async function buscarServicoDoPerfil(banco: Executor, perfilId: string, servicoPerfilId: string) {
   const [linha] = await banco
-    .select({ id: servicosPerfil.id, servicoId: servicosPerfil.servicoId })
+    .select({ id: servicosPerfil.id, servicoId: servicosProfissionais.id })
     .from(servicosPerfil)
+    .innerJoin(servicosProfissionais, eq(servicosProfissionais.id, servicosPerfil.servicoId))
     .where(and(eq(servicosPerfil.id, servicoPerfilId), eq(servicosPerfil.perfilId, perfilId)));
   return linha ?? null;
 }
@@ -175,7 +177,7 @@ export function atributosObrigatoriosDoServico(banco: Executor, servicoId: strin
 
 /** A atividade do PERFIL: na agenda da identidade dele, com o perfil junto (vitrine e busca). */
 export async function inserirServicoDoPerfil(banco: Executor, perfilId: string, servicoId: string): Promise<string> {
-  return inserirAtividade(banco, { agendaId: await garantirAgendaDoPerfil(banco, perfilId), perfilId }, servicoId);
+  return inserirAtividade(banco, { agendaId: await garantirAgendaDoPerfil(banco, perfilId), perfilId }, { servicoId });
 }
 
 // Substitui as escolhas (especialidades e opções) de um serviço do perfil.
@@ -254,7 +256,7 @@ export async function listarServicosDoPerfilComEscolhas(banco: Executor, perfilI
   const servicos = await banco
     .select({
       id: servicosPerfil.id,
-      servicoId: servicosPerfil.servicoId,
+      servicoId: servicosProfissionais.id,
       servicoNome: servicosProfissionais.nome,
       permiteAgendamento: servicosPerfil.permiteAgendamento,
     })

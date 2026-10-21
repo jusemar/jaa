@@ -62,8 +62,22 @@ export const capacidadeAgendaProfissionalSchema = z.object({
   resumo: z.object({ proximos: z.number().int().min(0) }),
 });
 
+/*
+ * AGENDA da IDENTIDADE (independente do Perfil Profissional): uma entrada por identidade que tem agenda,
+ * com `identidadeId` dizendo DE QUEM é — uma conta opera mais de uma identidade e a agenda de uma não é a
+ * da outra. `ativa` = recebendo agendamentos; `inativa` = desligada (os dados e o que já foi marcado
+ * ficam). `proximos` = confirmados que ainda não terminaram. Convive com `agenda_profissional` (apps
+ * antigos), que continua igual; apps antigos ignoram este tipo (leitura tolerante).
+ */
+export const capacidadeAgendaSchema = z.object({
+  tipo: z.literal("agenda"),
+  estado: z.enum(["ativa", "inativa"]),
+  identidadeId: z.uuid(),
+  resumo: z.object({ proximos: z.number().int().min(0) }),
+});
+
 // Capacidades que ESTA versão do contrato conhece (é o que a API monta).
-export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema, capacidadeAgendaProfissionalSchema]);
+export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema, capacidadeAgendaProfissionalSchema, capacidadeAgendaSchema]);
 
 export type CapacidadeConta = z.infer<typeof capacidadeContaSchema>;
 

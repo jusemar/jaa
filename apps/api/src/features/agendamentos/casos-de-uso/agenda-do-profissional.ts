@@ -1,26 +1,24 @@
 import type { Banco } from "@jaa/banco";
 import { consultaAgendaDoDiaSchema, consultaResumoMesSchema, dataLocalDoInstante, inicioDoDia, somarDias, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
-import { agendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
-import { buscarPerfilPorIdentidade } from "../../profissionais/repositorios/repositorio-perfis-profissionais.js";
+import { buscarAgendaDaIdentidade } from "../../agendas/repositorios/repositorio-agendas.js";
 import { serializarAgendamento } from "../lib/serializar-agendamento.js";
 import { contarAgendamentosPorDia, listarAgendamentosDaAgendaEntre, listarBloqueiosEntre } from "../repositorios/repositorio-agendamentos.js";
 
 /*
- * AGENDA DO PROFISSIONAL (área "Agenda") — só leitura, sempre da PRÓPRIA agenda: quem tem o perfil
- * (identidade pessoal da sessão) lê a agenda da sua identidade. Dias LOCAIS da agenda (`fuso_horario`
+ * AGENDA (área "Agenda") — só leitura, sempre da PRÓPRIA agenda: a da identidade da sessão (com ou sem
+ * Perfil Profissional; a mesma agenda pelas rotas `/profissional/agenda/...` e `/agenda/...`). Dias LOCAIS da agenda (`fuso_horario`
  * dela): "hoje" e "dia 20" são os de quem atende. As ações em cada agendamento continuam nas rotas de
  * gestão; os bloqueios, nas rotas da configuração da agenda.
  */
 
-type SemPerfil = { tipo: "sem-perfil" };
+type SemAgenda = { tipo: "sem-agenda" };
 type DadosInvalidos = { tipo: "dados-invalidos"; mensagem: string };
 
-export async function agendaDoDia(banco: Banco, profissionalIdentidadeId: string, consulta: unknown, agora = new Date()): Promise<{ tipo: "ok"; agenda: AgendaDoDia } | SemPerfil | DadosInvalidos> {
+export async function agendaDoDia(banco: Banco, profissionalIdentidadeId: string, consulta: unknown, agora = new Date()): Promise<{ tipo: "ok"; agenda: AgendaDoDia } | SemAgenda | DadosInvalidos> {
   const lida = consultaAgendaDoDiaSchema.safeParse(consulta);
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Data inválida." };
-  const perfil = await buscarPerfilPorIdentidade(banco, profissionalIdentidadeId);
-  if (!perfil) return { tipo: "sem-perfil" };
-  const agenda = await agendaDoPerfil(banco, perfil);
+  const agenda = await buscarAgendaDaIdentidade(banco, profissionalIdentidadeId);
+  if (!agenda) return { tipo: "sem-agenda" };
   const fuso = agenda.fusoHorario;
   const hoje = dataLocalDoInstante(agora, fuso);
   const data = lida.data.data ?? hoje;
@@ -34,12 +32,11 @@ export async function agendaDoDia(banco: Banco, profissionalIdentidadeId: string
   };
 }
 
-export async function resumoDoMes(banco: Banco, profissionalIdentidadeId: string, consulta: unknown, agora = new Date()): Promise<{ tipo: "ok"; resumo: ResumoMesAgenda } | SemPerfil | DadosInvalidos> {
+export async function resumoDoMes(banco: Banco, profissionalIdentidadeId: string, consulta: unknown, agora = new Date()): Promise<{ tipo: "ok"; resumo: ResumoMesAgenda } | SemAgenda | DadosInvalidos> {
   const lida = consultaResumoMesSchema.safeParse(consulta);
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Mês inválido." };
-  const perfil = await buscarPerfilPorIdentidade(banco, profissionalIdentidadeId);
-  if (!perfil) return { tipo: "sem-perfil" };
-  const agenda = await agendaDoPerfil(banco, perfil);
+  const agenda = await buscarAgendaDaIdentidade(banco, profissionalIdentidadeId);
+  if (!agenda) return { tipo: "sem-agenda" };
   const fuso = agenda.fusoHorario;
   const { mes } = lida.data;
   const primeiro = `${mes}-01`;

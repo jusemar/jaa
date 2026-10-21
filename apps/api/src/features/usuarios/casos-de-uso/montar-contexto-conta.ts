@@ -15,7 +15,7 @@ import { buscarIdentidadePessoalDoUsuario } from "../../identidades/repositorios
 import { pendenciasDoPerfil } from "../../profissionais/casos-de-uso/gerir-perfil-profissional.js";
 import { buscarPerfilPorIdentidade } from "../../profissionais/repositorios/repositorio-perfis-profissionais.js";
 import { resumoDaAgenda } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
-import { agendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
+import { agendaDoPerfil, buscarAgendaDaIdentidade } from "../../agendas/repositorios/repositorio-agendas.js";
 
 /*
  * CONTEXTO DA CONTA: resumo para NAVEGAÇÃO, nunca autorização. Cada capacidade é resolvida por uma
@@ -65,6 +65,17 @@ async function capacidadeAgendaProfissional(banco: Banco, identidadePessoalId: s
   return { tipo: "agenda_profissional", estado: perfil.ativo && atividadesComAgendamento > 0 ? "ativa" : "inativa", resumo: { proximos } };
 }
 
+/*
+ * AGENDA da identidade (independente do Perfil Profissional): aparece para cada identidade que tem agenda,
+ * dizendo DE QUAL identidade é. Nesta fase só a pessoal tem agenda (empresa ainda não).
+ */
+async function capacidadeAgenda(banco: Banco, identidadeId: string, agora: Date): Promise<CapacidadeConta | null> {
+  const agenda = await buscarAgendaDaIdentidade(banco, identidadeId);
+  if (!agenda) return null;
+  const { proximos } = await resumoDaAgenda(banco, agenda.id, agora);
+  return { tipo: "agenda", estado: agenda.ativa ? "ativa" : "inativa", identidadeId, resumo: { proximos } };
+}
+
 export async function montarContextoConta(
   banco: Banco,
   usuarioId: string,
@@ -80,11 +91,13 @@ export async function montarContextoConta(
     return { versao: VERSAO_CONTEXTO_CONTA, conta: { ...conta, cadastroCompleto: false }, identidadePessoal: null, identidadesOperaveis: [], capacidades: [] };
   }
 
-  const [identidadesOperaveis, entregador, perfilProfissional, agenda] = await Promise.all([
+  const agora = new Date();
+  const [identidadesOperaveis, entregador, perfilProfissional, agendaProfissional, agenda] = await Promise.all([
     listarIdentidadesOperaveis(banco, usuarioId),
     capacidadeEntregadorEmpresa(banco, usuarioId),
     capacidadePerfilProfissional(banco, pessoal.id),
-    capacidadeAgendaProfissional(banco, pessoal.id, new Date()),
+    capacidadeAgendaProfissional(banco, pessoal.id, agora),
+    capacidadeAgenda(banco, pessoal.id, agora),
   ]);
 
   return {
@@ -92,6 +105,6 @@ export async function montarContextoConta(
     conta: { ...conta, cadastroCompleto: true },
     identidadePessoal: serializarIdentidadePessoal(pessoal),
     identidadesOperaveis: await comFotos(banco, identidadesOperaveis, urlPublica),
-    capacidades: [entregador, perfilProfissional, agenda].filter((capacidade) => capacidade !== null),
+    capacidades: [entregador, perfilProfissional, agendaProfissional, agenda].filter((capacidade) => capacidade !== null),
   };
 }

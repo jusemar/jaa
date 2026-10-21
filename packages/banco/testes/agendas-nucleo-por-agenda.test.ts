@@ -82,7 +82,12 @@ async function outraConexao(): Promise<Client> {
   return cliente;
 }
 
-// `promessa` ainda está esperando depois de `ms`? (uma trava a segura)
+/*
+ * `promessa` ainda está esperando depois de `ms`? Uma trava a seguraria até o commit (para sempre, aqui),
+ * então para "NÃO espera" usamos uma janela folgada (a suíte roda em paralelo e pode estar lenta) e para
+ * "espera", a curta.
+ */
+const FOLGA_SEM_TRAVA_MS = 5_000;
 async function aindaEsperando(promessa: Promise<unknown>, ms = 400): Promise<boolean> {
   return Promise.race([promessa.then(() => false, () => false), new Promise<boolean>((resolve) => setTimeout(() => resolve(true), ms))]);
 }
@@ -176,7 +181,7 @@ describe("concorrência real (duas conexões)", () => {
     try {
       await agendar(c1, lia, as("18:00"), { manterAberta: true });
       const doRui = agendar(c2, rui, as("18:00"));
-      assert.equal(await aindaEsperando(doRui), false);
+      assert.equal(await aindaEsperando(doRui, FOLGA_SEM_TRAVA_MS), false);
       await doRui;
       await c1.query("commit");
     } finally {
@@ -208,7 +213,7 @@ describe("concorrência real (duas conexões)", () => {
       await c1.query("begin");
       await c1.query(`select 1 from perfis_profissionais where id = $1 for no key update`, [rui.perfil]);
       const livre = agendar(c2, rui, as("06:00"));
-      assert.equal(await aindaEsperando(livre), false, "o perfil travado não segura a agenda");
+      assert.equal(await aindaEsperando(livre, FOLGA_SEM_TRAVA_MS), false, "o perfil travado não segura a agenda");
       await livre;
       await c1.query("rollback");
 

@@ -54,7 +54,7 @@ before(async () => {
   agenda.id = linha?.id ?? "";
   const dono = { agendaId: agenda.id };
   await salvarConfiguracaoAgenda(ctx.banco, dono, { antecedenciaMinimaMinutos: 0, janelaMaximaDias: 60, intervaloMinutos: 15, passoHorariosMinutos: 30 });
-  agenda.atividade = await inserirAtividade(ctx.banco, dono, CABELEIREIRO);
+  agenda.atividade = await inserirAtividade(ctx.banco, dono, { servicoId: CABELEIREIRO });
   await substituirPeriodosDoServico(ctx.banco, agenda.atividade, [{ diaSemana: 2, inicio: "08:00", fim: "12:00" }]);
   agenda.servico = await inserirServicoOferecido(ctx.banco, { servicoPerfilId: agenda.atividade, nome: "Aula particular", descricao: null, precoCentavos: 8000, duracaoMinutos: 60, ordem: 0 });
   await inserirBloqueio(ctx.banco, dono, { dataInicio: somarDias(proximaTerca(), 7), dataFim: somarDias(proximaTerca(), 7), horaInicio: null, horaFim: null, motivo: null });
@@ -74,7 +74,7 @@ const motor = (data = proximaTerca(), ignorar?: string) =>
 describe("Agenda pura", () => {
   it("4 + 26. existe sem nenhum Perfil Profissional (nem oculto, nem técnico)", async () => {
     assert.equal((await ctx.banco.select({ id: perfisProfissionais.id }).from(perfisProfissionais).where(eq(perfisProfissionais.identidadeId, bia.identidadeId))).length, 0);
-    assert.deepEqual(await buscarAgendaDaIdentidade(ctx.banco, bia.identidadeId), { id: agenda.id, fusoHorario: FUSO });
+    assert.deepEqual(await buscarAgendaDaIdentidade(ctx.banco, bia.identidadeId), { id: agenda.id, fusoHorario: FUSO, ativa: true });
   });
 
   it("5 + 7 + 8 + 16. configuração, atividade e serviço gravados sem perfil, lidos pela agenda", async () => {

@@ -1,5 +1,6 @@
-import { agendas, perfisProfissionais, servicosOferecidos, servicosPerfil } from "@jaa/banco/schema";
-import { eq, sql } from "drizzle-orm";
+import { agendas, configuracoesAgenda, perfisProfissionais, servicosOferecidos, servicosPerfil, servicosProfissionais } from "@jaa/banco/schema";
+import { FUSO_HORARIO_PADRAO } from "@jaa/contratos";
+import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Executor } from "../../profissionais/repositorios/repositorio-perfis-profissionais.js";
 
 /*
@@ -9,7 +10,7 @@ import type { Executor } from "../../profissionais/repositorios/repositorio-perf
  * bloqueios, listas, fuso) trabalha por agenda_id; o perfil fica para vitrine, busca e autorização.
  */
 
-export type AgendaResolvida = { id: string; fusoHorario: string };
+export type AgendaResolvida = { id: string; fusoHorario: string; ativa: boolean };
 
 /**
  * DE QUEM é o que se grava na agenda: a agenda (obrigatória) e, quando existe, o Perfil Profissional da
@@ -17,16 +18,91 @@ export type AgendaResolvida = { id: string; fusoHorario: string };
  */
 export type DonoNaAgenda = { agendaId: string; perfilId?: string | null };
 
-/** Uma atividade (do catálogo) na agenda. A mesma atividade não se repete na agenda (índice único). */
-export async function inserirAtividade(banco: Executor, dono: DonoNaAgenda, servicoId: string): Promise<string> {
-  const [linha] = await banco.insert(servicosPerfil).values({ agendaId: dono.agendaId, perfilId: dono.perfilId ?? null, servicoId }).returning({ id: servicosPerfil.id });
+/**
+ * Uma atividade na agenda: do CATÁLOGO (`servicoId`) ou LIVRE (`nome` próprio, sem perfil). A mesma
+ * atividade do catálogo e o mesmo nome livre não se repetem na agenda (índices únicos).
+ */
+export async function inserirAtividade(banco: Executor, dono: DonoNaAgenda, origem: { servicoId: string } | { nome: string }): Promise<string> {
+  const [linha] = await banco
+    .insert(servicosPerfil)
+    .values({ agendaId: dono.agendaId, perfilId: dono.perfilId ?? null, ...("servicoId" in origem ? { servicoId: origem.servicoId } : { nome: origem.nome }) })
+    .returning({ id: servicosPerfil.id });
   if (!linha) throw new Error("Atividade não criada.");
   return linha.id;
 }
 
+/* ---------- A agenda da identidade (ativar, desativar, fuso) ---------- */
+
+/**
+ * ATIVAR: a agenda da identidade passa a existir (ou volta) ATIVA, numa instrução só — chamar de novo,
+ * ou em paralelo, dá a mesma agenda (índice único da identidade). Agenda nova nasce no fuso padrão.
+ */
+export async function ativarAgendaDaIdentidade(banco: Executor, identidadeId: string): Promise<string> {
+  const [linha] = await banco
+    .insert(agendas)
+    .values({ identidadeId, fusoHorario: FUSO_HORARIO_PADRAO, ativa: true })
+    .onConflictDoUpdate({ target: agendas.identidadeId, set: { ativa: true, atualizadoEm: new Date() } })
+    .returning({ id: agendas.id });
+  if (!linha) throw new Error("Agenda não ativada.");
+  return linha.id;
+}
+
+/** A configuração da agenda nos padrões (as colunas), se ainda não houver. */
+export async function garantirConfiguracaoDaAgenda(banco: Executor, dono: DonoNaAgenda): Promise<void> {
+  await banco.insert(configuracoesAgenda).values({ agendaId: dono.agendaId, perfilId: dono.perfilId ?? null }).onConflictDoNothing({ target: configuracoesAgenda.agendaId });
+}
+
+export async function atualizarAgenda(banco: Executor, agendaId: string, dados: { ativa?: boolean; fusoHorario?: string }): Promise<void> {
+  await banco.update(agendas).set(dados).where(eq(agendas.id, agendaId));
+}
+
+/* ---------- Atividades da agenda ---------- */
+
+/** Todas as atividades da agenda (do catálogo e livres), na ordem de criação. */
+export function listarAtividadesDaAgenda(banco: Executor, agendaId: string) {
+  return banco
+    .select({
+      id: servicosPerfil.id,
+      nome: sql<string>`coalesce(${servicosPerfil.nome}, ${servicosProfissionais.nome})`,
+      livre: sql<boolean>`${servicosPerfil.servicoId} is null`,
+      permiteAgendamento: servicosPerfil.permiteAgendamento,
+    })
+    .from(servicosPerfil)
+    .leftJoin(servicosProfissionais, eq(servicosProfissionais.id, servicosPerfil.servicoId))
+    .where(eq(servicosPerfil.agendaId, agendaId))
+    .orderBy(asc(servicosPerfil.id));
+}
+
+export async function contarAtividadesLivres(banco: Executor, agendaId: string): Promise<number> {
+  const [linha] = await banco.select({ total: count() }).from(servicosPerfil).where(and(eq(servicosPerfil.agendaId, agendaId), isNull(servicosPerfil.servicoId)));
+  return linha?.total ?? 0;
+}
+
+/** A atividade DESTA agenda (de outra = inexistente), e se é livre. */
+export async function buscarAtividadeDaAgenda(banco: Executor, agendaId: string, atividadeId: string): Promise<{ id: string; livre: boolean } | null> {
+  const [linha] = await banco
+    .select({ id: servicosPerfil.id, livre: sql<boolean>`${servicosPerfil.servicoId} is null` })
+    .from(servicosPerfil)
+    .where(and(eq(servicosPerfil.id, atividadeId), eq(servicosPerfil.agendaId, agendaId)));
+  return linha ?? null;
+}
+
+// Só a atividade LIVRE é renomeada ou removida por aqui (a do catálogo é do Perfil Profissional).
+export async function renomearAtividadeLivre(banco: Executor, agendaId: string, atividadeId: string, nome: string): Promise<void> {
+  await banco.update(servicosPerfil).set({ nome }).where(and(eq(servicosPerfil.id, atividadeId), eq(servicosPerfil.agendaId, agendaId), isNotNull(servicosPerfil.nome)));
+}
+
+export async function removerAtividadeLivre(banco: Executor, agendaId: string, atividadeId: string): Promise<boolean> {
+  const removidas = await banco
+    .delete(servicosPerfil)
+    .where(and(eq(servicosPerfil.id, atividadeId), eq(servicosPerfil.agendaId, agendaId), isNotNull(servicosPerfil.nome)))
+    .returning({ id: servicosPerfil.id });
+  return removidas.length > 0;
+}
+
 /** A agenda da identidade (uma por identidade, por enquanto), ou null. */
 export async function buscarAgendaDaIdentidade(banco: Executor, identidadeId: string): Promise<AgendaResolvida | null> {
-  const [linha] = await banco.select({ id: agendas.id, fusoHorario: agendas.fusoHorario }).from(agendas).where(eq(agendas.identidadeId, identidadeId));
+  const [linha] = await banco.select({ id: agendas.id, fusoHorario: agendas.fusoHorario, ativa: agendas.ativa }).from(agendas).where(eq(agendas.identidadeId, identidadeId));
   return linha ?? null;
 }
 
