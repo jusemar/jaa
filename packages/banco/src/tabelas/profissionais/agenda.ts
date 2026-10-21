@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, pgTable, text, time, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, date, index, integer, pgTable, text, time, timestamp, uuid } from "drizzle-orm/pg-core";
 import { agendas } from "../agendas/agendas.js";
 import { perfisProfissionais } from "./perfis-profissionais.js";
 
@@ -28,12 +28,12 @@ import { perfisProfissionais } from "./perfis-profissionais.js";
 export const configuracoesAgenda = pgTable(
   "configuracoes_agenda",
   {
-    perfilId: uuid()
+    // Uma configuração por AGENDA: a chave (desde a 0068; antes era o perfil).
+    agendaId: uuid()
       .primaryKey()
-      .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
-    // A agenda da identidade dona do perfil (0065/0066): é por ela que o domínio da agenda lê e confere; perfil_id segue gravado (transição).
-    // Uma configuração por agenda (índice único); vira a chave primária quando perfil_id sair.
-    agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "cascade" }),
+      .references(() => agendas.id, { onDelete: "cascade" }),
+    // Opcional (0068): o Perfil Profissional da MESMA identidade, quando existe. A agenda vive sem ele.
+    perfilId: uuid().references(() => perfisProfissionais.id, { onDelete: "cascade" }),
     // Quanto antes do horário o cliente precisa marcar (0 = até a hora).
     antecedenciaMinimaMinutos: integer().notNull().default(60),
     // Até quantos dias à frente aceita marcação.
@@ -54,7 +54,6 @@ export const configuracoesAgenda = pgTable(
       .$onUpdate(() => new Date()),
   },
   (tabela) => [
-    uniqueIndex("configuracoes_agenda_agenda_unico").on(tabela.agendaId),
     // Até 7 dias de antecedência; janela de 1 a 180 dias; intervalo de até 2 h.
     check("configuracoes_agenda_antecedencia_valida", sql`${tabela.antecedenciaMinimaMinutos} between 0 and 10080`),
     check("configuracoes_agenda_janela_valida", sql`${tabela.janelaMaximaDias} between 1 and 180`),
@@ -81,11 +80,11 @@ export const bloqueiosAgenda = pgTable(
   "bloqueios_agenda",
   {
     id: uuid().primaryKey().default(sql`uuidv7()`),
-    perfilId: uuid()
+    agendaId: uuid()
       .notNull()
-      .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
-    // A agenda da identidade dona do perfil (0065/0066): é por ela que o domínio da agenda lê e confere; perfil_id segue gravado (transição).
-    agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "cascade" }),
+      .references(() => agendas.id, { onDelete: "cascade" }),
+    // Opcional (0068): o Perfil Profissional da MESMA identidade, quando existe. A agenda vive sem ele.
+    perfilId: uuid().references(() => perfisProfissionais.id, { onDelete: "cascade" }),
     dataInicio: date().notNull(),
     dataFim: date().notNull(),
     horaInicio: time(),

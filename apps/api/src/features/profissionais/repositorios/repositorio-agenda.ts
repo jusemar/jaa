@@ -1,13 +1,13 @@
 import { bloqueiosAgenda, configuracoesAgenda } from "@jaa/banco/schema";
 import { CONFIGURACAO_AGENDA_PADRAO, type BloqueioAgenda } from "@jaa/contratos";
 import { and, asc, count, eq, gte, sql } from "drizzle-orm";
-import { garantirAgendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
+import type { DonoNaAgenda } from "../../agendas/repositorios/repositorio-agendas.js";
 import type { Executor } from "./repositorio-perfis-profissionais.js";
 
 /*
- * PERSISTÊNCIA da agenda: configuração (linha opcional, uma por agenda) e bloqueios por data. LEITURA e
- * remoção pela AGENDA (já resolvida pelo caso de uso a partir da sessão); a gravação ainda recebe o
- * perfil, para a escrita dupla perfil_id + agenda_id (a agenda é a da identidade do perfil).
+ * PERSISTÊNCIA da agenda: configuração (linha opcional, uma por agenda: a chave é agenda_id) e bloqueios
+ * por data. Tudo pela AGENDA (já resolvida pelo caso de uso a partir da sessão); o perfil, quando há,
+ * é gravado junto (da mesma identidade: o banco confere) e nunca é necessário.
  */
 
 export interface ConfiguracaoAgenda {
@@ -36,11 +36,11 @@ export async function lerConfiguracaoAgenda(banco: Executor, agendaId: string): 
 }
 
 /** Grava só o que veio (o resto fica como está — ou no padrão, se a linha ainda não existia). */
-export async function salvarConfiguracaoAgenda(banco: Executor, perfilId: string, dados: Partial<ConfiguracaoAgenda>): Promise<void> {
+export async function salvarConfiguracaoAgenda(banco: Executor, dono: DonoNaAgenda, dados: Partial<ConfiguracaoAgenda>): Promise<void> {
   await banco
     .insert(configuracoesAgenda)
-    .values({ perfilId, agendaId: await garantirAgendaDoPerfil(banco, perfilId), ...dados })
-    .onConflictDoUpdate({ target: configuracoesAgenda.perfilId, set: { ...dados, atualizadoEm: new Date() } });
+    .values({ agendaId: dono.agendaId, perfilId: dono.perfilId ?? null, ...dados })
+    .onConflictDoUpdate({ target: configuracoesAgenda.agendaId, set: { ...dados, atualizadoEm: new Date() } });
 }
 
 // O banco devolve "14:00:00"; o contrato fala "14:00" (e "24:00:00" vira "24:00").
@@ -74,10 +74,10 @@ export function contarBloqueiosDesde(banco: Executor, agendaId: string, hoje: st
 
 export async function inserirBloqueio(
   banco: Executor,
-  perfilId: string,
+  dono: DonoNaAgenda,
   dados: { dataInicio: string; dataFim: string; horaInicio: string | null; horaFim: string | null; motivo: string | null },
 ): Promise<string> {
-  const [linha] = await banco.insert(bloqueiosAgenda).values({ perfilId, agendaId: await garantirAgendaDoPerfil(banco, perfilId), ...dados }).returning({ id: bloqueiosAgenda.id });
+  const [linha] = await banco.insert(bloqueiosAgenda).values({ agendaId: dono.agendaId, perfilId: dono.perfilId ?? null, ...dados }).returning({ id: bloqueiosAgenda.id });
   if (!linha) throw new Error("Bloqueio não criado.");
   return linha.id;
 }

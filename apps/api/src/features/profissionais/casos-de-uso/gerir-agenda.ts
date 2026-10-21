@@ -1,6 +1,6 @@
 import type { Banco } from "@jaa/banco";
 import { LIMITES_AGENDA, bloqueioAgendaEntradaSchema, configuracaoAgendaEntradaSchema, dataLocalDoInstante, diasEntre } from "@jaa/contratos";
-import { agendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
+import { agendaDoPerfil, garantirAgendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 import { contarBloqueiosDesde, inserirBloqueio, removerBloqueio, salvarConfiguracaoAgenda } from "../repositorios/repositorio-agenda.js";
 import { buscarPerfilPorIdentidade, travarPerfilPorIdentidade } from "../repositorios/repositorio-perfis-profissionais.js";
 
@@ -25,7 +25,8 @@ export async function definirConfiguracaoAgenda(banco: Banco, identidadeId: stri
   const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
   if (!perfil) return { tipo: "perfil-nao-encontrado" };
   const { antecedenciaMinimaMinutos, janelaMaximaDias, intervaloMinutos, lembretesMinutos, antecedenciaAlteracaoClienteMinutos, passoHorariosMinutos } = dados.data;
-  await salvarConfiguracaoAgenda(banco, perfil.id, {
+  // A configuração é da agenda da identidade do perfil (o perfil vai junto, enquanto as rotas forem dele).
+  await salvarConfiguracaoAgenda(banco, { agendaId: await garantirAgendaDoPerfil(banco, perfil.id), perfilId: perfil.id }, {
     ...(antecedenciaMinimaMinutos === undefined ? {} : { antecedenciaMinimaMinutos }),
     ...(janelaMaximaDias === undefined ? {} : { janelaMaximaDias }),
     ...(intervaloMinutos === undefined ? {} : { intervaloMinutos }),
@@ -57,7 +58,7 @@ export async function adicionarBloqueioAgenda(banco: Banco, identidadeId: string
     if ((await contarBloqueiosDesde(transacao, agenda.id, hoje)) >= LIMITES_AGENDA.maximoBloqueiosFuturos) {
       return { tipo: "limite-bloqueios", maximo: LIMITES_AGENDA.maximoBloqueiosFuturos };
     }
-    return { tipo: "bloqueado", bloqueioId: await inserirBloqueio(transacao, perfil.id, dados.data) };
+    return { tipo: "bloqueado", bloqueioId: await inserirBloqueio(transacao, { agendaId: agenda.id, perfilId: perfil.id }, dados.data) };
   });
 }
 

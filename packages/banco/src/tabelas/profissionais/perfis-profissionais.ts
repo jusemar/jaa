@@ -110,13 +110,12 @@ export const servicosPerfil = pgTable(
   "servicos_perfil",
   {
     id: uuid().primaryKey().default(sql`uuidv7()`),
-    perfilId: uuid()
-      .notNull()
-      .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
+    // Opcional (0068): a atividade é da AGENDA; o perfil (da mesma identidade) só quando ela também está na vitrine.
+    perfilId: uuid().references(() => perfisProfissionais.id, { onDelete: "cascade" }),
     servicoId: uuid()
       .notNull()
       .references(() => servicosProfissionais.id, { onDelete: "restrict" }),
-    // A agenda da identidade dona do perfil (0065/0066): é por ela que o domínio da agenda lê e confere; perfil_id segue gravado (transição).
+    // A agenda dona da atividade (obrigatória): é por ela que o domínio da agenda lê e confere.
     agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "cascade" }),
     /*
      * O profissional aceita que este serviço use a AGENDA (futura): clientes poderão reservar dentro dos
@@ -133,6 +132,8 @@ export const servicosPerfil = pgTable(
     uniqueIndex("servicos_perfil_id_perfil_unico").on(tabela.id, tabela.perfilId),
     // Alvo da FK composta dos serviços oferecidos pela agenda (e "as atividades desta agenda").
     uniqueIndex("servicos_perfil_id_agenda_unico").on(tabela.id, tabela.agendaId),
+    // A mesma atividade do catálogo não se repete na AGENDA (com ou sem perfil).
+    uniqueIndex("servicos_perfil_servico_por_agenda_unico").on(tabela.agendaId, tabela.servicoId),
     index("servicos_perfil_agenda_idx").on(tabela.agendaId),
     // Matching: "quem oferece este serviço?".
     index("servicos_perfil_servico_idx").on(tabela.servicoId, tabela.perfilId),

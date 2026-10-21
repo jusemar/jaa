@@ -20,9 +20,10 @@ export const servicosOferecidos = pgTable(
   "servicos_oferecidos",
   {
     id: uuid().primaryKey().default(sql`uuidv7()`),
-    perfilId: uuid().notNull(),
+    // Opcional (0068): o mesmo perfil da atividade (ou nenhum, se ela não tem).
+    perfilId: uuid(),
     servicoPerfilId: uuid().notNull(),
-    // A agenda da identidade dona do perfil (0065/0066): é por ela que o domínio da agenda lê e confere; perfil_id segue gravado (transição).
+    // A agenda da atividade (obrigatória): é por ela que o domínio da agenda lê e confere.
     agendaId: uuid().notNull(),
     nome: text().notNull(),
     nomeNormalizado: text()

@@ -11,6 +11,19 @@ import type { Executor } from "../../profissionais/repositorios/repositorio-perf
 
 export type AgendaResolvida = { id: string; fusoHorario: string };
 
+/**
+ * DE QUEM é o que se grava na agenda: a agenda (obrigatória) e, quando existe, o Perfil Profissional da
+ * mesma identidade (o banco confere). Sem perfil, a agenda vive sozinha.
+ */
+export type DonoNaAgenda = { agendaId: string; perfilId?: string | null };
+
+/** Uma atividade (do catálogo) na agenda. A mesma atividade não se repete na agenda (índice único). */
+export async function inserirAtividade(banco: Executor, dono: DonoNaAgenda, servicoId: string): Promise<string> {
+  const [linha] = await banco.insert(servicosPerfil).values({ agendaId: dono.agendaId, perfilId: dono.perfilId ?? null, servicoId }).returning({ id: servicosPerfil.id });
+  if (!linha) throw new Error("Atividade não criada.");
+  return linha.id;
+}
+
 /** A agenda da identidade (uma por identidade, por enquanto), ou null. */
 export async function buscarAgendaDaIdentidade(banco: Executor, identidadeId: string): Promise<AgendaResolvida | null> {
   const [linha] = await banco.select({ id: agendas.id, fusoHorario: agendas.fusoHorario }).from(agendas).where(eq(agendas.identidadeId, identidadeId));
@@ -47,9 +60,15 @@ export async function garantirAgendaDoPerfil(banco: Executor, perfilId: string):
   return linha.id;
 }
 
-// O serviço oferecido é da agenda da SUA atividade; o agendamento, da agenda do serviço (as FKs compostas conferem).
+/*
+ * O serviço oferecido é da agenda (e do perfil, se houver) da SUA atividade; o agendamento, os do seu
+ * serviço. Vêm da origem no próprio comando: nunca de quem chama (as FKs compostas e o trigger
+ * `perfil_igual_ao_da_origem` conferem).
+ */
 export const agendaDaAtividade = (servicoPerfilId: string) => sql`(select ${servicosPerfil.agendaId} from ${servicosPerfil} where ${servicosPerfil.id} = ${servicoPerfilId})`;
+export const perfilDaAtividade = (servicoPerfilId: string) => sql`(select ${servicosPerfil.perfilId} from ${servicosPerfil} where ${servicosPerfil.id} = ${servicoPerfilId})`;
 export const agendaDoServico = (servicoOferecidoId: string) => sql`(select ${servicosOferecidos.agendaId} from ${servicosOferecidos} where ${servicosOferecidos.id} = ${servicoOferecidoId})`;
+export const perfilDoServico = (servicoOferecidoId: string) => sql`(select ${servicosOferecidos.perfilId} from ${servicosOferecidos} where ${servicosOferecidos.id} = ${servicoOferecidoId})`;
 
 /**
  * O fuso do perfil é o fuso da agenda dele (a grade e os bloqueios são lidos nele): mudar um muda o

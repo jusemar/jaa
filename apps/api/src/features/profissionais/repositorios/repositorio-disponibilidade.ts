@@ -23,8 +23,6 @@ const agendavel = (identidadeId: string) =>
 function consultaAgendaveis(banco: Executor) {
   return banco
     .select({
-      // Só para a escrita dupla e a trava de conflito (ainda por perfil até o trigger mudar).
-      perfilId: perfisProfissionais.id,
       agendaId: servicosPerfil.agendaId,
       fusoHorario: agendas.fusoHorario,
       servicoPerfilId: servicosPerfil.id,

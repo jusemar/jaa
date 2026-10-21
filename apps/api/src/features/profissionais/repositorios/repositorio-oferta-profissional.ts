@@ -1,6 +1,6 @@
 import { palavrasChavePerfil, servicosOferecidos } from "@jaa/banco/schema";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
-import { agendaDaAtividade } from "../../agendas/repositorios/repositorio-agendas.js";
+import { agendaDaAtividade, perfilDaAtividade } from "../../agendas/repositorios/repositorio-agendas.js";
 import type { Executor } from "./repositorio-perfis-profissionais.js";
 
 /*
@@ -42,9 +42,10 @@ export async function proximaOrdemDaAtividade(banco: Executor, servicoPerfilId: 
 
 export async function inserirServicoOferecido(
   banco: Executor,
-  dados: Pick<ServicoOferecidoRegistro, "perfilId" | "servicoPerfilId" | "nome" | "descricao" | "precoCentavos" | "duracaoMinutos" | "ordem">,
+  dados: Pick<ServicoOferecidoRegistro, "servicoPerfilId" | "nome" | "descricao" | "precoCentavos" | "duracaoMinutos" | "ordem">,
 ): Promise<string> {
-  const [linha] = await banco.insert(servicosOferecidos).values({ ...dados, agendaId: agendaDaAtividade(dados.servicoPerfilId) }).returning({ id: servicosOferecidos.id });
+  // Agenda e perfil (se houver) são os da atividade: quem chama só diz qual atividade.
+  const [linha] = await banco.insert(servicosOferecidos).values({ ...dados, agendaId: agendaDaAtividade(dados.servicoPerfilId), perfilId: perfilDaAtividade(dados.servicoPerfilId) }).returning({ id: servicosOferecidos.id });
   if (!linha) throw new Error("Serviço oferecido não criado.");
   return linha.id;
 }

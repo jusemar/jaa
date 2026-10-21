@@ -32,10 +32,9 @@ export const agendamentos = pgTable(
   "agendamentos",
   {
     id: uuid().primaryKey().default(sql`uuidv7()`),
-    perfilId: uuid()
-      .notNull()
-      .references(() => perfisProfissionais.id, { onDelete: "restrict" }),
-    // A agenda da identidade dona do perfil (0065/0066): é por ela que o domínio da agenda lê e confere; perfil_id segue gravado (transição).
+    // Opcional (0068): o perfil do serviço, quando há (imutável como o resto do que foi contratado).
+    perfilId: uuid().references(() => perfisProfissionais.id, { onDelete: "restrict" }),
+    // A agenda do serviço (obrigatória): é por ela que o domínio da agenda lê e confere.
     agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "restrict" }),
     servicoOferecidoId: uuid().notNull(),
     clienteIdentidadeId: uuid()

@@ -74,7 +74,7 @@ export async function adicionarServicoOferecido(banco: Banco, identidadeId: stri
         return { tipo: "limite-servicos-oferecidos", maximo: LIMITES_SERVICOS_OFERECIDOS.maximoPorAtividade };
       }
       const ordem = await proximaOrdemDaAtividade(transacao, servicoPerfilId);
-      const servicoOferecidoId = await inserirServicoOferecido(transacao, { perfilId: atividade.perfilId, servicoPerfilId, ordem, ...dados.data });
+      const servicoOferecidoId = await inserirServicoOferecido(transacao, { servicoPerfilId, ordem, ...dados.data });
       return { tipo: "adicionado", servicoOferecidoId };
     });
   } catch (erro) {

@@ -477,6 +477,13 @@
       "when": 1792557278856,
       "tag": "0067_agenda_conflito_card_por_agenda",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1792558328699,
+      "tag": "0068_agenda_sem_perfil",
+      "breakpoints": true
     }
   ]
 }

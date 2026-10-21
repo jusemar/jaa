@@ -183,7 +183,6 @@ async function confirmar(
       // SNAPSHOT da política de alteração pelo cliente que vale AGORA (a configuração pode mudar depois).
       const { antecedenciaAlteracaoClienteMinutos } = await lerConfiguracaoAgenda(transacao, servico.agendaId);
       const id = await inserirAgendamento(transacao, {
-        perfilId: servico.perfilId,
         servicoOferecidoId: servico.id,
         clienteIdentidadeId,
         inicio: entrada.inicio,

@@ -18,7 +18,7 @@ import {
 } from "@jaa/banco/schema";
 import type { PeriodoAtendimento, PoligonoZona } from "@jaa/contratos";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
-import { garantirAgendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
+import { garantirAgendaDoPerfil, inserirAtividade } from "../../agendas/repositorios/repositorio-agendas.js";
 
 /*
  * PERSISTÊNCIA do Perfil Profissional. Tudo é escopado pelo PERFIL do dono (resolvido a partir da
@@ -173,10 +173,9 @@ export function atributosObrigatoriosDoServico(banco: Executor, servicoId: strin
     .where(and(eq(atributosServico.servicoId, servicoId), eq(atributosServico.ativo, true), eq(atributosServico.obrigatorio, true)));
 }
 
+/** A atividade do PERFIL: na agenda da identidade dele, com o perfil junto (vitrine e busca). */
 export async function inserirServicoDoPerfil(banco: Executor, perfilId: string, servicoId: string): Promise<string> {
-  const [linha] = await banco.insert(servicosPerfil).values({ perfilId, servicoId, agendaId: await garantirAgendaDoPerfil(banco, perfilId) }).returning({ id: servicosPerfil.id });
-  if (!linha) throw new Error("Serviço do perfil não criado.");
-  return linha.id;
+  return inserirAtividade(banco, { agendaId: await garantirAgendaDoPerfil(banco, perfilId), perfilId }, servicoId);
 }
 
 // Substitui as escolhas (especialidades e opções) de um serviço do perfil.

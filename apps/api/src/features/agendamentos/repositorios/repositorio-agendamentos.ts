@@ -3,7 +3,7 @@ import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidad
 import type { EventoAgendamento, PapelNoAgendamento } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { agendaDoServico } from "../../agendas/repositorios/repositorio-agendas.js";
+import { agendaDoServico, perfilDoServico } from "../../agendas/repositorios/repositorio-agendas.js";
 
 /*
  * PERSISTÊNCIA dos agendamentos. As regras que não podem falhar moram no BANCO: conflito de horário
@@ -51,9 +51,12 @@ export async function travarAgenda(transacao: Transacao, agendaId: string): Prom
 
 export async function inserirAgendamento(
   banco: Executor,
-  dados: Omit<typeof agendamentos.$inferInsert, "id" | "agendaId" | "status" | "criadoEm" | "atualizadoEm" | "canceladoEm" | "canceladoPor">,
+  dados: Omit<typeof agendamentos.$inferInsert, "id" | "agendaId" | "perfilId" | "status" | "criadoEm" | "atualizadoEm" | "canceladoEm" | "canceladoPor">,
 ): Promise<string> {
-  const [linha] = await banco.insert(agendamentos).values({ ...dados, agendaId: agendaDoServico(dados.servicoOferecidoId), status: "confirmado" }).returning({ id: agendamentos.id });
+  // Agenda e perfil (se houver) são os do serviço reservado: nunca de quem chama.
+  const [linha] = await banco
+    .insert(agendamentos)
+    .values({ ...dados, agendaId: agendaDoServico(dados.servicoOferecidoId), perfilId: perfilDoServico(dados.servicoOferecidoId), status: "confirmado" }).returning({ id: agendamentos.id });
   if (!linha) throw new Error("Agendamento não criado.");
   return linha.id;
 }
