@@ -5,8 +5,27 @@ import type { Executor } from "../../profissionais/repositorios/repositorio-perf
 /*
  * AGENDA da identidade (transição perfil_id → agenda_id). A relação é PELA IDENTIDADE: a agenda de um
  * perfil é a agenda da identidade dona dele — nunca "a agenda de id igual ao do perfil" (isso só vale
- * para os dados migrados). Aqui só a GARANTIA e a escrita dupla; o domínio ainda lê por perfil_id.
+ * para os dados migrados). Resolvida a agenda, o domínio da agenda (motor, ocupação, configuração,
+ * bloqueios, listas, fuso) trabalha por agenda_id; o perfil fica para vitrine, busca e autorização.
  */
+
+export type AgendaResolvida = { id: string; fusoHorario: string };
+
+/** A agenda da identidade (uma por identidade, por enquanto), ou null. */
+export async function buscarAgendaDaIdentidade(banco: Executor, identidadeId: string): Promise<AgendaResolvida | null> {
+  const [linha] = await banco.select({ id: agendas.id, fusoHorario: agendas.fusoHorario }).from(agendas).where(eq(agendas.identidadeId, identidadeId));
+  return linha ?? null;
+}
+
+/**
+ * A agenda de quem tem Perfil Profissional. Todo perfil tem a da sua identidade (garantida na criação e
+ * pela 0066): faltar é quebra de invariante, não "sem agenda".
+ */
+export async function agendaDoPerfil(banco: Executor, perfil: { identidadeId: string }): Promise<AgendaResolvida> {
+  const agenda = await buscarAgendaDaIdentidade(banco, perfil.identidadeId);
+  if (!agenda) throw new Error("Perfil profissional sem a agenda da identidade.");
+  return agenda;
+}
 
 /**
  * A agenda da identidade do perfil, criada se ainda não houver: o id, o fuso e a identidade do perfil

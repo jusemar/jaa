@@ -9,7 +9,7 @@ import {
   type DiasDisponiveisServico,
   type DisponibilidadeServico,
 } from "@jaa/contratos";
-import { listarOcupacoesDoPerfil } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
+import { listarOcupacoesDaAgenda } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
 import { calcularHorariosDisponiveis, janelaDeDatas, type HorarioCalculado } from "../lib/motor-disponibilidade.js";
 import { lerConfiguracaoAgenda } from "../repositorios/repositorio-agenda.js";
 import {
@@ -23,7 +23,7 @@ import { listarPeriodosDosServicos, type Executor } from "../repositorios/reposi
 
 /*
  * DISPONIBILIDADE (só leitura). Carrega do banco o que o motor precisa — inclusive os agendamentos que
- * já ocupam o perfil — e devolve só
+ * já ocupam a AGENDA — e devolve só
  * o que é público. Profissional inativo, serviço desativado, atividade sem "Permitir agendamento" ou
  * de catálogo desligado: indistinguível de inexistente (404 na rota).
  */
@@ -31,11 +31,11 @@ import { listarPeriodosDosServicos, type Executor } from "../repositorios/reposi
 export async function obterAgendaPublica(banco: Banco, identidadeId: string, agora = new Date()): Promise<AgendaPublica | null> {
   const perfil = await buscarPerfilAtivoPorIdentidade(banco, identidadeId);
   if (!perfil) return null;
-  const [configuracao, servicos] = await Promise.all([lerConfiguracaoAgenda(banco, perfil.id), listarServicosAgendaveis(banco, identidadeId)]);
+  const [configuracao, servicos] = await Promise.all([lerConfiguracaoAgenda(banco, perfil.agenda.id), listarServicosAgendaveis(banco, identidadeId)]);
   return {
     identidadeId,
-    fusoHorario: perfil.fusoHorario,
-    ...janelaDeDatas(agora, perfil.fusoHorario, configuracao.janelaMaximaDias),
+    fusoHorario: perfil.agenda.fusoHorario,
+    ...janelaDeDatas(agora, perfil.agenda.fusoHorario, configuracao.janelaMaximaDias),
     servicos: servicos.map((servico) => ({
       id: servico.id,
       nome: servico.nome,
@@ -47,12 +47,13 @@ export async function obterAgendaPublica(banco: Banco, identidadeId: string, ago
   };
 }
 
-type ServicoDoMotor = Pick<ServicoAgendavelRegistro, "perfilId" | "servicoPerfilId" | "fusoHorario" | "duracaoMinutos">;
+// O motor trabalha pela AGENDA do serviço (a da atividade) e no fuso DELA; o perfil não entra no cálculo.
+type ServicoDoMotor = Pick<ServicoAgendavelRegistro, "agendaId" | "servicoPerfilId" | "fusoHorario" | "duracaoMinutos">;
 
 /**
  * Os horários livres de um serviço agendável numa data LOCAL do profissional — a ÚNICA montagem do
  * motor, usada pela consulta pública E pela confirmação do agendamento (dentro da transação dela).
- * Ocupações = agendamentos que ainda prendem horário, de TODAS as atividades do perfil, perto da data
+ * Ocupações = agendamentos que ainda prendem horário, de TODAS as atividades da agenda, perto da data
  * (um dia antes e um depois cobrem intervalo e atendimento que encostam na meia-noite).
  */
 export async function horariosLivresDoServico(
@@ -86,10 +87,10 @@ export async function horariosLivresNasDatas(
   regras: "cliente" | "profissional" = "cliente",
 ): Promise<Map<DataLocal, HorarioCalculado[]>> {
   const [configuracao, periodos, bloqueios, ocupacoes] = await Promise.all([
-    lerConfiguracaoAgenda(banco, servico.perfilId),
+    lerConfiguracaoAgenda(banco, servico.agendaId),
     listarPeriodosDosServicos(banco, [servico.servicoPerfilId]),
-    listarBloqueiosDaData(banco, servico.perfilId, primeiraData, ultimaData),
-    listarOcupacoesDoPerfil(banco, servico.perfilId, inicioDoDia(somarDias(primeiraData, -1), servico.fusoHorario), inicioDoDia(somarDias(ultimaData, 2), servico.fusoHorario), ignorarAgendamentoId),
+    listarBloqueiosDaData(banco, servico.agendaId, primeiraData, ultimaData),
+    listarOcupacoesDaAgenda(banco, servico.agendaId, inicioDoDia(somarDias(primeiraData, -1), servico.fusoHorario), inicioDoDia(somarDias(ultimaData, 2), servico.fusoHorario), ignorarAgendamentoId),
   ]);
   const porData = new Map<DataLocal, HorarioCalculado[]>();
   for (let data = primeiraData; data <= ultimaData; data = somarDias(data, 1)) {
@@ -177,7 +178,7 @@ export async function consultarDiasDisponiveis(
  * As datas do MÊS (AAAA-MM) em que o serviço tem pelo menos um horário — a ÚNICA montagem do calendário,
  * usada pelo novo agendamento e pelo reagendamento (com `ignorarAgendamentoId` e a duração contratada).
  * Só as datas dentro da janela são calculadas; as de fora já não têm horário. Devolve também a janela
- * (hoje até hoje + janela, no fuso do perfil), para o calendário saber o que é "fora do período".
+ * (hoje até hoje + janela, no fuso da agenda), para o calendário saber o que é "fora do período".
  */
 export async function diasComHorarioNoMes(
   banco: Executor,
@@ -187,7 +188,7 @@ export async function diasComHorarioNoMes(
   ignorarAgendamentoId?: string,
   regras: "cliente" | "profissional" = "cliente",
 ): Promise<{ datas: DataLocal[]; primeiraData: DataLocal; ultimaData: DataLocal }> {
-  const { janelaMaximaDias } = await lerConfiguracaoAgenda(banco, servico.perfilId);
+  const { janelaMaximaDias } = await lerConfiguracaoAgenda(banco, servico.agendaId);
   const janela = janelaDeDatas(agora, servico.fusoHorario, janelaMaximaDias);
   const ultimaDoMes = somarDias(`${somarDias(`${mes}-01`, 31).slice(0, 7)}-01`, -1);
   const primeiraData = `${mes}-01` > janela.primeiraData ? `${mes}-01` : janela.primeiraData;

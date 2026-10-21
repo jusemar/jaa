@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { agendamentos, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, perfisProfissionais, servicosPerfil } from "@jaa/banco/schema";
+import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, perfisProfissionais, servicosPerfil } from "@jaa/banco/schema";
 import type { EventoAgendamento, PapelNoAgendamento } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -20,17 +20,21 @@ const cliente = alias(identidades, "cliente");
 const profissional = alias(identidades, "profissional");
 
 /**
- * OCUPAÇÕES do perfil (a PESSOA, todas as atividades) num intervalo de instantes: os agendamentos que
- * ainda prendem horário (todos menos `cancelado`). Sem o intervalo — quem soma é o motor.
+ * OCUPAÇÕES da AGENDA (todas as atividades dela — hoje, a pessoa) num intervalo de instantes: os
+ * agendamentos que ainda prendem horário (todos menos `cancelado`). Sem o intervalo — quem soma é o motor.
  * `ignorarAgendamentoId`: no reagendamento, o próprio agendamento não ocupa o horário que vai trocar.
+ *
+ * COMPATIBILIDADE TEMPORÁRIA: o trigger `agendamentos_sem_conflito` (a palavra final) ainda confere e
+ * trava por perfil_id. Dá o mesmo resultado porque, hoje, cada perfil tem exatamente a agenda da sua
+ * identidade e a escrita dupla mantém os dois coerentes; o trigger passa para a agenda na próxima fase.
  */
-export async function listarOcupacoesDoPerfil(banco: Executor, perfilId: string, de: Date, ate: Date, ignorarAgendamentoId?: string): Promise<Array<{ inicio: Date; fim: Date }>> {
+export async function listarOcupacoesDaAgenda(banco: Executor, agendaId: string, de: Date, ate: Date, ignorarAgendamentoId?: string): Promise<Array<{ inicio: Date; fim: Date }>> {
   return banco
     .select({ inicio: agendamentos.inicio, fim: agendamentos.fim })
     .from(agendamentos)
     .where(
       and(
-        eq(agendamentos.perfilId, perfilId),
+        eq(agendamentos.agendaId, agendaId),
         ne(agendamentos.status, "cancelado"),
         lt(agendamentos.inicio, ate),
         gt(agendamentos.fim, de),
@@ -39,6 +43,7 @@ export async function listarOcupacoesDoPerfil(banco: Executor, perfilId: string,
     );
 }
 
+// A mesma linha que o trigger de conflito trava (ainda o perfil): confirmações do mesmo prestador em fila.
 export async function travarPerfil(transacao: Transacao, perfilId: string): Promise<void> {
   await transacao.select({ id: perfisProfissionais.id }).from(perfisProfissionais).where(eq(perfisProfissionais.id, perfilId)).for("update");
 }
@@ -68,20 +73,21 @@ const colunasComPartes = {
   cliente: { identidadeId: cliente.id, nomeExibicao: cliente.nomeExibicao, nomeUsuario: cliente.nomeUsuario },
 };
 
+// O prestador é a identidade dona da AGENDA do agendamento (a mesma do perfil: o banco confere).
 function consultaComPartes(banco: Executor) {
   return banco
     .select(colunasComPartes)
     .from(agendamentos)
-    .innerJoin(perfisProfissionais, eq(perfisProfissionais.id, agendamentos.perfilId))
-    .innerJoin(profissional, eq(profissional.id, perfisProfissionais.identidadeId))
+    .innerJoin(agendas, eq(agendas.id, agendamentos.agendaId))
+    .innerJoin(profissional, eq(profissional.id, agendas.identidadeId))
     .innerJoin(cliente, eq(cliente.id, agendamentos.clienteIdentidadeId));
 }
 
 export type AgendamentoComPartes = NonNullable<Awaited<ReturnType<typeof buscarAgendamentoComPartes>>>;
 
-// De que lado a identidade da sessão precisa estar para ver/agir: cliente dono ou o profissional dono.
+// De que lado a identidade da sessão precisa estar para ver/agir: cliente dono ou o dono da agenda.
 function doLado(papel: PapelNoAgendamento, identidadeId: string): SQL {
-  return papel === "cliente" ? eq(agendamentos.clienteIdentidadeId, identidadeId) : eq(perfisProfissionais.identidadeId, identidadeId);
+  return papel === "cliente" ? eq(agendamentos.clienteIdentidadeId, identidadeId) : eq(agendas.identidadeId, identidadeId);
 }
 
 /** O agendamento com as duas partes; com `lado`, só se a identidade estiver daquele lado (senão null). */
@@ -134,7 +140,7 @@ export async function contarAgendamentosDoLado(banco: Executor, lado: { papel: P
   const [linha] = await banco
     .select({ total: count() })
     .from(agendamentos)
-    .innerJoin(perfisProfissionais, eq(perfisProfissionais.id, agendamentos.perfilId))
+    .innerJoin(agendas, eq(agendas.id, agendamentos.agendaId))
     .where(filtroDaSituacao(lado, situacao, agora));
   return linha?.total ?? 0;
 }
@@ -200,46 +206,46 @@ export function listarHistorico(banco: Executor, agendamentoId: string) {
 
 /* ---------- Agenda do profissional ---------- */
 
-/** Para a capacidade de navegação: há atividade aceitando agendamento? quantos agendamentos já houve e quantos vêm por aí? */
-export async function resumoAgendaDoPerfil(banco: Executor, perfilId: string, agora: Date): Promise<{ atividadesComAgendamento: number; total: number; proximos: number }> {
+/** Para a capacidade de navegação: há atividade da agenda aceitando agendamento? quantos já houve e quantos vêm por aí? */
+export async function resumoDaAgenda(banco: Executor, agendaId: string, agora: Date): Promise<{ atividadesComAgendamento: number; total: number; proximos: number }> {
   const [[atividades], [totais]] = await Promise.all([
-    banco.select({ total: count() }).from(servicosPerfil).where(and(eq(servicosPerfil.perfilId, perfilId), eq(servicosPerfil.permiteAgendamento, true))),
+    banco.select({ total: count() }).from(servicosPerfil).where(and(eq(servicosPerfil.agendaId, agendaId), eq(servicosPerfil.permiteAgendamento, true))),
     banco
       .select({
         total: count(),
         proximos: sql<number>`count(*) filter (where ${agendamentos.status} = 'confirmado' and ${agendamentos.fim} >= ${agora.toISOString()}::timestamptz)`.mapWith(Number),
       })
       .from(agendamentos)
-      .where(eq(agendamentos.perfilId, perfilId)),
+      .where(eq(agendamentos.agendaId, agendaId)),
   ]);
   return { atividadesComAgendamento: atividades?.total ?? 0, total: totais?.total ?? 0, proximos: totais?.proximos ?? 0 };
 }
 
-/** Agendamentos (todos os estados) do PROFISSIONAL que começam no intervalo, em ordem de horário. */
-export function listarAgendamentosDoProfissionalEntre(banco: Executor, profissionalIdentidadeId: string, de: Date, ate: Date) {
+/** Agendamentos (todos os estados) da AGENDA que começam no intervalo, em ordem de horário. */
+export function listarAgendamentosDaAgendaEntre(banco: Executor, agendaId: string, de: Date, ate: Date) {
   return consultaComPartes(banco)
-    .where(and(eq(perfisProfissionais.identidadeId, profissionalIdentidadeId), gte(agendamentos.inicio, de), lt(agendamentos.inicio, ate)))
+    .where(and(eq(agendamentos.agendaId, agendaId), gte(agendamentos.inicio, de), lt(agendamentos.inicio, ate)))
     .orderBy(asc(agendamentos.inicio), asc(agendamentos.id));
 }
 
 /** Por dia LOCAL do mês: quantos agendamentos não cancelados começam nele. */
-export async function contarAgendamentosPorDia(banco: Executor, perfilId: string, fuso: string, de: Date, ate: Date): Promise<Map<string, number>> {
+export async function contarAgendamentosPorDia(banco: Executor, agendaId: string, fuso: string, de: Date, ate: Date): Promise<Map<string, number>> {
   const dia = sql<string>`to_char(${agendamentos.inicio} at time zone ${fuso}, 'YYYY-MM-DD')`;
   const linhas = await banco
     .select({ dia, total: count() })
     .from(agendamentos)
-    .where(and(eq(agendamentos.perfilId, perfilId), ne(agendamentos.status, "cancelado"), gte(agendamentos.inicio, de), lt(agendamentos.inicio, ate)))
+    .where(and(eq(agendamentos.agendaId, agendaId), ne(agendamentos.status, "cancelado"), gte(agendamentos.inicio, de), lt(agendamentos.inicio, ate)))
     // Pela POSIÇÃO: com o fuso como parâmetro, repetir a expressão no GROUP BY viraria outro parâmetro.
     .groupBy(sql`1`);
   return new Map(linhas.map((linha) => [linha.dia, linha.total]));
 }
 
-/** Bloqueios do perfil que alcançam o intervalo de datas locais (com o motivo: leitura do DONO). */
-export async function listarBloqueiosEntre(banco: Executor, perfilId: string, primeiraData: string, ultimaData: string) {
+/** Bloqueios da agenda que alcançam o intervalo de datas locais (com o motivo: leitura do DONO). */
+export async function listarBloqueiosEntre(banco: Executor, agendaId: string, primeiraData: string, ultimaData: string) {
   const linhas = await banco
     .select({ id: bloqueiosAgenda.id, dataInicio: bloqueiosAgenda.dataInicio, dataFim: bloqueiosAgenda.dataFim, horaInicio: bloqueiosAgenda.horaInicio, horaFim: bloqueiosAgenda.horaFim, motivo: bloqueiosAgenda.motivo })
     .from(bloqueiosAgenda)
-    .where(and(eq(bloqueiosAgenda.perfilId, perfilId), lte(bloqueiosAgenda.dataInicio, ultimaData), gte(bloqueiosAgenda.dataFim, primeiraData)))
+    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), lte(bloqueiosAgenda.dataInicio, ultimaData), gte(bloqueiosAgenda.dataFim, primeiraData)))
     .orderBy(asc(bloqueiosAgenda.dataInicio), sql`${bloqueiosAgenda.horaInicio} asc nulls first`);
   return linhas.map((linha) => ({ ...linha, horaInicio: linha.horaInicio?.slice(0, 5) ?? null, horaFim: linha.horaFim?.slice(0, 5) ?? null }));
 }

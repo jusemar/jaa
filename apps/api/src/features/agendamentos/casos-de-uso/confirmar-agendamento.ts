@@ -181,7 +181,7 @@ async function confirmar(
       const livres = await horariosLivresDoServico(transacao, servico, data, agora, undefined, quemMarca);
       if (!livres.some((horario) => horario.inicio.getTime() === entrada.inicio.getTime())) throw new HorarioIndisponivel();
       // SNAPSHOT da política de alteração pelo cliente que vale AGORA (a configuração pode mudar depois).
-      const { antecedenciaAlteracaoClienteMinutos } = await lerConfiguracaoAgenda(transacao, servico.perfilId);
+      const { antecedenciaAlteracaoClienteMinutos } = await lerConfiguracaoAgenda(transacao, servico.agendaId);
       const id = await inserirAgendamento(transacao, {
         perfilId: servico.perfilId,
         servicoOferecidoId: servico.id,

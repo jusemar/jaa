@@ -5,8 +5,9 @@ import { garantirAgendaDoPerfil } from "../../agendas/repositorios/repositorio-a
 import type { Executor } from "./repositorio-perfis-profissionais.js";
 
 /*
- * PERSISTÊNCIA da agenda profissional: configuração (linha opcional, 1:1 com o perfil) e bloqueios por
- * data. Escopo sempre pelo perfil do dono, já resolvido pelo caso de uso a partir da sessão.
+ * PERSISTÊNCIA da agenda: configuração (linha opcional, uma por agenda) e bloqueios por data. LEITURA e
+ * remoção pela AGENDA (já resolvida pelo caso de uso a partir da sessão); a gravação ainda recebe o
+ * perfil, para a escrita dupla perfil_id + agenda_id (a agenda é a da identidade do perfil).
  */
 
 export interface ConfiguracaoAgenda {
@@ -19,7 +20,7 @@ export interface ConfiguracaoAgenda {
 }
 
 /** Sem linha = os padrões (os mesmos das colunas). */
-export async function lerConfiguracaoAgenda(banco: Executor, perfilId: string): Promise<ConfiguracaoAgenda> {
+export async function lerConfiguracaoAgenda(banco: Executor, agendaId: string): Promise<ConfiguracaoAgenda> {
   const [linha] = await banco
     .select({
       antecedenciaMinimaMinutos: configuracoesAgenda.antecedenciaMinimaMinutos,
@@ -30,7 +31,7 @@ export async function lerConfiguracaoAgenda(banco: Executor, perfilId: string): 
       passoHorariosMinutos: configuracoesAgenda.passoHorariosMinutos,
     })
     .from(configuracoesAgenda)
-    .where(eq(configuracoesAgenda.perfilId, perfilId));
+    .where(eq(configuracoesAgenda.agendaId, agendaId));
   return linha ?? { ...CONFIGURACAO_AGENDA_PADRAO, lembretesMinutos: [...CONFIGURACAO_AGENDA_PADRAO.lembretesMinutos] };
 }
 
@@ -46,7 +47,7 @@ export async function salvarConfiguracaoAgenda(banco: Executor, perfilId: string
 const horaCurta = (hora: string | null) => (hora === null ? null : hora.slice(0, 5));
 
 /** Bloqueios que ainda valem: terminam em `hoje` (data local do perfil) ou depois. */
-export async function listarBloqueiosDesde(banco: Executor, perfilId: string, hoje: string): Promise<BloqueioAgenda[]> {
+export async function listarBloqueiosDesde(banco: Executor, agendaId: string, hoje: string): Promise<BloqueioAgenda[]> {
   const linhas = await banco
     .select({
       id: bloqueiosAgenda.id,
@@ -57,17 +58,17 @@ export async function listarBloqueiosDesde(banco: Executor, perfilId: string, ho
       motivo: bloqueiosAgenda.motivo,
     })
     .from(bloqueiosAgenda)
-    .where(and(eq(bloqueiosAgenda.perfilId, perfilId), gte(bloqueiosAgenda.dataFim, hoje)))
+    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), gte(bloqueiosAgenda.dataFim, hoje)))
     // Dia inteiro antes de trechos do mesmo dia.
     .orderBy(asc(bloqueiosAgenda.dataInicio), sql`${bloqueiosAgenda.horaInicio} asc nulls first`, asc(bloqueiosAgenda.id));
   return linhas.map((linha) => ({ ...linha, horaInicio: horaCurta(linha.horaInicio), horaFim: horaCurta(linha.horaFim) }));
 }
 
-export function contarBloqueiosDesde(banco: Executor, perfilId: string, hoje: string): Promise<number> {
+export function contarBloqueiosDesde(banco: Executor, agendaId: string, hoje: string): Promise<number> {
   return banco
     .select({ total: count() })
     .from(bloqueiosAgenda)
-    .where(and(eq(bloqueiosAgenda.perfilId, perfilId), gte(bloqueiosAgenda.dataFim, hoje)))
+    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), gte(bloqueiosAgenda.dataFim, hoje)))
     .then(([linha]) => linha?.total ?? 0);
 }
 
@@ -81,10 +82,10 @@ export async function inserirBloqueio(
   return linha.id;
 }
 
-export async function removerBloqueio(banco: Executor, perfilId: string, bloqueioId: string): Promise<boolean> {
+export async function removerBloqueio(banco: Executor, agendaId: string, bloqueioId: string): Promise<boolean> {
   const removidos = await banco
     .delete(bloqueiosAgenda)
-    .where(and(eq(bloqueiosAgenda.id, bloqueioId), eq(bloqueiosAgenda.perfilId, perfilId)))
+    .where(and(eq(bloqueiosAgenda.id, bloqueioId), eq(bloqueiosAgenda.agendaId, agendaId)))
     .returning({ id: bloqueiosAgenda.id });
   return removidos.length > 0;
 }

@@ -1,6 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { dataLocalDoInstante, situacaoDoPerfil, type PerfilProfissionalDoDono } from "@jaa/contratos";
 import { lerPerfilProfissionalDoDono, pendenciasDoPerfil } from "../casos-de-uso/gerir-perfil-profissional.js";
+import { agendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 import { lerConfiguracaoAgenda, listarBloqueiosDesde } from "../repositorios/repositorio-agenda.js";
 import { listarPalavrasChave, listarServicosOferecidosDasAtividades } from "../repositorios/repositorio-oferta-profissional.js";
 import { listarAreasDoPerfil } from "../repositorios/repositorio-perfis-profissionais.js";
@@ -13,13 +14,15 @@ export async function montarPerfilDoDono(banco: Banco, identidadeId: string, ago
   const lido = await lerPerfilProfissionalDoDono(banco, identidadeId);
   if (!lido) return null;
   const { perfil, base, servicos } = lido;
+  // A parte "agenda" do perfil é a AGENDA da identidade: configuração, bloqueios e fuso dela.
+  const agenda = await agendaDoPerfil(banco, perfil);
   const [areas, pendencias, oferecidos, palavrasChave, configuracaoAgenda, bloqueios] = await Promise.all([
     listarAreasDoPerfil(banco, perfil.id),
     pendenciasDoPerfil(banco, perfil.id),
     listarServicosOferecidosDasAtividades(banco, servicos.map((servico) => servico.id)),
     listarPalavrasChave(banco, perfil.id),
-    lerConfiguracaoAgenda(banco, perfil.id),
-    listarBloqueiosDesde(banco, perfil.id, dataLocalDoInstante(agora, perfil.fusoHorario)),
+    lerConfiguracaoAgenda(banco, agenda.id),
+    listarBloqueiosDesde(banco, agenda.id, dataLocalDoInstante(agora, agenda.fusoHorario)),
   ]);
 
   return {
@@ -41,7 +44,7 @@ export async function montarPerfilDoDono(banco: Banco, identidadeId: string, ago
         .map(({ id, nome, descricao, precoCentavos, duracaoMinutos, ativo }) => ({ id, nome, descricao, precoCentavos, duracaoMinutos, ativo })),
     })),
     palavrasChave,
-    agenda: { fusoHorario: perfil.fusoHorario, ...configuracaoAgenda, bloqueios },
+    agenda: { fusoHorario: agenda.fusoHorario, ...configuracaoAgenda, bloqueios },
     base: base
       ? {
           cep: base.cep,

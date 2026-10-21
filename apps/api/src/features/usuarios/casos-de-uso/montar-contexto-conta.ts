@@ -14,7 +14,8 @@ import { serializarIdentidadePessoal } from "../../identidades/lib/serializar-id
 import { buscarIdentidadePessoalDoUsuario } from "../../identidades/repositorios/repositorio-identidades.js";
 import { pendenciasDoPerfil } from "../../profissionais/casos-de-uso/gerir-perfil-profissional.js";
 import { buscarPerfilPorIdentidade } from "../../profissionais/repositorios/repositorio-perfis-profissionais.js";
-import { resumoAgendaDoPerfil } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
+import { resumoDaAgenda } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
+import { agendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 
 /*
  * CONTEXTO DA CONTA: resumo para NAVEGAÇÃO, nunca autorização. Cada capacidade é resolvida por uma
@@ -58,7 +59,8 @@ async function capacidadePerfilProfissional(banco: Banco, identidadePessoalId: s
 async function capacidadeAgendaProfissional(banco: Banco, identidadePessoalId: string, agora: Date): Promise<CapacidadeConta | null> {
   const perfil = await buscarPerfilPorIdentidade(banco, identidadePessoalId);
   if (!perfil) return null;
-  const { atividadesComAgendamento, total, proximos } = await resumoAgendaDoPerfil(banco, perfil.id, agora);
+  // A capacidade continua sendo do Perfil Profissional (compatibilidade); o resumo é da agenda dele.
+  const { atividadesComAgendamento, total, proximos } = await resumoDaAgenda(banco, (await agendaDoPerfil(banco, perfil)).id, agora);
   if (atividadesComAgendamento === 0 && total === 0) return null;
   return { tipo: "agenda_profissional", estado: perfil.ativo && atividadesComAgendamento > 0 ? "ativa" : "inativa", resumo: { proximos } };
 }
