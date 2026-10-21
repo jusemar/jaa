@@ -22,8 +22,10 @@ const oficial: IdentidadeOperavel = { ...empresarial, nomeUsuario: "suporte", of
 
 const entregador = (estado: "ativa" | "pendente"): CapacidadeConta => ({ tipo: "entregador_empresa", estado, resumo: { vinculosAtivos: estado === "ativa" ? 1 : 0, convitesPendentes: estado === "pendente" ? 1 : 0 } });
 const perfilProfissional = (estado: "ativa" | "pendente" | "inativa"): CapacidadeConta => ({ tipo: "perfil_profissional", estado, resumo: { pendencias: [] } });
-const agenda = (estado: "ativa" | "inativa"): CapacidadeConta => ({ tipo: "agenda_profissional", estado, resumo: { proximos: 0 } });
-const ids = (capacidades: CapacidadeConta[] | null, identidade: IdentidadeOperavel = pessoal) => areasDaIdentidade(identidade, capacidadesDeNavegacao(capacidades)).map((area) => area.id);
+const agenda = (estado: "ativa" | "inativa", identidadeId = pessoal.identidadeId): CapacidadeConta => ({ tipo: "agenda", estado, identidadeId, resumo: { proximos: 0 } });
+const agendaProfissional = (estado: "ativa" | "inativa"): CapacidadeConta => ({ tipo: "agenda_profissional", estado, resumo: { proximos: 0 } });
+const ids = (capacidades: CapacidadeConta[] | null, identidade: IdentidadeOperavel = pessoal) =>
+  areasDaIdentidade(identidade, capacidadesDeNavegacao(capacidades, identidade.tipo === "pessoal" ? identidade.identidadeId : null)).map((area) => area.id);
 
 describe("áreas do aplicativo", () => {
   it("o menu depende de quem a pessoa está sendo agora", () => {
@@ -70,13 +72,38 @@ describe("áreas pelas capacidades da conta", () => {
     for (const estado of ["ativa", "pendente", "inativa"] as const) assert.deepEqual(ids([perfilProfissional(estado)]), ["conversas", "contatos", "profissional", "perfil"], estado);
   });
 
-  it("Agenda continua aparecendo com agenda_profissional (ativa, ou só com atendimentos já marcados)", () => {
-    assert.deepEqual(ids([perfilProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "profissional", "agenda", "perfil"]);
-    assert.ok(ids([perfilProfissional("inativa"), agenda("inativa")]).includes("agenda"));
+  it("A) agenda pura (sem Perfil Profissional): a área Agenda aparece pela capacidade `agenda` da identidade", () => {
+    assert.deepEqual(ids([agenda("ativa")]), ["conversas", "contatos", "agenda", "perfil"]);
+    assert.deepEqual(capacidadesDeNavegacao([agenda("ativa")], pessoal.identidadeId), { entregas: false, profissional: false, agenda: true, agendaAtiva: true });
+  });
+
+  it("B) com Perfil Profissional e agenda: Profissional e Agenda (a mesma agenda)", () => {
+    assert.deepEqual(ids([perfilProfissional("ativa"), agendaProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "profissional", "agenda", "perfil"]);
+  });
+
+  it("desativada continua acessível (histórico, configuração, reativar), mas não agenda clientes", () => {
+    assert.ok(ids([agenda("inativa")]).includes("agenda"));
+    assert.equal(capacidadesDeNavegacao([agenda("inativa")], pessoal.identidadeId).agendaAtiva, false);
+  });
+
+  it("C) sem agenda: nada de área Agenda — e `agenda_profissional` sozinha (compatibilidade) não decide", () => {
+    assert.ok(!ids([perfilProfissional("ativa")]).includes("agenda"));
+    assert.ok(!ids([perfilProfissional("ativa"), agendaProfissional("ativa")]).includes("agenda"));
+  });
+
+  it("a agenda de OUTRA identidade da conta é ignorada (vale só a da identidade pessoal atuante)", () => {
+    const outra = "dddddddd-0000-4000-8000-000000000000";
+    assert.ok(!ids([agenda("ativa", outra)]).includes("agenda"));
+    assert.equal(capacidadesDeNavegacao([agenda("ativa")], null).agenda, false, "sem identidade pessoal atuante, nenhuma agenda");
   });
 
   it("todas juntas, na ordem: mensageiro, operação, Profissional/Agenda e Perfil por último", () => {
     assert.deepEqual(ids([entregador("ativa"), perfilProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "entregas", "profissional", "agenda", "perfil"]);
+  });
+
+  it("D) agindo como empresa com agenda pessoal: nenhuma Agenda (nem a área, nem herança)", () => {
+    assert.ok(!ids([agenda("ativa")], empresarial).includes("agenda"));
+    assert.equal(capacidadesDeNavegacao([agenda("ativa")], empresarial.identidadeId).agenda, false);
   });
 
   it("empresa continua com a navegação empresarial e a oficial só com Conversas, tenha a CONTA o que tiver", () => {

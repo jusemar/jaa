@@ -20,6 +20,7 @@ import { Aviso, Botao, CampoSelecao, CampoTexto, CampoTextoLongo, Cartao, Carreg
 import { executarComFeedback } from "@/features/profissional/lib/feedback";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFoto, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
 import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
+import { EntradaAgenda } from "@/features/agenda/components/entrada-agenda";
 import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { LinkDoJaa } from "@/features/link/components/link-do-jaa";
 import { ContaESeguranca } from "./conta-e-seguranca";
@@ -45,12 +46,13 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  * recusaria com CONTA_NECESSARIA).
  */
 
-type AbaPerfil = "perfil" | "privacidade" | "conta" | "profissional" | "agendamentos" | "empresas" | "horarios";
+type AbaPerfil = "perfil" | "privacidade" | "conta" | "agenda" | "profissional" | "agendamentos" | "empresas" | "horarios";
 
 const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
   perfil: "Perfil",
   privacidade: "Privacidade",
   conta: "Conta e segurança",
+  agenda: "Agenda",
   profissional: "Perfil profissional",
   agendamentos: "Agendamentos",
   empresas: "Minhas empresas",
@@ -60,7 +62,8 @@ const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
 /** As abas de cada identidade, na ordem em que aparecem. */
 export function abasDoPerfil(ehEmpresa: boolean, tem: { empresas: boolean; horarios: boolean }): AbaPerfil[] {
   if (ehEmpresa) return ["perfil", "privacidade", ...(tem.horarios ? (["horarios"] as const) : [])];
-  return ["perfil", "privacidade", "conta", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
+  // Agenda é da identidade PESSOAL (a empresa não tem nem vê a agenda pessoal do dono).
+  return ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
 }
 
 export function AreaPerfil({
@@ -69,10 +72,13 @@ export function AreaPerfil({
   horarios,
   visitante = null,
   aoAbrirProfissional,
+  aoAbrirAgenda,
 }: {
   ehEmpresa: boolean;
   // Leva à área Profissional, onde o Perfil Profissional é criado, configurado e administrado.
   aoAbrirProfissional?: (() => void) | undefined;
+  // Leva à área Agenda (`recemAtivada`: acabou de ativar aqui, abre pronta para a primeira atividade).
+  aoAbrirAgenda?: ((recemAtivada: boolean) => void) | undefined;
   // Sessão de visitante: o que ele é vem de `/usuarios/eu`; nada de perfil é pedido ao servidor.
   visitante?: VisitanteAtual | null;
   /** "Minhas empresas" da conta (pessoa) e "Horários de funcionamento" (empresa): montados por quem conhece a conta/empresa. */
@@ -297,6 +303,8 @@ export function AreaPerfil({
       ))}
 
       {aba === "conta" && !ehEmpresa && <ContaESeguranca />}
+
+      {aba === "agenda" && !ehEmpresa && <EntradaAgenda aoAbrir={(recemAtivada) => aoAbrirAgenda?.(recemAtivada)} />}
 
       {aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional aoAbrir={() => aoAbrirProfissional?.()} />}
 

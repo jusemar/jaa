@@ -7,7 +7,7 @@ import { MenuAcoes } from "@/components/ui/menu-acoes";
 import { Cartao, EstadoVazio, Secao, Selo } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { adicionarAtividade, removerAtividade, salvarEscolhasAtividade, salvarHorarios, salvarPermiteAgendamento } from "../lib/api-perfil-profissional";
+import { OPERACOES_DO_PERFIL, adicionarAtividade, removerAtividade, salvarEscolhasAtividade, salvarPermiteAgendamento } from "../lib/api-perfil-profissional";
 import {
   ABAS_ATIVIDADE,
   ABA_DO_BLOCO,
@@ -41,7 +41,7 @@ import {
   type GradeSemanal,
   type PendenciasAtividade,
 } from "../lib/apresentacao-perfil-profissional";
-import { Divisoria, Escolha, GrupoEscolhas, LinhaInterruptor, type Aplicar, type PropsEtapa } from "./pecas";
+import { Divisoria, Escolha, GrupoEscolhas, LinhaInterruptor, type Aplicar, type AplicarMutacao, type AtividadeOperavel, type OperacoesAtividade, type PropsEtapa } from "./pecas";
 import { ServicosOferecidos } from "./servicos-oferecidos";
 import { PesquisaAtividade } from "./pesquisa-atividade";
 
@@ -414,10 +414,10 @@ function EditorAtividade({
       </View>
 
       {/* Hierarquia da atividade: serviços oferecidos (do profissional) · horários · especialidades (catálogo). */}
-      <View style={painel("servicos")}>{bloco("servicos", <ServicosOferecidos atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={setServicosAlterados} />)}</View>
+      <View style={painel("servicos")}>{bloco("servicos", <ServicosOferecidos atividade={atividade} aplicar={aplicar} operacoes={OPERACOES_DO_PERFIL} pendente={pendente} aoMudarPendencia={setServicosAlterados} />)}</View>
 
       <View style={painel("horarios")}>
-        {bloco("horarios", <EditorHorarios key={JSON.stringify(atividade.periodos)} atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={setHorariosAlterados} sempreEditando />)}
+        {bloco("horarios", <EditorHorarios key={JSON.stringify(atividade.periodos)} atividade={atividade} aplicar={aplicar} operacoes={OPERACOES_DO_PERFIL} pendente={pendente} aoMudarPendencia={setHorariosAlterados} sempreEditando />)}
       </View>
 
       <View style={painel("detalhes")}>
@@ -483,17 +483,20 @@ function EditorAtividade({
 
 /**
  * Horários DESTA atividade. Fechado: poucas linhas ("Seg–Sex · 08:00–18:00"). Em edição: um bloco por
- * dia, com a hora digitada como HH:MM (o fim aceita 24:00). Salvar só aparece quando há alteração.
+ * dia, com a hora digitada como HH:MM (o fim aceita 24:00). Salvar só aparece quando há alteração. O
+ * mesmo no Perfil Profissional e na Agenda: `operacoes` diz por qual porta gravar.
  */
-function EditorHorarios({
+export function EditorHorarios<R>({
   atividade,
   aplicar,
+  operacoes,
   pendente,
   aoMudarPendencia,
   sempreEditando = false,
 }: {
-  atividade: AtividadeDoPerfil;
-  aplicar: Aplicar;
+  atividade: AtividadeOperavel;
+  aplicar: AplicarMutacao<R>;
+  operacoes: OperacoesAtividade<R>;
   pendente: string | null;
   aoMudarPendencia: (pendente: boolean) => void;
   // Na aba Horários da atividade a grade já abre editável (é a página dela).
@@ -517,7 +520,7 @@ function EditorHorarios({
   const mudarDia = (dia: number, faixas: FaixaHorario[]) => setGrade((atual) => ({ ...atual, [dia]: faixas }));
 
   async function salvar() {
-    if (await aplicar(salvarHorarios(atividade.id, { periodos: periodosDaGrade(grade) }), { sucesso: "Horários salvos", chave })) setEditando(false);
+    if (await aplicar(operacoes.salvarHorarios(atividade.id, { periodos: periodosDaGrade(grade) }), { sucesso: "Horários salvos", chave })) setEditando(false);
   }
 
   if (!editando) {

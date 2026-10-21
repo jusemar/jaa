@@ -11,7 +11,8 @@ import type { IdArea } from "../lib/areas";
 /*
  * A TELA de cada área PESSOAL que pode não caber na barra (a aba dela e o "Mais" mostram exatamente a
  * mesma coisa). Conversas nunca sai da barra; as áreas da empresa são cinco e sempre cabem.
- * `secao`: a parte interna pedida pelo endereço (Agenda → Regras; Profissional → Atividades).
+ * `secao`: a parte interna pedida pelo endereço (Agenda → Regras; Profissional → Atividades). Agenda
+ * `pronta`: acabou de ser ativada no Perfil — abre em Atividades com "Sua Agenda está pronta".
  */
 export function TelaDaArea({ area, secao }: { area: IdArea; secao?: string | undefined }) {
   const { ativa } = useIdentidadeAtiva();
@@ -24,7 +25,7 @@ export function TelaDaArea({ area, secao }: { area: IdArea; secao?: string | und
     case "entregas":
       return pessoa ? <TelaEntrega /> : null;
     case "agenda":
-      return pessoa ? <TelaAgenda key={secao ?? "agenda"} secaoInicial={secaoDaAgenda(secao)} /> : null;
+      return pessoa ? <TelaAgenda key={`${ativa.identidadeId}:${secao ?? "agenda"}`} secaoInicial={secao === "pronta" ? "atividades" : secaoDaAgenda(secao)} recemAtivada={secao === "pronta"} /> : null;
     case "profissional":
       return pessoa ? <TelaPerfilProfissional key={secao ?? "profissional"} secaoInicial={secaoDoProfissional(secao)} /> : null;
     case "perfil":
@@ -35,7 +36,7 @@ export function TelaDaArea({ area, secao }: { area: IdArea; secao?: string | und
   }
 }
 
-const SECOES_AGENDA: readonly SecaoAgenda[] = ["agenda", "regras", "bloqueios", "lembretes"];
+const SECOES_AGENDA: readonly SecaoAgenda[] = ["agenda", "atividades", "regras", "bloqueios", "lembretes"];
 const SECOES_PROFISSIONAL: readonly SecaoProfissional[] = ["geral", "atividades", "atendimento", "encontrar"];
 
 const secaoDaAgenda = (secao: string | undefined): SecaoAgenda | undefined => SECOES_AGENDA.find((item) => item === secao);

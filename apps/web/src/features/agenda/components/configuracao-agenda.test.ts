@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { CONFIGURACAO_AGENDA_PADRAO, type PerfilProfissionalDoDono } from "@jaa/contratos";
+import { CONFIGURACAO_AGENDA_PADRAO, type AgendaDaIdentidade } from "@jaa/contratos";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SecaoBloqueios, SecaoLembretesAgenda, SecaoRegrasAgenda } from "../../profissional/components/secao-agenda.tsx";
@@ -9,33 +9,31 @@ import { SECOES_AGENDA } from "./area-agenda.tsx";
 
 /*
  * AGENDA × PERFIL PROFISSIONAL: regras, bloqueios e lembretes moram na área Agenda, cada um na sua
- * seção; os horários de atendimento continuam nas atividades (área Profissional). Mesmas rotas e o
- * MESMO perfil do servidor.
+ * seção; os horários de atendimento são das atividades. Tudo pela agenda da identidade (`/agenda/...`),
+ * a mesma com ou sem Perfil Profissional.
  */
 const fonte = (caminho: string) => readFileSync(new URL(caminho, import.meta.url), "utf8");
 const texto = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-const perfil: PerfilProfissionalDoDono = {
+const agenda: AgendaDaIdentidade = {
   id: "aaaaaaaa-0000-4000-8000-000000000001",
-  situacao: "ativo",
-  ativo: true,
-  pendencias: [],
-  recebeOportunidadesOutrasRegioes: false,
+  identidadeId: "aaaaaaaa-0000-4000-8000-000000000002",
+  ativa: true,
+  ...CONFIGURACAO_AGENDA_PADRAO,
+  fusoHorario: "America/Sao_Paulo",
+  lembretesMinutos: [...CONFIGURACAO_AGENDA_PADRAO.lembretesMinutos],
+  bloqueios: [],
   atividades: [],
-  palavrasChave: [],
-  base: null,
-  areas: [],
-  agenda: { ...CONFIGURACAO_AGENDA_PADRAO, fusoHorario: "America/Sao_Paulo", lembretesMinutos: [...CONFIGURACAO_AGENDA_PADRAO.lembretesMinutos], bloqueios: [] },
 };
-const props = { perfil, aplicar: async () => null, pendente: null };
+const props = { agenda, aplicar: async () => null, pendente: null };
 
 describe("configuração da Agenda em seções", () => {
-  it("a área Agenda tem a operação e, ao lado, Regras, Bloqueios e Lembretes", () => {
-    assert.deepEqual(SECOES_AGENDA.map((secao) => secao.id), ["agenda", "regras", "bloqueios", "lembretes"]);
+  it("a área Agenda tem a operação e, ao lado, Atividades, Regras, Bloqueios e Lembretes", () => {
+    assert.deepEqual(SECOES_AGENDA.map((secao) => secao.id), ["agenda", "atividades", "regras", "bloqueios", "lembretes"]);
     const area = fonte("./area-agenda.tsx");
     // A operação continua inteira: Dia (hoje), Próximos (com Anteriores), Mês e "+ Agendar".
     for (const trecho of ['["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', '["anteriores", "Histórico"]', "data-agendar-cliente", "Bloquear horário"]) assert.ok(area.includes(trecho), trecho);
-    assert.ok(area.includes("<ConfiguracaoAgenda parte={secao}"));
+    assert.ok(area.includes("<ConfiguracaoAgenda parte={secao}") && area.includes("<AtividadesDaAgenda {...props}"));
     assert.ok(!area.includes("aoConfigurar"), "nada de mandar a pessoa para o Perfil para configurar a agenda");
   });
 
@@ -54,12 +52,16 @@ describe("configuração da Agenda em seções", () => {
     for (const trecho of ["Novo bloqueio", "Dia inteiro", "Só um horário", "Motivo (opcional, só você vê)"]) assert.ok(bloqueios.includes(trecho), trecho);
   });
 
-  it("a configuração lê e altera o MESMO perfil que a área Profissional (um hook só, as rotas de sempre)", () => {
-    const configuracao = fonte("./configuracao-agenda.tsx");
-    const profissional = fonte("../../profissional/components/area-perfil-profissional.tsx");
-    for (const tela of [configuracao, profissional]) assert.ok(tela.includes("usePerfilProfissionalDoDono()"));
-    const api = fonte("../../profissional/lib/api-perfil-profissional.ts");
-    assert.ok(api.includes(`mutar("/agenda", "PATCH", entrada)`) && api.includes(`mutar("/agenda/bloqueios", "POST", entrada)`), "as rotas /profissional/perfil/agenda* de sempre");
+  it("16 + 17. regras, fuso e bloqueios usam a agenda da identidade (`/agenda/...`), lida UMA vez pela área", () => {
+    const area = fonte("./area-agenda.tsx");
+    assert.ok(area.includes("useAgendaDaIdentidade()"));
+    assert.ok(!fonte("./configuracao-agenda.tsx").includes("usePerfilProfissionalDoDono"), "configuração não depende do Perfil Profissional");
+    const api = fonte("../lib/api-agenda.ts");
+    for (const trecho of ['requisitarApi(`/agenda${caminho}`', 'mutar("/configuracao", "PATCH", entrada)', 'mutar("/preferencias", "PATCH", { fusoHorario })', 'mutar("/bloqueios", "POST", entrada)', "mutar(`/bloqueios/${id}`, \"DELETE\")", 'requisitarApi(`/agenda/dia', "requisitarApi(`/agenda/mes"])
+      assert.ok(api.includes(trecho), trecho);
+    const secoes = fonte("../../profissional/components/secao-agenda.tsx");
+    assert.ok(secoes.includes("salvarRegrasDaAgenda(entrada)") && secoes.includes("salvarFusoDaAgenda(evento.target.value)") && secoes.includes("adicionarBloqueio(lido.entrada)"));
+    assert.ok(!secoes.includes("api-perfil-profissional"), "nenhuma seção grava pelo Perfil Profissional");
   });
 });
 
@@ -77,10 +79,11 @@ describe("área Profissional", () => {
     assert.match(area, /etapaInicial \? SECAO_DA_ETAPA_ANTIGA\[etapaInicial\]/);
   });
 
-  it("no app: Perfil leva à área Profissional; Agenda → 'Alterar horários' abre Profissional nas Atividades", () => {
+  it("no app: Perfil leva à área Profissional e à Agenda; os horários da Agenda ficam na aba Atividades dela", () => {
     const app = fonte("../../../components/navegacao/app-jaa.tsx");
     assert.ok(app.includes('aoAbrirProfissional={() => abrir("profissional")}'));
-    assert.match(app, /abrir\("profissional"\);\s*setSecaoProfissionalPedida\("atividades"\);/);
+    assert.match(app, /abrir\("agenda"\);\s*if \(recemAtivada\) \{\s*setSecaoAgendaPedida\("atividades"\);/);
+    assert.ok(fonte("./area-agenda.tsx").includes('aoIrParaAtividades={() => setSecao("atividades")}'));
     // "Regras da agenda" (na atividade) abre a Agenda já em Regras.
     assert.match(app, /aoAbrirRegrasAgenda: \(\) => \{\s*abrir\("agenda"\);\s*setSecaoAgendaPedida\("regras"\);/);
     // Sem perfil ainda, a área abre quando pedida (é lá que o perfil nasce, pela rota real).
@@ -129,12 +132,12 @@ describe("Fase 1.1 — Profissional: Visão geral, Atividades e a pesquisa de at
   });
 
   it("serviços da atividade: novo, editar, ordem, ativo/inativo e a prévia do Agendar com os dados reais", () => {
-    for (const trecho of ["data-novo-servico", "Subir ${servico.nome}", "Descer ${servico.nome}", "Editar ${servico.nome}", "editarServicoOferecido(atividade.id, servico.id, { ativo })", "excluirServicoOferecido(", "data-previa-servicos"])
+    for (const trecho of ["data-novo-servico", "Subir ${servico.nome}", "Descer ${servico.nome}", "Editar ${servico.nome}", "operacoes.editarServico(atividade.id, servico.id, { ativo })", "operacoes.excluirServico(", "data-previa-servicos"])
       assert.ok(servicos.includes(trecho), trecho);
   });
 
   it("horários: UMA ação 'Copiar horários', vários períodos, dia fechado e a barra que diz se está salvo", () => {
     assert.equal(horarios.match(/data-copiar-horarios/g)?.length, 1);
-    for (const trecho of ["Adicionar período", "Fechado", "Alterações ainda não salvas", "Horários salvos", "salvarHorarios(atividade.id, { periodos: periodosDaGrade(grade) })"]) assert.ok(horarios.includes(trecho), trecho);
+    for (const trecho of ["Adicionar período", "Fechado", "Alterações ainda não salvas", "Horários salvos", "operacoes.salvarHorarios(atividade.id, { periodos: periodosDaGrade(grade) })"]) assert.ok(horarios.includes(trecho), trecho);
   });
 });

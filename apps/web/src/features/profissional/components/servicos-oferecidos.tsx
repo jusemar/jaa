@@ -1,10 +1,9 @@
 "use client";
 
-import { LIMITES_SERVICOS_OFERECIDOS, UNIDADES_DURACAO, type AtividadeDoPerfil, type ServicoOferecido } from "@jaa/contratos";
+import { LIMITES_SERVICOS_OFERECIDOS, UNIDADES_DURACAO, type ServicoOferecido } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { IconeLapis, IconeMais, IconeSetaBaixo } from "@/components/ui/icones";
 import { Botao, BotaoIcone, CampoSelecao, CampoTexto, CampoTextoLongo, Interruptor } from "@/components/ui/primitivos";
-import { adicionarServicoOferecido, editarServicoOferecido, excluirServicoOferecido, ordenarServicosOferecidos } from "../lib/api-perfil-profissional";
 import {
   RASCUNHO_SERVICO_VAZIO,
   interpretarRascunhoServico,
@@ -17,22 +16,25 @@ import {
   type ErrosRascunhoServico,
   type RascunhoServico,
 } from "../lib/oferta-profissional";
-import type { PropsEtapa } from "./tipos";
+import type { AplicarMutacao, AtividadeOperavel, OperacoesAtividade } from "./tipos";
 
 /**
  * SERVIÇOS OFERECIDOS de UMA atividade ("Corte — R$ 40,00 — 1 h"), na aba Serviços da atividade.
  * Um cartão por serviço (ordem, ativo, editar); "Editar" abre o formulário no lugar do cartão e "Novo
  * serviço" abre um vazio no topo. Um formulário aberto por vez, e alteração não salva segura o
- * "Voltar" da atividade. A prévia mostra o que o cliente vê no Agendar.
+ * "Voltar" da atividade. A prévia mostra o que o cliente vê no Agendar. Os mesmos no Perfil Profissional
+ * e na Agenda: `operacoes` diz por qual porta gravar.
  */
-export function ServicosOferecidos({
+export function ServicosOferecidos<R>({
   atividade,
   aplicar,
+  operacoes,
   pendente,
   aoMudarPendencia,
 }: {
-  atividade: AtividadeDoPerfil;
-  aplicar: PropsEtapa["aplicar"];
+  atividade: AtividadeOperavel;
+  aplicar: AplicarMutacao<R>;
+  operacoes: OperacoesAtividade<R>;
   pendente: string | null;
   aoMudarPendencia: (pendente: boolean) => void;
 }) {
@@ -59,7 +61,7 @@ export function ServicosOferecidos({
       indice,
       passo,
     );
-    if (ids) await aplicar(ordenarServicosOferecidos(atividade.id, ids), { chave: `ordem-${atividade.id}` });
+    if (ids) await aplicar(operacoes.ordenarServicos(atividade.id, ids), { chave: `ordem-${atividade.id}` });
   }
 
   const formulario = (servico: ServicoOferecido | null) => (
@@ -69,6 +71,7 @@ export function ServicosOferecidos({
       rascunho={rascunho}
       aoMudar={setRascunho}
       aplicar={aplicar}
+      operacoes={operacoes}
       pendente={pendente}
       aoFechar={() => setAberto(null)}
     />
@@ -131,7 +134,7 @@ export function ServicosOferecidos({
                     somenteControle
                     ligado={servico.ativo}
                     disabled={pendente !== null || aberto !== null}
-                    aoMudar={(ativo) => void aplicar(editarServicoOferecido(atividade.id, servico.id, { ativo }), { sucesso: ativo ? `${servico.nome} ativado` : `${servico.nome} desativado`, chave: `servico-${servico.id}-ativo` })}
+                    aoMudar={(ativo) => void aplicar(operacoes.editarServico(atividade.id, servico.id, { ativo }), { sucesso: ativo ? `${servico.nome} ativado` : `${servico.nome} desativado`, chave: `servico-${servico.id}-ativo` })}
                   />
                   {/* Só ícone: no celular o texto do serviço precisa do espaço. */}
                   <BotaoIcone aparencia="secundario" aria-label={`Editar ${servico.nome}`} title="Editar" disabled={aberto !== null} onClick={() => abrir(servico)}>
@@ -166,12 +169,13 @@ export function ServicosOferecidos({
   );
 }
 
-function FormularioServico({
+function FormularioServico<R>({
   atividadeId,
   servico,
   rascunho,
   aoMudar,
   aplicar,
+  operacoes,
   pendente,
   aoFechar,
 }: {
@@ -179,7 +183,8 @@ function FormularioServico({
   servico: ServicoOferecido | null;
   rascunho: RascunhoServico;
   aoMudar: (rascunho: RascunhoServico) => void;
-  aplicar: PropsEtapa["aplicar"];
+  aplicar: AplicarMutacao<R>;
+  operacoes: OperacoesAtividade<R>;
   pendente: string | null;
   aoFechar: () => void;
 }) {
@@ -194,7 +199,7 @@ function FormularioServico({
     const lido = interpretarRascunhoServico(rascunho);
     setErros(lido.ok ? {} : lido.erros);
     if (!lido.ok) return;
-    const requisicao = servico ? editarServicoOferecido(atividadeId, servico.id, lido.entrada) : adicionarServicoOferecido(atividadeId, lido.entrada);
+    const requisicao = servico ? operacoes.editarServico(atividadeId, servico.id, lido.entrada) : operacoes.adicionarServico(atividadeId, lido.entrada);
     if (await aplicar(requisicao, { sucesso: servico ? "Serviço salvo" : "Serviço adicionado", chave: chaveSalvar })) aoFechar();
   }
 
@@ -247,7 +252,7 @@ function FormularioServico({
           descricao="Desativado, fica guardado e some do que você oferece."
           ligado={servico.ativo}
           disabled={pendente !== null}
-          aoMudar={(ativo) => void aplicar(editarServicoOferecido(atividadeId, servico.id, { ativo }), { sucesso: ativo ? "Serviço ativado" : "Serviço desativado", chave: `${prefixo}-ativo` })}
+          aoMudar={(ativo) => void aplicar(operacoes.editarServico(atividadeId, servico.id, { ativo }), { sucesso: ativo ? "Serviço ativado" : "Serviço desativado", chave: `${prefixo}-ativo` })}
         />
       )}
 
@@ -261,7 +266,7 @@ function FormularioServico({
                 carregando={pendente === `${prefixo}-excluir`}
                 textoCarregando="Excluindo…"
                 disabled={pendente !== null}
-                onClick={() => void aplicar(excluirServicoOferecido(atividadeId, servico.id), { sucesso: "Serviço excluído", chave: `${prefixo}-excluir` })}
+                onClick={() => void aplicar(operacoes.excluirServico(atividadeId, servico.id), { sucesso: "Serviço excluído", chave: `${prefixo}-excluir` })}
               >
                 Excluir
               </Botao>

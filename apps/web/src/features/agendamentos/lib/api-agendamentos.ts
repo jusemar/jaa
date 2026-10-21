@@ -16,14 +16,15 @@ import { requisitarApi, type ResultadoApi } from "@/lib/api";
 import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
 
 /*
- * AGENDAMENTOS — cliente da API. O LADO escolhe a família de rotas (cliente: /agendamentos;
- * profissional: /profissional/agendamentos); quem é o cliente ou o profissional vem da SESSÃO.
+ * AGENDAMENTOS — cliente da API. O LADO escolhe a família de rotas (cliente: /agendamentos; dono da
+ * agenda — papel "profissional": /agenda/agendamentos, com ou sem Perfil Profissional); quem é o
+ * cliente ou o dono vem da SESSÃO.
  * Toda mudança devolve o detalhe atualizado (agendamento + histórico), que a tela adota como está.
  */
 
 export type AcaoDeMudanca = "cancelar" | "concluir" | "nao-compareceu";
 
-const base = (papel: PapelNoAgendamento) => (papel === "cliente" ? "/agendamentos" : "/profissional/agendamentos");
+const base = (papel: PapelNoAgendamento) => (papel === "cliente" ? "/agendamentos" : "/agenda/agendamentos");
 
 export function listarAgendamentos(papel: PapelNoAgendamento, situacao: "proximos" | "anteriores", pagina = 0): Promise<ResultadoApi<ListaAgendamentos>> {
   return requisitarApi(`${base(papel)}?situacao=${situacao}&pagina=${pagina}`, listaAgendamentosSchema, { headers: cabecalhosIdentidadeAtuante() });

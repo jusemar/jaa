@@ -14,31 +14,32 @@ import { requisitarApi, type RespostaApi } from "@/lib/api";
 import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
 
 /*
- * AGENDAR — cliente da API. Serviços e horários vêm das rotas PÚBLICAS (funcionam para visitante, sem
- * conta); só a confirmação exige conta e usa a identidade atuante. As MESMAS rotas da Web.
+ * AGENDAR — cliente da API. Serviços e horários vêm da agenda PÚBLICA da identidade
+ * (`/identidades/:id/agenda`: com ou sem Perfil Profissional — uma descoberta, um fluxo); só a
+ * confirmação exige conta e usa a identidade atuante. As MESMAS rotas da Web.
  */
 
-export const buscarAgendaPublica = (identidadeId: string): Promise<RespostaApi<AgendaPublica>> => requisitarApi(`/profissionais/${identidadeId}/agenda`, agendaPublicaSchema);
+export const buscarAgendaPublica = (identidadeId: string): Promise<RespostaApi<AgendaPublica>> => requisitarApi(`/identidades/${identidadeId}/agenda`, agendaPublicaSchema);
 
 export const buscarHorarios = (identidadeId: string, servicoId: string, data: string): Promise<RespostaApi<DisponibilidadeServico>> =>
-  requisitarApi(`/profissionais/${identidadeId}/agenda/servicos/${servicoId}/disponibilidade?data=${encodeURIComponent(data)}`, disponibilidadeServicoSchema);
+  requisitarApi(`/identidades/${identidadeId}/agenda/servicos/${servicoId}/disponibilidade?data=${encodeURIComponent(data)}`, disponibilidadeServicoSchema);
 
 // Dias do mês (AAAA-MM) com pelo menos um horário para o serviço: o calendário marca os outros como sem horário.
 export const buscarDiasComHorario = (identidadeId: string, servicoId: string, mes: string): Promise<RespostaApi<DiasDisponiveisServico>> =>
-  requisitarApi(`/profissionais/${identidadeId}/agenda/servicos/${servicoId}/dias?mes=${encodeURIComponent(mes)}`, diasDisponiveisServicoSchema);
+  requisitarApi(`/identidades/${identidadeId}/agenda/servicos/${servicoId}/dias?mes=${encodeURIComponent(mes)}`, diasDisponiveisServicoSchema);
 
 export const confirmarAgendamento = (entrada: ConfirmarAgendamentoEntrada): Promise<RespostaApi<Agendamento>> =>
   requisitarApi("/agendamentos", agendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante(), body: JSON.stringify(entrada) });
 
 /*
- * O PROFISSIONAL agendando um cliente na própria Agenda: horários pelas regras dele (sem a antecedência
- * mínima do cliente) e a confirmação pela rota do profissional. As MESMAS rotas da Web.
+ * O DONO da agenda agendando um cliente na própria Agenda: horários pelas regras dele (sem a antecedência
+ * mínima do cliente) e a confirmação pelas rotas da agenda. As MESMAS rotas da Web.
  */
 export const buscarHorariosDoProfissional = (servicoId: string, data: string): Promise<RespostaApi<DisponibilidadeServico>> =>
-  requisitarApi(`/profissional/agenda/servicos/${servicoId}/disponibilidade?data=${encodeURIComponent(data)}`, disponibilidadeServicoSchema, { headers: cabecalhosIdentidadeAtuante() });
+  requisitarApi(`/agenda/servicos/${servicoId}/disponibilidade?data=${encodeURIComponent(data)}`, disponibilidadeServicoSchema, { headers: cabecalhosIdentidadeAtuante() });
 
 export const buscarDiasComHorarioDoProfissional = (servicoId: string, mes: string): Promise<RespostaApi<DiasDisponiveisServico>> =>
-  requisitarApi(`/profissional/agenda/servicos/${servicoId}/dias?mes=${encodeURIComponent(mes)}`, diasDisponiveisServicoSchema, { headers: cabecalhosIdentidadeAtuante() });
+  requisitarApi(`/agenda/servicos/${servicoId}/dias?mes=${encodeURIComponent(mes)}`, diasDisponiveisServicoSchema, { headers: cabecalhosIdentidadeAtuante() });
 
 export const agendarCliente = (entrada: AgendarClienteEntrada): Promise<RespostaApi<Agendamento>> =>
-  requisitarApi("/profissional/agendamentos", agendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante(), body: JSON.stringify(entrada) });
+  requisitarApi("/agenda/agendamentos", agendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante(), body: JSON.stringify(entrada) });

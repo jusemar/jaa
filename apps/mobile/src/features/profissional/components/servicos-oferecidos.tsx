@@ -1,4 +1,4 @@
-import { LIMITES_SERVICOS_OFERECIDOS, type AtividadeDoPerfil, type ServicoOferecido, type UnidadeDuracao } from "@jaa/contratos";
+import { LIMITES_SERVICOS_OFERECIDOS, type ServicoOferecido, type UnidadeDuracao } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
@@ -7,7 +7,6 @@ import { Icone } from "@/components/ui/icone";
 import { Selo } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { adicionarServicoOferecido, editarServicoOferecido, excluirServicoOferecido, ordenarServicosOferecidos } from "../lib/api-perfil-profissional";
 import {
   RASCUNHO_SERVICO_VAZIO,
   interpretarRascunhoServico,
@@ -20,21 +19,24 @@ import {
   type ErrosRascunhoServico,
   type RascunhoServico,
 } from "../lib/oferta-profissional";
-import { Escolha, LinhaInterruptor, type Aplicar } from "./pecas";
+import { Escolha, LinhaInterruptor, type AplicarMutacao, type AtividadeOperavel, type OperacoesAtividade } from "./pecas";
 
 /**
  * SERVIÇOS OFERECIDOS de UMA atividade ("Corte — R$ 40,00 — 1 h") — as mesmas regras da Web. Uma linha
  * por serviço; "Editar" abre o formulário no lugar da linha. Um formulário aberto por vez, e alteração
- * não salva segura o "Concluir" da atividade.
+ * não salva segura o "Concluir" da atividade. Os mesmos no Perfil Profissional e na Agenda: `operacoes`
+ * diz por qual porta gravar.
  */
-export function ServicosOferecidos({
+export function ServicosOferecidos<R>({
   atividade,
   aplicar,
+  operacoes,
   pendente,
   aoMudarPendencia,
 }: {
-  atividade: AtividadeDoPerfil;
-  aplicar: Aplicar;
+  atividade: AtividadeOperavel;
+  aplicar: AplicarMutacao<R>;
+  operacoes: OperacoesAtividade<R>;
   pendente: string | null;
   aoMudarPendencia: (pendente: boolean) => void;
 }) {
@@ -62,11 +64,11 @@ export function ServicosOferecidos({
       indice,
       passo,
     );
-    if (ids) await aplicar(ordenarServicosOferecidos(atividade.id, ids), { chave: `ordem-${atividade.id}` });
+    if (ids) await aplicar(operacoes.ordenarServicos(atividade.id, ids), { chave: `ordem-${atividade.id}` });
   }
 
   const formulario = (servico: ServicoOferecido | null) => (
-    <FormularioServico atividadeId={atividade.id} servico={servico} rascunho={rascunho} aoMudar={setRascunho} aplicar={aplicar} pendente={pendente} aoFechar={() => setAberto(null)} />
+    <FormularioServico atividadeId={atividade.id} servico={servico} rascunho={rascunho} aoMudar={setRascunho} aplicar={aplicar} operacoes={operacoes} pendente={pendente} aoFechar={() => setAberto(null)} />
   );
 
   const ativos = servicos.filter((servico) => servico.ativo);
@@ -117,7 +119,7 @@ export function ServicosOferecidos({
               <Switch
                 value={servico.ativo}
                 disabled={pendente !== null || aberto !== null}
-                onValueChange={(ativo) => void aplicar(editarServicoOferecido(atividade.id, servico.id, { ativo }), { sucesso: ativo ? `${servico.nome} ativado` : `${servico.nome} desativado`, chave: `servico-${servico.id}-ativo` })}
+                onValueChange={(ativo) => void aplicar(operacoes.editarServico(atividade.id, servico.id, { ativo }), { sucesso: ativo ? `${servico.nome} ativado` : `${servico.nome} desativado`, chave: `servico-${servico.id}-ativo` })}
                 trackColor={{ true: Cores.marca, false: Cores.borda }}
                 thumbColor={Cores.superficie}
                 accessibilityLabel={`${servico.nome} ativo`}
@@ -176,12 +178,13 @@ function BotaoMover({ nome, sentido, desabilitado, aoTocar }: { nome: string; se
   );
 }
 
-function FormularioServico({
+function FormularioServico<R>({
   atividadeId,
   servico,
   rascunho,
   aoMudar,
   aplicar,
+  operacoes,
   pendente,
   aoFechar,
 }: {
@@ -189,7 +192,8 @@ function FormularioServico({
   servico: ServicoOferecido | null;
   rascunho: RascunhoServico;
   aoMudar: (rascunho: RascunhoServico) => void;
-  aplicar: Aplicar;
+  aplicar: AplicarMutacao<R>;
+  operacoes: OperacoesAtividade<R>;
   pendente: string | null;
   aoFechar: () => void;
 }) {
@@ -204,7 +208,7 @@ function FormularioServico({
     const lido = interpretarRascunhoServico(rascunho);
     setErros(lido.ok ? {} : lido.erros);
     if (!lido.ok) return;
-    const requisicao = servico ? editarServicoOferecido(atividadeId, servico.id, lido.entrada) : adicionarServicoOferecido(atividadeId, lido.entrada);
+    const requisicao = servico ? operacoes.editarServico(atividadeId, servico.id, lido.entrada) : operacoes.adicionarServico(atividadeId, lido.entrada);
     if (await aplicar(requisicao, { sucesso: servico ? "Serviço salvo" : "Serviço adicionado", chave: chaveSalvar })) aoFechar();
   }
 
@@ -244,7 +248,7 @@ function FormularioServico({
           descricao="Desativado, fica guardado e some do que você oferece."
           ligado={servico.ativo}
           desabilitado={pendente !== null}
-          aoMudar={(ativo) => void aplicar(editarServicoOferecido(atividadeId, servico.id, { ativo }), { sucesso: ativo ? "Serviço ativado" : "Serviço desativado", chave: `${prefixo}-ativo` })}
+          aoMudar={(ativo) => void aplicar(operacoes.editarServico(atividadeId, servico.id, { ativo }), { sucesso: ativo ? "Serviço ativado" : "Serviço desativado", chave: `${prefixo}-ativo` })}
         />
       )}
 
@@ -262,7 +266,7 @@ function FormularioServico({
               carregando={pendente === `${prefixo}-excluir`}
               textoCarregando="Excluindo…"
               disabled={pendente !== null}
-              onPress={() => void aplicar(excluirServicoOferecido(atividadeId, servico.id), { sucesso: "Serviço excluído", chave: `${prefixo}-excluir` })}
+              onPress={() => void aplicar(operacoes.excluirServico(atividadeId, servico.id), { sucesso: "Serviço excluído", chave: `${prefixo}-excluir` })}
             />
             <Botao rotulo="Cancelar" aparencia="discreto" onPress={() => setConfirmandoExclusao(false)} />
           </View>

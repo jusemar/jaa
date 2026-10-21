@@ -51,18 +51,23 @@ export interface CapacidadesNavegacao {
   entregas?: boolean;
   profissional?: boolean;
   agenda?: boolean;
+  // A agenda está recebendo agendamentos (a aba existe também desativada: histórico e reativar).
+  agendaAtiva?: boolean;
 }
 
 /**
  * Capacidades da conta → áreas opcionais. `null` = o contexto não pôde ser lido: Entregas continua à
  * vista (como sempre esteve), para uma falha de rede nunca esconder um convite ou uma entrega em curso.
- * Profissional e Agenda valem em qualquer estado (pausado/pendente; agenda só com atendimentos já
- * marcados continua à vista — regra do servidor).
+ * Profissional vale em qualquer estado (pausado/pendente). Agenda: a capacidade `agenda` DA IDENTIDADE
+ * PESSOAL ATUANTE, em qualquer estado (desativada continua acessível: histórico, configuração e
+ * reativar) — a agenda de uma identidade nunca vale para outra. `agenda_profissional` (compatibilidade,
+ * sem `identidadeId`) não decide nada aqui. A mesma regra da Web.
  */
-export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null): CapacidadesNavegacao {
+export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null, identidadePessoalId: string | null = null): CapacidadesNavegacao {
   if (capacidades === null) return { entregas: true };
   const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
-  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: tem("agenda_profissional") };
+  const agenda = identidadePessoalId ? capacidades.find((capacidade) => capacidade.tipo === "agenda" && capacidade.identidadeId === identidadePessoalId) : undefined;
+  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
 }
 
 // Só o que decide a navegação: o tipo da identidade atuante e se ela é OFICIAL (vale para a leitura tolerante do contexto).

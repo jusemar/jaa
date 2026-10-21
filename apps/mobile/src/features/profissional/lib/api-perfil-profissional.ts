@@ -20,6 +20,7 @@ import {
   type SugestaoLocalizacao,
 } from "@jaa/contratos";
 import { requisitarApi, type RespostaApi } from "@/lib/api";
+import type { OperacoesAtividade } from "../components/pecas";
 
 /*
  * PERFIL PROFISSIONAL — cliente da API, com as MESMAS rotas da Web. Tudo age sobre o perfil da
@@ -69,6 +70,15 @@ export const editarServicoOferecido = (atividadeId: string, servicoId: string, e
   mutar(`/atividades/${atividadeId}/servicos/${servicoId}`, "PATCH", entrada);
 export const excluirServicoOferecido = (atividadeId: string, servicoId: string) => mutar(`/atividades/${atividadeId}/servicos/${servicoId}`, "DELETE");
 export const ordenarServicosOferecidos = (atividadeId: string, ids: string[]) => mutar(`/atividades/${atividadeId}/servicos/ordem`, "PUT", { ids });
+
+/** Horários e serviços de uma atividade pela porta do Perfil Profissional (as mesmas telas da Agenda). */
+export const OPERACOES_DO_PERFIL: OperacoesAtividade<RespostaPerfilProfissional> = {
+  salvarHorarios,
+  adicionarServico: adicionarServicoOferecido,
+  editarServico: editarServicoOferecido,
+  excluirServico: excluirServicoOferecido,
+  ordenarServicos: ordenarServicosOferecidos,
+};
 
 // Agenda: regras (antecedência, dias à frente, intervalo), fuso e bloqueios. Nenhuma reserva ainda.
 export const salvarConfiguracaoAgenda = (entrada: ConfiguracaoAgendaEntrada) => mutar("/agenda", "PATCH", entrada);

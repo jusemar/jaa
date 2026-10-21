@@ -1,6 +1,5 @@
 "use client";
 
-import type { AtividadeDoPerfil } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { IconeCheck, IconeCopiar, IconeLixeira, IconeMais } from "@/components/ui/icones";
 import { Janela } from "@/components/ui/janela";
@@ -19,8 +18,7 @@ import {
   type FaixaHorario,
   type GradeSemanal,
 } from "../lib/apresentacao-perfil-profissional";
-import { salvarHorarios } from "../lib/api-perfil-profissional";
-import type { Aplicar } from "./tipos";
+import type { AplicarMutacao, AtividadeOperavel, OperacoesAtividade } from "./tipos";
 
 // O campo de hora do navegador não aceita 24:00: no FIM, 00:00 significa "até a meia-noite".
 const exibirFim = (fim: string) => (fim === "24:00" ? "00:00" : fim);
@@ -35,17 +33,20 @@ const ESTILO_HORA = "min-h-11 w-[6.5rem] rounded-jaa-compacto border border-bord
  * horários" no título (dia de origem → dias de destino → aplicar), nunca um botão repetido em cada dia.
  * A barra de baixo diz se está salvo; "Salvar horários" só vale quando há alteração.
  *
- * `sempreEditando`: na aba Horários da atividade a grade já abre editável (é a página dela).
+ * `sempreEditando`: na aba Horários da atividade a grade já abre editável (é a página dela). O mesmo no
+ * Perfil Profissional e na Agenda: `operacoes` diz por qual porta gravar.
  */
-export function EditorHorarios({
+export function EditorHorarios<R>({
   atividade,
   aplicar,
+  operacoes,
   pendente,
   aoMudarPendencia,
   sempreEditando = false,
 }: {
-  atividade: AtividadeDoPerfil;
-  aplicar: Aplicar;
+  atividade: AtividadeOperavel;
+  aplicar: AplicarMutacao<R>;
+  operacoes: OperacoesAtividade<R>;
   pendente: string | null;
   // Avisa o editor da atividade: há horário alterado e não salvo (não dá para voltar).
   aoMudarPendencia: (pendente: boolean) => void;
@@ -77,7 +78,7 @@ export function EditorHorarios({
   };
 
   async function salvar() {
-    if (await aplicar(salvarHorarios(atividade.id, { periodos: periodosDaGrade(grade) }), { sucesso: "Horários salvos", chave })) setEditando(false);
+    if (await aplicar(operacoes.salvarHorarios(atividade.id, { periodos: periodosDaGrade(grade) }), { sucesso: "Horários salvos", chave })) setEditando(false);
   }
 
   if (!editando) {

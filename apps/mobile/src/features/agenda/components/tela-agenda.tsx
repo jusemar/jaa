@@ -1,11 +1,11 @@
-import { somarDias, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
+import { somarDias, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
-import { Aviso, Cartao } from "@/components/ui/superficies";
+import { Aviso, Carregando, Cartao, EstadoVazio } from "@/components/ui/superficies";
 import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
@@ -13,13 +13,13 @@ import { Detalhe } from "@/features/agendamentos/components/area-agendamentos";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
-import { adicionarBloqueioAgenda, removerBloqueioAgenda } from "@/features/profissional/lib/api-perfil-profissional";
 import { mascararHora } from "@/features/profissional/lib/apresentacao-perfil-profissional";
-import { useAreas } from "@/features/navegacao/components/provedor-areas";
-import { buscarAgendaDoDia, buscarResumoDoMes } from "../lib/api-agenda";
+import { useAgendaDaIdentidade } from "../hooks/use-agenda-da-identidade";
+import { adicionarBloqueio, ativarAgenda, buscarAgendaDoDia, buscarResumoDoMes, removerBloqueio } from "../lib/api-agenda";
+import { AtividadesDaAgenda } from "./atividades-da-agenda";
 import { ListaAgenda } from "./lista-agenda";
 import { AbasAgenda, LinhaAgendamento, TituloAgenda, VazioAgenda, estilosAgenda } from "./visual-agenda";
-import { ConfiguracaoAgenda, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
+import { ConfiguracaoAgenda, RetornoDaAcao, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
 import { arrumarDia, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
 import { CartaoAvisosNoCelular } from "@/features/push/components/avisos-no-celular";
 
@@ -33,47 +33,92 @@ const MODOS: readonly (readonly [Modo, string])[] = [
   ["anteriores", "Histórico"],
 ];
 
-export type SecaoAgenda = "agenda" | ConfiguracaoDaAgenda;
+export type SecaoAgenda = "agenda" | "atividades" | ConfiguracaoDaAgenda;
 
-// Navegação INTERNA da aba: a operação (Agenda) e a configuração dela, uma de cada vez (como na Web).
+// Navegação INTERNA da aba: a operação (Agenda), o que ela oferece (Atividades) e a configuração (como na Web).
 export const SECOES_AGENDA: readonly { id: SecaoAgenda; rotulo: string }[] = [
   { id: "agenda", rotulo: "Agenda" },
+  { id: "atividades", rotulo: "Atividades" },
   { id: "regras", rotulo: "Regras" },
   { id: "bloqueios", rotulo: "Bloqueios" },
   { id: "lembretes", rotulo: "Lembretes" },
 ];
 
 /**
- * AGENDA no app — reservas e compromissos, separados do Perfil Profissional (a mesma da Web):
+ * AGENDA no app — a agenda da identidade PESSOAL (com ou sem Perfil Profissional: uma só, pelas rotas
+ * `/agenda/...`), a mesma da Web:
  * - Agenda: a operação, pensada para leitura rápida e toque: abre em HOJE, com os atendimentos em ordem
  *   e os bloqueios no meio deles. Tocar num atendimento abre o detalhe (histórico e as ações que o
  *   servidor permite) no próprio cartão;
+ * - Atividades: o que a agenda oferece (livres e as do Perfil Profissional), com horários e serviços;
  * - Regras, Bloqueios e Lembretes: como a agenda recebe reservas (`ConfiguracaoAgenda`).
- * Serviços e horários de atendimento continuam em cada atividade (aba Profissional).
+ * Desativada, tudo continua acessível (histórico, próximos, configuração) com o aviso e "Reativar Agenda".
  */
-export function TelaAgenda({ secaoInicial = "agenda" }: { secaoInicial?: SecaoAgenda | undefined }) {
+export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { secaoInicial?: SecaoAgenda | undefined; recemAtivada?: boolean }) {
   const { ativa } = useIdentidadeAtiva();
-  const { abrirArea } = useAreas();
+  const { agenda, erroCarga, retorno, pendente, aplicar, adotar } = useAgendaDaIdentidade();
   const [secao, setSecao] = useState<SecaoAgenda>(secaoInicial);
   const [modo, setModo] = useState<Modo>("dia");
   const [data, setData] = useState<string | null>(null);
-  // "+ Agendar": o profissional agenda um cliente (combinou direto com ele). Depois, o dia é relido.
+  // "+ Agendar": o dono agenda um cliente (combinou direto com ele). Depois, o dia é relido.
   const [agendando, setAgendando] = useState(false);
   const [versao, setVersao] = useState(0);
 
+  if (agenda === undefined)
+    return <Tela>{erroCarga ? <Aviso tom="erro">{erroCarga}</Aviso> : <Carregando texto="Carregando a agenda…" />}</Tela>;
+  if (agenda === null) {
+    // Sem agenda (ex.: endereço antigo): o mesmo convite do Perfil, sem desvio.
+    return (
+      <Tela>
+        <TituloAgenda>Agenda</TituloAgenda>
+        <RetornoDaAcao retorno={retorno} />
+        <EstadoVazio
+          titulo="Agenda"
+          descricao="Organize seus horários e receba agendamentos diretamente pelo Jaaa."
+          acao={
+            <Botao
+              rotulo="Ativar Agenda"
+              centralizado
+              carregando={pendente === "agenda-ativar"}
+              onPress={() => void aplicar(ativarAgenda(), { sucesso: "Agenda ativada", chave: "agenda-ativar" }).then((nova) => nova && setSecao("atividades"))}
+            />
+          }
+        />
+      </Tela>
+    );
+  }
+
+  const props = { agenda, aplicar, pendente };
   return (
     <Tela>
       <View style={estilos.cabecalho}>
         <View style={estilos.flex}>
           <TituloAgenda>Agenda</TituloAgenda>
-          <Texto cor="conteudoSuave">Seus atendimentos e como você recebe reservas. Serviços e horários de atendimento ficam em cada atividade.</Texto>
+          <Texto cor="conteudoSuave">Seus atendimentos, o que você oferece e como recebe reservas.</Texto>
         </View>
       </View>
-      <View style={estilos.acoes}>
-        <Botao rotulo="+ Agendar" onPress={() => setAgendando(true)} />
-      </View>
+      {agenda.ativa ? (
+        <View style={estilos.acoes}>
+          <Botao rotulo="+ Agendar" onPress={() => setAgendando(true)} />
+        </View>
+      ) : (
+        <Cartao style={estilos.cartao} accessibilityRole="summary">
+          <Texto variante="corpoForte">Agenda desativada</Texto>
+          <Texto cor="conteudoSuave">Novos agendamentos não estão disponíveis.</Texto>
+          <Botao
+            rotulo="Reativar Agenda"
+            aparencia="secundario"
+            compacto
+            carregando={pendente === "agenda-ativar"}
+            disabled={pendente !== null}
+            onPress={() => void aplicar(ativarAgenda(), { sucesso: "Agenda reativada", chave: "agenda-ativar" })}
+          />
+        </Cartao>
+      )}
       <AbasAgenda rotulo="Seções da Agenda" opcoes={SECOES_AGENDA.map((item) => [item.id, item.rotulo] as const)} valor={secao} aoMudar={setSecao} />
-      {secao !== "agenda" && <ConfiguracaoAgenda parte={secao} aoAbrirProfissional={() => abrirArea("profissional", { secao: "atividades" })} />}
+      {secao !== "agenda" && <RetornoDaAcao retorno={retorno} />}
+      {secao === "atividades" && <AtividadesDaAgenda {...props} recemAtivada={recemAtivada} />}
+      {secao !== "agenda" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} aoIrParaAtividades={() => setSecao("atividades")} />}
       {/* Quem tem agenda quer saber de agendamentos com o app fechado: o lugar certo para oferecer. */}
       <CartaoAvisosNoCelular />
       {agendando && ativa?.tipo === "pessoal" && (
@@ -85,9 +130,16 @@ export function TelaAgenda({ secaoInicial = "agenda" }: { secaoInicial?: SecaoAg
         />
       )}
 
+      {secao === "agenda" && agenda.atividades.length === 0 && (
+        <EstadoVazio
+          titulo="Crie sua primeira atividade"
+          descricao="Defina o que você oferece, os horários e os serviços disponíveis."
+          acao={<Botao rotulo="Criar atividade" centralizado onPress={() => setSecao("atividades")} />}
+        />
+      )}
       {secao === "agenda" && <AbasAgenda rotulo="Como ver a agenda" opcoes={MODOS} valor={modo} aoMudar={setModo} />}
 
-      {secao === "agenda" && modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
+      {secao === "agenda" && modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} aoMudarAgenda={adotar} />}
       {secao === "agenda" && modo === "proximos" && <ListaAgenda key="proximos" situacao="proximos" />}
       {secao === "agenda" && modo === "anteriores" && <ListaAgenda key="anteriores" situacao="anteriores" />}
       {secao === "agenda" && modo === "mes" && (
@@ -103,7 +155,18 @@ export function TelaAgenda({ secaoInicial = "agenda" }: { secaoInicial?: SecaoAg
   );
 }
 
-function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null; aoMudarData: (data: string) => void; aoVerProximos: () => void }) {
+function VisaoDoDia({
+  data,
+  aoMudarData,
+  aoVerProximos,
+  aoMudarAgenda,
+}: {
+  data: string | null;
+  aoMudarData: (data: string) => void;
+  aoVerProximos: () => void;
+  // Bloqueio feito/removido aqui: a seção Bloqueios (mesma agenda) já mostra o novo estado.
+  aoMudarAgenda: (agenda: AgendaDaIdentidade | null) => void;
+}) {
   const [agenda, setAgenda] = useState<AgendaDoDia | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [abertoId, setAbertoId] = useState<string | null>(null);
@@ -130,9 +193,10 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
         text: "Remover",
         style: "destructive",
         onPress: () =>
-          void removerBloqueioAgenda(bloqueio.id).then((resposta) => {
-            if (resposta.ok) void carregar();
-            else Alert.alert("Não foi possível remover", resposta.mensagem);
+          void removerBloqueio(bloqueio.id).then((resposta) => {
+            if (!resposta.ok) return Alert.alert("Não foi possível remover", resposta.mensagem);
+            aoMudarAgenda(resposta.dados.agenda);
+            void carregar();
           }),
       },
     ]);
@@ -163,7 +227,16 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
         {!bloqueando && <Botao rotulo="Bloquear horário" aparencia="secundario" compacto onPress={() => setBloqueando(true)} />}
       </View>
 
-      {bloqueando && <FormularioBloqueio data={agenda.data} aoFechar={() => setBloqueando(false)} aoBloquear={() => void carregar()} />}
+      {bloqueando && (
+        <FormularioBloqueio
+          data={agenda.data}
+          aoFechar={() => setBloqueando(false)}
+          aoBloquear={(nova) => {
+            aoMudarAgenda(nova);
+            void carregar();
+          }}
+        />
+      )}
 
       {diaInteiro.map((bloqueio) => (
         <Pressable key={bloqueio.id} accessibilityRole="button" accessibilityLabel={`Bloqueado: ${textoBloqueio(bloqueio)}. Tocar para remover.`} onPress={() => remover(bloqueio)} style={estilosAgenda.bloqueioDia}>
@@ -210,7 +283,7 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
 }
 
 /** Bloqueio rápido NESTE dia (dia inteiro ou um horário). Férias e períodos longos: Configurar agenda. */
-function FormularioBloqueio({ data, aoFechar, aoBloquear }: { data: string; aoFechar: () => void; aoBloquear: () => void }) {
+function FormularioBloqueio({ data, aoFechar, aoBloquear }: { data: string; aoFechar: () => void; aoBloquear: (agenda: AgendaDaIdentidade | null) => void }) {
   const [diaInteiro, setDiaInteiro] = useState(false);
   const [inicio, setInicio] = useState("");
   const [fim, setFim] = useState("");
@@ -221,10 +294,10 @@ function FormularioBloqueio({ data, aoFechar, aoBloquear }: { data: string; aoFe
   async function bloquear() {
     if (!diaInteiro && (inicio.length !== 5 || fim.length !== 5)) return setErro("Informe o início e o fim do horário (HH:MM).");
     setEnviando(true);
-    const resposta = await adicionarBloqueioAgenda({ dataInicio: data, ...(diaInteiro ? {} : { horaInicio: inicio, horaFim: fim }), ...(motivo.trim() ? { motivo } : {}) });
+    const resposta = await adicionarBloqueio({ dataInicio: data, ...(diaInteiro ? {} : { horaInicio: inicio, horaFim: fim }), ...(motivo.trim() ? { motivo } : {}) });
     setEnviando(false);
     if (!resposta.ok) return setErro(resposta.mensagem);
-    aoBloquear();
+    aoBloquear(resposta.dados.agenda);
     aoFechar();
   }
 

@@ -39,10 +39,18 @@ export default function LayoutAbas() {
   const lidas = contexto ? capacidades : erro ? null : AINDA_LENDO;
   // Sem Perfil Profissional ainda, a área abre quando a pessoa pede ("Ativar" no Perfil): é lá que ele nasce.
   const [profissionalPedido, setProfissionalPedido] = useState(false);
+  // Agenda recém-ativada no Perfil: a aba abre já, antes de o contexto relido chegar.
+  const [agendaPedida, setAgendaPedida] = useState(false);
   const areas = useMemo(() => {
-    const navegacao = capacidadesDeNavegacao(lidas);
-    return areasDaIdentidade(ativa, { ...navegacao, profissional: ativa?.tipo === "pessoal" && (Boolean(navegacao.profissional) || profissionalPedido) });
-  }, [ativa, lidas, profissionalPedido]);
+    const pessoal = ativa?.tipo === "pessoal";
+    // Só a agenda da identidade PESSOAL atuante conta (agindo como empresa, nenhuma).
+    const navegacao = capacidadesDeNavegacao(lidas, pessoal ? ativa.identidadeId : null);
+    return areasDaIdentidade(ativa, {
+      ...navegacao,
+      profissional: pessoal && (Boolean(navegacao.profissional) || profissionalPedido),
+      agenda: pessoal && (Boolean(navegacao.agenda) || agendaPedida),
+    });
+  }, [ativa, lidas, profissionalPedido, agendaPedida]);
   const { visiveis, excedentes } = useMemo(() => dividirBarraInferior(areas), [areas]);
 
   /*
@@ -63,9 +71,10 @@ export default function LayoutAbas() {
     (area: IdArea, parametros: Record<string, string> = {}) => {
       const destino = destinoDaArea(area, { visiveis, excedentes }, parametros);
       if (destino) return router.navigate(destino);
-      if (area === "profissional" && ativa?.tipo === "pessoal") {
+      if ((area === "profissional" || area === "agenda") && ativa?.tipo === "pessoal") {
         aguardando.current = { area, parametros };
-        setProfissionalPedido(true);
+        if (area === "profissional") setProfissionalPedido(true);
+        else setAgendaPedida(true);
       }
     },
     [visiveis, excedentes, router, ativa],
@@ -136,7 +145,7 @@ export default function LayoutAbas() {
           <NativeTabs.Trigger.Icon sf="briefcase.fill" md="work" />
         </NativeTabs.Trigger>
 
-        {/* Agenda do profissional: com a capacidade agenda_profissional. */}
+        {/* Agenda: com a capacidade `agenda` da identidade pessoal atuante (com ou sem Perfil Profissional). */}
         <NativeTabs.Trigger name="agenda" hidden={!naBarra("agenda")}>
           <NativeTabs.Trigger.Label>Agenda</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />

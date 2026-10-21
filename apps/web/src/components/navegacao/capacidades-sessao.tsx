@@ -21,7 +21,7 @@ export interface CapacidadesSessao {
   exigirConta: (motivo?: string) => void;
   criarConta: () => void;
   entrar: () => void;
-  // A pessoa tem Agenda (capacidade `agenda_profissional`): também agenda os próprios clientes.
+  // A identidade pessoal atuante tem Agenda ATIVA (capacidade `agenda` dela): também agenda os próprios clientes.
   agendaPropria?: boolean;
 }
 

@@ -27,7 +27,7 @@ describe("reagendar no calendário inteligente", () => {
     assert.ok(passo.includes("new Set(resposta.dados.datas)") && passo.includes('"erro"'));
     assert.ok(passo.includes("horariosParaReagendar(papel, agendamento.id, data)"));
     // A mesma tela para os dois lados: só o `papel` muda a rota.
-    assert.ok(api.includes('const base = (papel: PapelNoAgendamento) => (papel === "cliente" ? "/agendamentos" : "/profissional/agendamentos");'));
+    assert.ok(api.includes('const base = (papel: PapelNoAgendamento) => (papel === "cliente" ? "/agendamentos" : "/agenda/agendamentos");'));
   });
 
   it("confirma o horário escolhido; recusado, relê o dia e o mês (a confirmação no servidor é a palavra final)", () => {

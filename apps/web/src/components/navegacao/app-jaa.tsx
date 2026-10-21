@@ -162,19 +162,25 @@ export function AppJaa({
       ativo = false;
     };
   }, [pessoaComConta, areaPedida]);
-  const navegacao = pessoaComConta && capacidadesConta !== undefined ? capacidadesDeNavegacao(capacidadesConta) : {};
+  // Só a agenda da identidade PESSOAL atuante conta (agindo como empresa, `pessoaComConta` é falso: nada de agenda).
+  const idPessoal = pessoaComConta ? (identidades.ativa?.identidadeId ?? null) : null;
+  const navegacao = pessoaComConta && capacidadesConta !== undefined ? capacidadesDeNavegacao(capacidadesConta, idPessoal) : {};
   const temAgenda = Boolean(navegacao.agenda);
   const areas = areasDaIdentidade(identidades.ativa, {
     ...navegacao,
     // Sem Perfil Profissional ainda, a área abre quando a pessoa pede (o "Ativar" do Perfil): é lá que ele nasce.
     profissional: pessoaComConta && (Boolean(navegacao.profissional) || areaPedida === "profissional"),
+    // Agenda recém-ativada no Perfil: a área já abre, antes de as capacidades relidas chegarem.
+    agenda: pessoaComConta && (temAgenda || areaPedida === "agenda"),
   });
   // "Alterar horários" (Agenda → Regras) abre a área Profissional já nas Atividades (só nessa ida).
   const [secaoProfissionalPedida, setSecaoProfissionalPedida] = useState<SecaoProfissional | undefined>(undefined);
   // "Regras da agenda" (na atividade) abre a Agenda já em Regras (só nessa ida).
   const [secaoAgendaPedida, setSecaoAgendaPedida] = useState<SecaoAgenda | undefined>(undefined);
-  // A pessoa com Agenda também agenda os SEUS clientes (pela conversa ou pela área Agenda).
-  const agendaPropria = pessoaComConta && temAgenda;
+  // Acabou de ativar no Perfil: a Agenda abre em Atividades com "Sua Agenda está pronta".
+  const [agendaRecemAtivada, setAgendaRecemAtivada] = useState(false);
+  // A pessoa com Agenda ATIVA também agenda os SEUS clientes (pela conversa ou pela área Agenda).
+  const agendaPropria = pessoaComConta && Boolean(navegacao.agendaAtiva);
   const eu = identidades.ativa?.tipo === "pessoal" ? identidades.ativa : null;
   const [euId, euNome, euUsuario] = [eu?.identidadeId ?? null, eu?.nomeExibicao ?? "", eu?.nomeUsuario ?? ""];
   useEffect(() => {
@@ -188,6 +194,7 @@ export function AppJaa({
   function abrir(id: string) {
     setSecaoProfissionalPedida(undefined);
     setSecaoAgendaPedida(undefined);
+    setAgendaRecemAtivada(false);
     setAreaPedida(id);
     if (typeof window !== "undefined") window.location.hash = id;
   }
@@ -417,14 +424,7 @@ export function AppJaa({
                 )}
 
                 {areaAtiva === "agenda" && pessoaComConta && (
-                  <AreaAgenda
-                    key={secaoAgendaPedida ?? "agenda"}
-                    secaoInicial={secaoAgendaPedida}
-                    aoAbrirProfissional={() => {
-                      abrir("profissional");
-                      setSecaoProfissionalPedida("atividades");
-                    }}
-                  />
+                  <AreaAgenda key={`${ativa.identidadeId}:${secaoAgendaPedida ?? "agenda"}`} secaoInicial={secaoAgendaPedida} recemAtivada={agendaRecemAtivada} />
                 )}
 
                 {areaAtiva === "perfil" && (
@@ -434,6 +434,13 @@ export function AppJaa({
                     key={`${ativa.identidadeId}:${visitante ? "visitante" : "conta"}`}
                     ehEmpresa={ehEmpresa}
                     aoAbrirProfissional={() => abrir("profissional")}
+                    aoAbrirAgenda={(recemAtivada) => {
+                      abrir("agenda");
+                      if (recemAtivada) {
+                        setSecaoAgendaPedida("atividades");
+                        setAgendaRecemAtivada(true);
+                      }
+                    }}
                     visitante={visitante}
                     {...(ativa.tipo === "empresarial"
                       ? { horarios: <HorariosDeFuncionamento key={ativa.empresa.id} empresaId={ativa.empresa.id} /> }

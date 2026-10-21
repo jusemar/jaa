@@ -14,8 +14,10 @@ import {
   textoJanelaAgendamento,
   rotuloLembrete,
   rotuloPassoHorarios,
+  type AgendaDaIdentidade,
   type ConfiguracaoAgendaEntrada,
   type LembreteAgendamentoMinutos,
+  type RespostaAgendaDaIdentidade,
 } from "@jaa/contratos";
 import { useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -26,32 +28,40 @@ import { Aviso, Cartao, Secao } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { dataDoCampo, mascararData } from "@/features/pedidos/lib/paginacao-pedidos";
-import { adicionarBloqueioAgenda, removerBloqueioAgenda, salvarConfiguracaoAgenda, salvarFusoHorario } from "../lib/api-perfil-profissional";
+import { adicionarBloqueio, removerBloqueio, salvarFusoDaAgenda, salvarRegrasDaAgenda } from "@/features/agenda/lib/api-agenda";
+import type { RespostaApi } from "@/lib/api";
 import { RASCUNHO_BLOQUEIO_VAZIO, entradaDoBloqueio, opcoesComAtual, opcoesFuso, rotuloJanela } from "../lib/agenda-profissional";
 import { mascararHora, resumoHorarios } from "../lib/apresentacao-perfil-profissional";
-import { Divisoria, Escolha, GrupoEscolhas, type PropsEtapa } from "./pecas";
+import { Divisoria, Escolha, GrupoEscolhas, type OpcoesAplicar } from "./pecas";
 
 /*
  * CONFIGURAÇÃO DA AGENDA — a mesma da Web, em peças que a aba Agenda mostra uma por vez (Regras,
- * Bloqueios, Lembretes). Os HORÁRIOS DE ATENDIMENTO não moram aqui: são de cada atividade, no Perfil
- * Profissional; daqui só se vê o resumo e o caminho até lá. Mesmas rotas e o mesmo perfil do servidor.
+ * Bloqueios, Lembretes). Os HORÁRIOS DE ATENDIMENTO não moram aqui: são de cada atividade (aba
+ * Atividades); daqui só se vê o resumo e o caminho até lá. Tudo pela agenda da identidade (`/agenda/...`),
+ * a mesma com ou sem Perfil Profissional.
  * Escolhas por toque (chips); datas digitadas como DD/MM/AAAA e horas como HH:MM, como no resto do app.
  */
 
+export interface PropsAgenda {
+  agenda: AgendaDaIdentidade;
+  // Devolve a agenda nova (ou null se recusada) — serve onde se espera `AplicarMutacao`.
+  aplicar: (requisicao: Promise<RespostaApi<RespostaAgendaDaIdentidade>>, opcoes?: OpcoesAplicar) => Promise<AgendaDaIdentidade | null>;
+  pendente: string | null;
+}
+
 /** Regras de agendamento (e o fuso em que horários e bloqueios valem), com o resumo dos horários. */
-export function SecaoRegrasAgenda({ perfil, aplicar, pendente, aoIrParaAtividades }: PropsEtapa & { aoIrParaAtividades?: (() => void) | undefined }) {
-  const { agenda } = perfil;
+export function SecaoRegrasAgenda({ agenda, aplicar, pendente, aoIrParaAtividades }: PropsAgenda & { aoIrParaAtividades?: (() => void) | undefined }) {
   const ocupado = pendente !== null;
-  const salvarRegra = (entrada: ConfiguracaoAgendaEntrada) => void aplicar(salvarConfiguracaoAgenda(entrada), { sucesso: "Agenda salva", chave: "agenda-regras" });
+  const salvarRegra = (entrada: ConfiguracaoAgendaEntrada) => void aplicar(salvarRegrasDaAgenda(entrada), { sucesso: "Agenda salva", chave: "agenda-regras" });
 
   return (
     <>
-      <Aviso>Estas regras valem para as atividades com “Permitir agendamento” ligado. Os dias e horários em que você atende são de cada atividade, no Perfil Profissional.</Aviso>
+      <Aviso>Estas regras valem para as atividades com “Permitir agendamento” ligado. Os dias e horários em que você atende são de cada atividade, na aba Atividades.</Aviso>
 
       <Secao titulo="Horários de atendimento" descricao="Quando você atende em cada atividade. A agenda só oferece horários dentro deles.">
         <Cartao style={estilos.cartao}>
-          {perfil.atividades.length === 0 && <Texto cor="conteudoSuave">Adicione uma atividade para definir seus horários.</Texto>}
-          {perfil.atividades.map((atividade) => (
+          {agenda.atividades.length === 0 && <Texto cor="conteudoSuave">Adicione uma atividade para definir seus horários.</Texto>}
+          {agenda.atividades.map((atividade) => (
             <View key={atividade.id}>
               <Texto variante="corpoForte">{atividade.nome}</Texto>
               <Texto cor="conteudoSuave">{resumoHorarios(atividade.periodos).join(" · ")}</Texto>
@@ -67,7 +77,7 @@ export function SecaoRegrasAgenda({ perfil, aplicar, pendente, aoIrParaAtividade
                 marcada={agenda.fusoHorario === item.fuso}
                 rotulo={item.rotulo}
                 desabilitada={ocupado}
-                aoAlternar={() => item.fuso !== agenda.fusoHorario && void aplicar(salvarFusoHorario(item.fuso), { sucesso: "Fuso salvo", chave: "agenda-fuso" })}
+                aoAlternar={() => item.fuso !== agenda.fusoHorario && void aplicar(salvarFusoDaAgenda(item.fuso), { sucesso: "Fuso salvo", chave: "agenda-fuso" })}
               />
             ))}
           </GrupoEscolhas>
@@ -147,10 +157,9 @@ export function SecaoRegrasAgenda({ perfil, aplicar, pendente, aoIrParaAtividade
 }
 
 /** Lembretes do Jaaa para o CLIENTE antes do atendimento (nunca uma mensagem sua na conversa). */
-export function SecaoLembretesAgenda({ perfil, aplicar, pendente }: PropsEtapa) {
-  const { agenda } = perfil;
+export function SecaoLembretesAgenda({ agenda, aplicar, pendente }: PropsAgenda) {
   const ocupado = pendente !== null;
-  const salvarRegra = (entrada: ConfiguracaoAgendaEntrada) => void aplicar(salvarConfiguracaoAgenda(entrada), { sucesso: "Agenda salva", chave: "agenda-regras" });
+  const salvarRegra = (entrada: ConfiguracaoAgendaEntrada) => void aplicar(salvarRegrasDaAgenda(entrada), { sucesso: "Agenda salva", chave: "agenda-regras" });
   return (
       <Secao titulo="Lembretes" descricao="O Jaaa lembra o cliente do atendimento. Você recebe só os avisos de novos agendamentos, remarcações e cancelamentos.">
         <Cartao>
@@ -188,8 +197,8 @@ interface Campos {
 const CAMPOS_VAZIOS: Campos = { tipo: "dia", data: "", ate: "", horaInicio: "", horaFim: "", motivo: "" };
 
 /** Bloqueios e folgas: dia inteiro, vários dias (férias) ou só um horário, com motivo que só você vê. */
-export function SecaoBloqueios({ perfil, aplicar, pendente }: PropsEtapa) {
-  const { bloqueios } = perfil.agenda;
+export function SecaoBloqueios({ agenda, aplicar, pendente }: PropsAgenda) {
+  const { bloqueios } = agenda;
   const [campos, setCampos] = useState<Campos>(CAMPOS_VAZIOS);
   const [erro, setErro] = useState<string | null>(null);
   const cheio = bloqueios.length >= LIMITES_AGENDA.maximoBloqueiosFuturos;
@@ -211,7 +220,7 @@ export function SecaoBloqueios({ perfil, aplicar, pendente }: PropsEtapa) {
       motivo: campos.motivo,
     });
     if (!lido.ok) return setErro(lido.erro);
-    if (await aplicar(adicionarBloqueioAgenda(lido.entrada), { sucesso: "Bloqueio salvo", chave: "agenda-bloquear" })) setCampos({ ...CAMPOS_VAZIOS, tipo: campos.tipo });
+    if (await aplicar(adicionarBloqueio(lido.entrada), { sucesso: "Bloqueio salvo", chave: "agenda-bloquear" })) setCampos({ ...CAMPOS_VAZIOS, tipo: campos.tipo });
   }
 
   return (
@@ -228,7 +237,7 @@ export function SecaoBloqueios({ perfil, aplicar, pendente }: PropsEtapa) {
             accessibilityLabel={`Remover bloqueio de ${descreverBloqueio(bloqueio)}`}
             disabled={pendente !== null}
             hitSlop={4}
-            onPress={() => void aplicar(removerBloqueioAgenda(bloqueio.id), { sucesso: "Bloqueio removido", chave: `agenda-remover-${bloqueio.id}` })}
+            onPress={() => void aplicar(removerBloqueio(bloqueio.id), { sucesso: "Bloqueio removido", chave: `agenda-remover-${bloqueio.id}` })}
             style={estilos.botaoIcone}
           >
             <Icone nome="lixeira" tamanho={20} />

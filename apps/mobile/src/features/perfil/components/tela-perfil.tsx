@@ -18,6 +18,7 @@ import { HorariosDeFuncionamento } from "@/features/empresas/components/horarios
 import { MinhasEmpresas } from "@/features/empresas/components/minhas-empresas";
 import { ROTULO_DA_ABA_DA_EMPRESA, abasDoPerfilDaEmpresa, type AbaPerfilEmpresa } from "@/features/empresas/lib/rascunho-funcionamento";
 import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
+import { EntradaAgenda } from "@/features/agenda/components/entrada-agenda";
 import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFotoPerfil, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
 import { opcoesDaFoto, removerFotoDoPerfil, trocarFotoDoPerfil, type OrigemFoto, type ResultadoFoto } from "../lib/foto-perfil";
@@ -369,6 +370,8 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
       )}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
+      {/* Agenda é da identidade PESSOAL: a empresa não tem nem vê a agenda pessoal do dono. */}
+      {!ehEmpresa && <EntradaAgenda />}
       {!ehEmpresa && <EntradaPerfilProfissional />}
 
       {/* Os horários que a PESSOA marcou com profissionais (o app não cria visitantes: sempre há conta). */}

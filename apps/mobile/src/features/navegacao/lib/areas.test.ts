@@ -17,8 +17,10 @@ const oficial = { tipo: "empresarial", oficial: "suporte" } as const;
 
 const entregador = (estado: "ativa" | "pendente"): CapacidadeConta => ({ tipo: "entregador_empresa", estado, resumo: { vinculosAtivos: estado === "ativa" ? 1 : 0, convitesPendentes: estado === "pendente" ? 1 : 0 } });
 const perfilProfissional = (estado: "ativa" | "pendente" | "inativa"): CapacidadeConta => ({ tipo: "perfil_profissional", estado, resumo: { pendencias: [] } });
-const agenda = (estado: "ativa" | "inativa"): CapacidadeConta => ({ tipo: "agenda_profissional", estado, resumo: { proximos: 0 } });
-const ids = (capacidades: CapacidadeConta[] | null) => areasDaIdentidade(pessoal, capacidadesDeNavegacao(capacidades));
+const EU = "aaaaaaaa-0000-4000-8000-000000000000";
+const agenda = (estado: "ativa" | "inativa", identidadeId = EU): CapacidadeConta => ({ tipo: "agenda", estado, identidadeId, resumo: { proximos: 0 } });
+const agendaProfissional = (estado: "ativa" | "inativa"): CapacidadeConta => ({ tipo: "agenda_profissional", estado, resumo: { proximos: 0 } });
+const ids = (capacidades: CapacidadeConta[] | null) => areasDaIdentidade(pessoal, capacidadesDeNavegacao(capacidades, EU));
 
 describe("áreas do app pelas capacidades", () => {
   it("pessoa comum: Conversas, Contatos e Perfil (Entregas não aparece sem motivo)", () => {
@@ -31,10 +33,37 @@ describe("áreas do app pelas capacidades", () => {
     assert.deepEqual(ids(null), ["conversas", "contatos", "entregas", "perfil"]);
   });
 
-  it("Profissional com o Perfil Profissional em qualquer estado; Agenda com agenda_profissional", () => {
+  it("Profissional com o Perfil Profissional em qualquer estado", () => {
     for (const estado of ["ativa", "pendente", "inativa"] as const) assert.ok(ids([perfilProfissional(estado)]).includes("profissional"), estado);
-    assert.deepEqual(ids([perfilProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "profissional", "agenda", "perfil"]);
-    assert.ok(ids([agenda("inativa")]).includes("agenda"), "atendimentos já marcados continuam à vista");
+  });
+
+  it("21. A) agenda pura (sem Perfil Profissional): aba Agenda pela capacidade `agenda` da identidade", () => {
+    assert.deepEqual(ids([agenda("ativa")]), ["conversas", "contatos", "agenda", "perfil"]);
+    assert.deepEqual(capacidadesDeNavegacao([agenda("ativa")], EU), { entregas: false, profissional: false, agenda: true, agendaAtiva: true });
+  });
+
+  it("B) com Perfil Profissional e agenda: Profissional e Agenda (a mesma agenda)", () => {
+    assert.deepEqual(ids([perfilProfissional("ativa"), agendaProfissional("ativa"), agenda("ativa")]), ["conversas", "contatos", "profissional", "agenda", "perfil"]);
+  });
+
+  it("desativada: a aba continua (histórico, configuração, reativar), sem agendar clientes", () => {
+    assert.ok(ids([agenda("inativa")]).includes("agenda"));
+    assert.equal(capacidadesDeNavegacao([agenda("inativa")], EU).agendaAtiva, false);
+  });
+
+  it("C) sem agenda: sem aba — `agenda_profissional` sozinha (compatibilidade) não decide", () => {
+    assert.ok(!ids([perfilProfissional("ativa"), agendaProfissional("ativa")]).includes("agenda"));
+  });
+
+  it("22. a agenda de OUTRA identidade da conta é ignorada; sem identidade pessoal atuante, nenhuma", () => {
+    assert.ok(!ids([agenda("ativa", "dddddddd-0000-4000-8000-000000000000")]).includes("agenda"));
+    assert.equal(capacidadesDeNavegacao([agenda("ativa")], null).agenda, false);
+  });
+
+  it("23. D) agindo como empresa com agenda pessoal: nenhuma Agenda", () => {
+    const layout = ler("../../../app/(abas)/_layout.tsx");
+    assert.ok(layout.includes("capacidadesDeNavegacao(lidas, pessoal ? ativa.identidadeId : null)"));
+    assert.ok(!areasDaIdentidade(empresa, capacidadesDeNavegacao([agenda("ativa")], null)).includes("agenda"));
   });
 
   it("empresa: as cinco áreas de operação; oficial: só Conversas — tenha a CONTA o que tiver", () => {
@@ -92,12 +121,13 @@ describe("Agenda × Perfil Profissional no app", () => {
     assert.match(perfil, /abrir === "agenda"[\s\S]*pathname: "\/agenda", params: \{ secao: "regras" \}/);
   });
 
-  it("Agenda: operação + Regras, Bloqueios e Lembretes; a configuração usa o MESMO perfil da aba Profissional", () => {
+  it("Agenda: operação + Atividades, Regras, Bloqueios e Lembretes, todos pela agenda da identidade (`/agenda`)", () => {
     const tela = ler("../../agenda/components/tela-agenda.tsx");
-    for (const trecho of ['{ id: "regras", rotulo: "Regras" }', '{ id: "bloqueios", rotulo: "Bloqueios" }', '{ id: "lembretes", rotulo: "Lembretes" }', '["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', 'rotulo="+ Agendar"'])
+    for (const trecho of ['{ id: "atividades", rotulo: "Atividades" }', '{ id: "regras", rotulo: "Regras" }', '{ id: "bloqueios", rotulo: "Bloqueios" }', '{ id: "lembretes", rotulo: "Lembretes" }', '["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', 'rotulo="+ Agendar"'])
       assert.ok(tela.includes(trecho), trecho);
-    assert.ok(tela.includes('abrirArea("profissional", { secao: "atividades" })'), "Alterar horários → Profissional, nas Atividades");
-    for (const arquivo of ["../../agenda/components/configuracao-agenda.tsx", "../../profissional/components/tela-perfil-profissional.tsx"]) assert.ok(ler(arquivo).includes("usePerfilProfissionalDoDono()"), arquivo);
+    assert.ok(tela.includes('aoIrParaAtividades={() => setSecao("atividades")}'), "Alterar horários → Atividades da própria Agenda");
+    assert.ok(tela.includes("useAgendaDaIdentidade()") && !ler("../../agenda/components/configuracao-agenda.tsx").includes("usePerfilProfissionalDoDono"));
+    assert.ok(ler("../../profissional/components/tela-perfil-profissional.tsx").includes("usePerfilProfissionalDoDono()"), "o Perfil Profissional continua com o seu");
     const configuracao = ler("../../profissional/components/etapa-agenda.tsx");
     for (const peca of ["export function SecaoRegrasAgenda", "export function SecaoLembretesAgenda", "export function SecaoBloqueios"]) assert.ok(configuracao.includes(peca), peca);
   });

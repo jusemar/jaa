@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, BackHandler, FlatList, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
 import { ehSuporte, useSuporte } from "@/features/suporte/lib/suporte";
+import { capacidadesDeNavegacao } from "@/features/navegacao/lib/areas";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icone } from "@/components/ui/icone";
@@ -699,10 +700,11 @@ function Conversa({
   const outro = useIdentidadeDaConversa(conversa.outraIdentidade, conversa.previaFotoUrl ?? null);
   // "Agendar" só aparece agindo como PESSOA, com outra pessoa de agenda pública de verdade (o servidor decide).
   const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" && outro.tipo === "pessoal" ? outro.identidadeId : null);
-  // Eu tenho Agenda: posso agendar a outra PESSOA como meu cliente (combinamos aqui na conversa).
+  // Eu (a identidade pessoal ATUANTE) tenho Agenda ativa: posso agendar a outra PESSOA como meu cliente.
   const { capacidades } = useContextoConta();
   const { ativa } = useIdentidadeAtiva();
-  const possoAgendarOutro = tipoIdentidade === "pessoal" && outro.tipo === "pessoal" && ativa?.tipo === "pessoal" && capacidades.some((capacidade) => capacidade.tipo === "agenda_profissional");
+  const possoAgendarOutro =
+    tipoIdentidade === "pessoal" && outro.tipo === "pessoal" && ativa?.tipo === "pessoal" && Boolean(capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva);
   function tocarAgendar() {
     if (temAgenda && possoAgendarOutro) {
       // Os dois têm agenda: uma escolha curta decide o sentido.

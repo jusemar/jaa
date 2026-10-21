@@ -6,7 +6,7 @@ import { IconeCheck, IconeInformacao, IconeMaleta, IconeMais, IconeSeta, IconeVo
 import { Janela } from "@/components/ui/janela";
 import { MenuMais } from "@/components/ui/menu-mais";
 import { Botao, Cartao, EstadoVazio, Interruptor, Selo } from "@/components/ui/primitivos";
-import { adicionarAtividade, removerAtividade, salvarEscolhasAtividade, salvarPermiteAgendamento } from "../lib/api-perfil-profissional";
+import { OPERACOES_DO_PERFIL, adicionarAtividade, removerAtividade, salvarEscolhasAtividade, salvarPermiteAgendamento } from "../lib/api-perfil-profissional";
 import {
   ABAS_ATIVIDADE,
   ABA_DO_BLOCO,
@@ -493,10 +493,10 @@ function EditorAtividade({
       </div>
 
       {/* Hierarquia da atividade: serviços oferecidos (do profissional) · horários · especialidades (catálogo). */}
-      <div {...painel("servicos")}>{bloco("servicos", <ServicosOferecidos atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={aoMudarServicos} />)}</div>
+      <div {...painel("servicos")}>{bloco("servicos", <ServicosOferecidos atividade={atividade} aplicar={aplicar} operacoes={OPERACOES_DO_PERFIL} pendente={pendente} aoMudarPendencia={aoMudarServicos} />)}</div>
 
       <div {...painel("horarios")}>
-        {bloco("horarios", <EditorHorarios key={JSON.stringify(atividade.periodos)} atividade={atividade} aplicar={aplicar} pendente={pendente} aoMudarPendencia={aoMudarHorarios} sempreEditando />)}
+        {bloco("horarios", <EditorHorarios key={JSON.stringify(atividade.periodos)} atividade={atividade} aplicar={aplicar} operacoes={OPERACOES_DO_PERFIL} pendente={pendente} aoMudarPendencia={aoMudarHorarios} sempreEditando />)}
       </div>
 
       <div {...painel("detalhes")}>

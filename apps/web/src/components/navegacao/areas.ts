@@ -64,6 +64,8 @@ export interface CapacidadesNavegacao {
   entregas?: boolean;
   profissional?: boolean;
   agenda?: boolean;
+  // A agenda está recebendo agendamentos (a área existe também desativada: histórico e reativar).
+  agendaAtiva?: boolean;
 }
 
 /**
@@ -73,13 +75,16 @@ export interface CapacidadesNavegacao {
  * - Entregas: `entregador_empresa` ativa OU pendente (o convite pendente precisa ser encontrado);
  * - Profissional: `perfil_profissional` em qualquer estado (ativo, pendente ou pausado — é onde se
  *   conclui, retoma ou pausa);
- * - Agenda: `agenda_profissional` em qualquer estado. "inativa" = só há atendimentos já marcados, e
- *   eles não somem da navegação porque o agendamento foi desligado (regra do servidor).
+ * - Agenda: a capacidade `agenda` DA IDENTIDADE PESSOAL ATUANTE, em qualquer estado (desativada continua
+ *   acessível: histórico, configuração e reativar). A conta pode operar outras identidades: a agenda de
+ *   uma nunca vale para outra, por isso o `identidadeId` precisa ser o de quem está atuando. A
+ *   `agenda_profissional` (compatibilidade, sem `identidadeId`) não decide nada aqui.
  */
-export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null): CapacidadesNavegacao {
+export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null, identidadePessoalId: string | null = null): CapacidadesNavegacao {
   if (capacidades === null) return { entregas: true };
   const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
-  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: tem("agenda_profissional") };
+  const agenda = identidadePessoalId ? capacidades.find((capacidade) => capacidade.tipo === "agenda" && capacidade.identidadeId === identidadePessoalId) : undefined;
+  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
 }
 
 export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacidades: CapacidadesNavegacao = {}): AreaApp[] {

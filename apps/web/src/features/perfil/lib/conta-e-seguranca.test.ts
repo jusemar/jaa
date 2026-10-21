@@ -12,10 +12,10 @@ describe("Perfil Web organizado por áreas", () => {
   const perfil = ler("../components/area-perfil.tsx");
 
   it("pessoa: Perfil, Privacidade, Conta e segurança, Perfil profissional, Minhas empresas; empresa: Perfil, Privacidade, Horários", () => {
-    assert.deepEqual(abasDoPerfil(false, { empresas: true, horarios: false }), ["perfil", "privacidade", "conta", "profissional", "agendamentos", "empresas"]);
+    assert.deepEqual(abasDoPerfil(false, { empresas: true, horarios: false }), ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", "empresas"]);
     assert.deepEqual(abasDoPerfil(true, { empresas: false, horarios: true }), ["perfil", "privacidade", "horarios"]);
     // Empresa não tem conta/senha próprias, nem perfil profissional.
-    assert.ok(!abasDoPerfil(true, { empresas: true, horarios: true }).some((aba) => aba === "conta" || aba === "profissional" || aba === "agendamentos" || aba === "empresas"));
+    assert.ok(!abasDoPerfil(true, { empresas: true, horarios: true }).some((aba) => aba === "conta" || aba === "agenda" || aba === "profissional" || aba === "agendamentos" || aba === "empresas"));
     for (const rotulo of ['perfil: "Perfil"', 'privacidade: "Privacidade"', 'conta: "Conta e segurança"', 'profissional: "Perfil profissional"', 'empresas: "Minhas empresas"', 'horarios: "Horários"']) assert.ok(perfil.includes(rotulo), rotulo);
   });
 
