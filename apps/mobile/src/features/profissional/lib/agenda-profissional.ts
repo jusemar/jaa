@@ -1,4 +1,4 @@
-import { FUSOS_HORARIOS_BRASIL, bloqueioAgendaEntradaSchema, rotuloAntecedencia, rotuloIntervalo, type AgendaDoDono, type BloqueioAgendaEntrada } from "@jaa/contratos";
+import { FUSOS_HORARIOS_BRASIL, bloqueioAgendaEntradaSchema, rotuloAntecedencia, rotuloIntervalo, textoJanelaAgendamento, type AgendaDoDono, type BloqueioAgendaEntrada } from "@jaa/contratos";
 
 /*
  * AGENDA PROFISSIONAL — regras de TELA, puras e testáveis: as escolhas dos seletores e o formulário de
@@ -46,10 +46,10 @@ export function entradaDoBloqueio(rascunho: RascunhoBloqueio): { ok: true; entra
   return lido.success ? { ok: true, entrada } : { ok: false, erro: lido.error.issues[0]?.message ?? "Bloqueio inválido." };
 }
 
-/** Linha do Resumo: "1 hora de antecedência · até 30 dias à frente · sem intervalo · 2 bloqueios". */
+/** Linha do Resumo: "1 hora de antecedência · hoje e os próximos 30 dias · sem intervalo · 2 bloqueios". */
 export function resumoAgenda(agenda: Pick<AgendaDoDono, "antecedenciaMinimaMinutos" | "janelaMaximaDias" | "intervaloMinutos" | "bloqueios">): string {
   const antecedencia = agenda.antecedenciaMinimaMinutos === 0 ? "sem antecedência" : `${rotuloAntecedencia(agenda.antecedenciaMinimaMinutos)} de antecedência`;
   const intervalo = agenda.intervaloMinutos === 0 ? "sem intervalo" : `intervalo de ${rotuloIntervalo(agenda.intervaloMinutos)}`;
   const bloqueios = agenda.bloqueios.length === 0 ? [] : [agenda.bloqueios.length === 1 ? "1 bloqueio" : `${agenda.bloqueios.length} bloqueios`];
-  return [antecedencia, `até ${rotuloJanela(agenda.janelaMaximaDias)} à frente`, intervalo, ...bloqueios].join(" · ");
+  return [antecedencia, textoJanelaAgendamento(agenda.janelaMaximaDias), intervalo, ...bloqueios].join(" · ");
 }

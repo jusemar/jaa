@@ -34,6 +34,13 @@ export const OPCOES_PASSO_HORARIOS_MINUTOS = [15, 30, 60] as const;
 
 export type PassoHorariosMinutos = (typeof OPCOES_PASSO_HORARIOS_MINUTOS)[number];
 
+/**
+ * JANELA DE MARCAÇÃO (`janelaMaximaDias`) em palavras: DIAS CORRIDOS à frente, com HOJE incluído — 7 =
+ * de hoje até hoje + 7 (sábados, domingos e feriados contam; se há horário, quem diz é a agenda). Por isso
+ * "hoje e os próximos 7 dias", nunca "7 dias disponíveis". `janelaDeDatas` (API) é a regra.
+ */
+export const textoJanelaAgendamento = (dias: number): string => (dias === 1 ? "hoje e amanhã" : `hoje e os próximos ${dias} dias`);
+
 /** "A cada 15 min", "A cada 30 min", "A cada 1 h". */
 export const rotuloPassoHorarios = (minutos: number): string => (minutos === 60 ? "A cada 1 h" : `A cada ${minutos} min`);
 

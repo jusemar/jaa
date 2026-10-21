@@ -11,6 +11,7 @@ import {
   rotuloAlteracaoCliente,
   rotuloAntecedencia,
   rotuloIntervalo,
+  textoJanelaAgendamento,
   rotuloLembrete,
   rotuloPassoHorarios,
   type ConfiguracaoAgendaEntrada,
@@ -83,7 +84,7 @@ export function SecaoRegrasAgenda({ perfil, aplicar, pendente, aoIrParaAtividade
             ))}
           </Regra>
           <Divisoria />
-          <Regra titulo="Aceitar marcação até" dica="Quantos dias à frente o cliente pode escolher.">
+          <Regra titulo="Aceitar marcação até" dica={`O cliente pode escolher ${textoJanelaAgendamento(agenda.janelaMaximaDias)}.`}>
             {opcoesComAtual(OPCOES_JANELA_DIAS, agenda.janelaMaximaDias).map((dias) => (
               <Escolha key={dias} papel="radio" marcada={agenda.janelaMaximaDias === dias} rotulo={rotuloJanela(dias)} desabilitada={ocupado} aoAlternar={() => salvarRegra({ janelaMaximaDias: dias })} />
             ))}

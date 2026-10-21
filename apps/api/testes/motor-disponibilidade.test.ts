@@ -397,3 +397,32 @@ describe("passo dos horários de início (15, 30, 60)", () => {
     assert.deepEqual([primeiro?.hora, primeiro?.inicio.toISOString()], ["08:00", "2027-03-02T12:00:00.000Z"]);
   });
 });
+
+describe("janela = DIAS CORRIDOS à frente, com hoje incluído (decisão de produto)", () => {
+  // Terça, 20/10/2026, 10:00 em São Paulo. Grade 08:00–18:00 em TODOS os dias (sábado e domingo também).
+  const agora = new Date("2026-10-20T13:00:00Z");
+  const todoDia = [1, 2, 3, 4, 5, 6, 7].map((diaSemana) => ({ diaSemana, inicio: "08:00", fim: "18:00" }));
+  const doDia = (data: string, entrada: Partial<EntradaDisponibilidade> = {}) => horas({ data, agora, janelaMaximaDias: 7, periodos: todoDia, ...entrada });
+
+  it("A. N = 7: de 20/10 até 27/10, os dois extremos inclusive (8 datas de calendário)", () => {
+    assert.deepEqual(janelaDeDatas(agora, "America/Sao_Paulo", 7), { primeiraData: "2026-10-20", ultimaData: "2026-10-27" });
+  });
+
+  it("B. hoje está na janela (com os horários que ainda restam)", () => {
+    assert.equal(doDia("2026-10-20")[0], "10:00");
+  });
+
+  it("C. hoje + N está na janela, o dia inteiro; D. hoje + N + 1 fica fora", () => {
+    assert.deepEqual([doDia("2026-10-27")[0], doDia("2026-10-27").at(-1)], ["08:00", "17:30"]);
+    assert.deepEqual(doDia("2026-10-28"), []);
+  });
+
+  it("E. dias corridos: sábado e domingo contam; quem decide se há horário é a grade, não a janela", () => {
+    const datas = Array.from({ length: 9 }, (_, i) => `2026-10-${String(20 + i).padStart(2, "0")}`);
+    assert.deepEqual(datas.map((data) => doDia(data).length > 0), [true, true, true, true, true, true, true, true, false], "20 a 27 seguidos, 24/10 (sáb) e 25/10 (dom) inclusive");
+    // Sem grade no fim de semana, 24 e 25 continuam DENTRO da janela (27 segue sendo o limite), só sem horário.
+    const semFimDeSemana = todoDia.filter((periodo) => periodo.diaSemana <= 5);
+    assert.deepEqual([doDia("2026-10-24", { periodos: semFimDeSemana }), doDia("2026-10-25", { periodos: semFimDeSemana })], [[], []]);
+    assert.equal(doDia("2026-10-27", { periodos: semFimDeSemana })[0], "08:00");
+  });
+});

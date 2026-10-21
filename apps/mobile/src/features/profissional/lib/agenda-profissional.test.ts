@@ -17,8 +17,8 @@ describe("seletores da agenda", () => {
   });
 
   it("resumo da agenda numa linha", () => {
-    assert.equal(resumoAgenda({ antecedenciaMinimaMinutos: 60, janelaMaximaDias: 30, intervaloMinutos: 0, bloqueios: [] }), "1 hora de antecedência · até 30 dias à frente · sem intervalo");
-    assert.equal(resumoAgenda({ antecedenciaMinimaMinutos: 0, janelaMaximaDias: 7, intervaloMinutos: 15, bloqueios: [{ id: "x", dataInicio: "2027-01-01", dataFim: "2027-01-01", horaInicio: null, horaFim: null, motivo: null }] }), "sem antecedência · até 7 dias à frente · intervalo de 15 minutos · 1 bloqueio");
+    assert.equal(resumoAgenda({ antecedenciaMinimaMinutos: 60, janelaMaximaDias: 30, intervaloMinutos: 0, bloqueios: [] }), "1 hora de antecedência · hoje e os próximos 30 dias · sem intervalo");
+    assert.equal(resumoAgenda({ antecedenciaMinimaMinutos: 0, janelaMaximaDias: 7, intervaloMinutos: 15, bloqueios: [{ id: "x", dataInicio: "2027-01-01", dataFim: "2027-01-01", horaInicio: null, horaFim: null, motivo: null }] }), "sem antecedência · hoje e os próximos 7 dias · intervalo de 15 minutos · 1 bloqueio");
   });
 
   it("fusos do Brasil, mais o salvo se for outro", () => {

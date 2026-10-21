@@ -1,6 +1,6 @@
 "use client";
 
-import { LIMITES_PERFIL_PROFISSIONAL, rotuloAntecedencia, rotuloIntervalo, rotuloPassoHorarios, type AgendaDoDono, type AtividadeDoPerfil, type CatalogoServicos, type ServicoCatalogo } from "@jaa/contratos";
+import { LIMITES_PERFIL_PROFISSIONAL, rotuloAntecedencia, rotuloIntervalo, rotuloPassoHorarios, textoJanelaAgendamento, type AgendaDoDono, type AtividadeDoPerfil, type CatalogoServicos, type ServicoCatalogo } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { IconeCheck, IconeInformacao, IconeMaleta, IconeMais, IconeSeta, IconeVoltar } from "@/components/ui/icones";
 import { Janela } from "@/components/ui/janela";
@@ -462,7 +462,7 @@ function EditorAtividade({
         <LinhaSituacao atividade={atividade} perfilAtivo={perfilAtivo} />
         {atividade.permiteAgendamento && (
           <p data-regras-da-atividade className="mt-2 border-t border-borda pt-3 text-sm text-conteudo-suave">
-            Clientes marcam até <span className="font-bold text-conteudo">{agenda.janelaMaximaDias} dias à frente</span> · início {rotuloPassoHorarios(agenda.passoHorariosMinutos).toLowerCase()} · intervalo:{" "}
+            Clientes marcam para <span className="font-bold text-conteudo">{textoJanelaAgendamento(agenda.janelaMaximaDias)}</span> · início {rotuloPassoHorarios(agenda.passoHorariosMinutos).toLowerCase()} · intervalo:{" "}
             {rotuloIntervalo(agenda.intervaloMinutos).toLowerCase()} · antecedência: {rotuloAntecedencia(agenda.antecedenciaMinimaMinutos).toLowerCase()}.{" "}
             {aoAbrirRegrasAgenda && (
               <button type="button" onClick={aoAbrirRegrasAgenda} className="font-medium text-marca-forte underline underline-offset-2">

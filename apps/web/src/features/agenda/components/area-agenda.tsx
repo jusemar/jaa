@@ -1,6 +1,6 @@
 "use client";
 
-import { somarDias, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
+import { somarDias, textoJanelaAgendamento, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
 import { useCallback, useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { IconeInformacao, IconeLixeira, IconeMais, IconeSetaBaixo } from "@/components/ui/icones";
@@ -111,7 +111,7 @@ function LinhaDaJanela({ aoAbrirRegras }: { aoAbrirRegras: () => void }) {
       <span className="min-w-0">
         {recebendo.length > 0 && perfil.ativo ? (
           <>
-            Clientes podem marcar até <b>{`${ultima.slice(8, 10)}/${ultima.slice(5, 7)}`}</b> ({perfil.agenda.janelaMaximaDias} dias à frente) em {recebendo.map((atividade) => atividade.nome).join(" e ")}.
+            Clientes podem marcar até <b>{`${ultima.slice(8, 10)}/${ultima.slice(5, 7)}`}</b> ({textoJanelaAgendamento(perfil.agenda.janelaMaximaDias)}) em {recebendo.map((atividade) => atividade.nome).join(" e ")}.
           </>
         ) : (
           <>Nenhuma atividade está recebendo agendamentos agora.</>

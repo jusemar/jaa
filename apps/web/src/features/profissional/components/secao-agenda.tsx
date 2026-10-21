@@ -13,6 +13,7 @@ import {
   rotuloAlteracaoCliente,
   rotuloAntecedencia,
   rotuloIntervalo,
+  textoJanelaAgendamento,
   rotuloLembrete,
   type ConfiguracaoAgendaEntrada,
   type LembreteAgendamentoMinutos,
@@ -97,7 +98,7 @@ export function SecaoRegrasAgenda({ perfil, aplicar, pendente, aoIrParaAtividade
               <CampoSelecao
                 id="agenda-janela"
                 rotulo="Aceitar marcação até"
-                dica="Quantos dias à frente o cliente pode escolher."
+                dica={`O cliente pode escolher ${textoJanelaAgendamento(agenda.janelaMaximaDias)}.`}
                 value={agenda.janelaMaximaDias}
                 disabled={pendente !== null}
                 onChange={(evento) => salvarRegra({ janelaMaximaDias: Number(evento.target.value) })}

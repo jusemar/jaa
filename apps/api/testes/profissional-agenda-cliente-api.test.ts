@@ -13,7 +13,10 @@ import {
 } from "@jaa/contratos";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { agendarClienteComoProfissional, confirmarAgendamento } from "../src/features/agendamentos/casos-de-uso/confirmar-agendamento.js";
 import { processarLembretes } from "../src/features/agendamentos/casos-de-uso/lembretes-agendamento.js";
+import { horariosLivresDoServico } from "../src/features/profissionais/casos-de-uso/consultar-disponibilidade.js";
+import { buscarServicoAgendavel } from "../src/features/profissionais/repositorios/repositorio-disponibilidade.js";
 import { chaveConversaDireta } from "../src/features/conversas/repositorios/repositorio-conversas.js";
 import { apagarAgendamentosDosPerfis } from "./apoio/agendamentos.js";
 import { como, criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
@@ -139,16 +142,55 @@ describe("profissional agenda o cliente", () => {
     assert.deepEqual([doProfissional.status, doCliente.status].sort(), [201, 409]);
   });
 
-  it("dentro da antecedência mínima do cliente (2 h), o profissional ainda marca; o cliente não", async () => {
-    const proximo = new Date(Math.ceil((Date.now() + 30 * MIN) / (15 * MIN)) * 15 * MIN);
-    const data = dataLocalDoInstante(proximo, "America/Sao_Paulo");
-    assert.ok(!(await horariosPublicos(data)).includes(proximo.toISOString()), "para o cliente, a 30 min não aparece");
-    assert.ok((await horariosDoProfissional(lia, data)).includes(proximo.toISOString()), "para o profissional, aparece");
-    const recusado = await chamar(ana, "POST", "/agendamentos", { idCliente: randomUUID(), profissionalIdentidadeId: lia.identidadeId, servicoId: ids.corteLia, inicio: proximo.toISOString() });
-    assert.equal(recusado.status, 409);
-    assert.equal((await agendar(lia, beto, proximo.toISOString())).status, 201);
-    // Passado, nunca.
-    assert.equal((await agendar(lia, beto, new Date(Math.floor((Date.now() - 60 * MIN) / (15 * MIN)) * 15 * MIN).toISOString())).status, 409);
+  /*
+   * RELÓGIO FIXO: a regra é relativa a "agora", então o teste ESCOLHE o agora (o mesmo padrão dos casos de
+   * uso, que recebem `agora`) em vez de depender da hora em que a suíte roda — com o relógio real, perto
+   * das 23 h o alvo de "daqui a 30 min" não cabia mais no dia (serviço de 60 min) e o teste falhava.
+   * Agora: terça daqui a 3 semanas, 10:00 em São Paulo; alvo 10:30 (dentro das 2 h do cliente).
+   */
+  it("dentro da antecedência mínima do cliente (2 h), o profissional ainda marca; o cliente não (relógio fixo)", async () => {
+    const dia = proximaTerca(3);
+    const agora = new Date(instante("10:00", dia));
+    const alvo = instante("10:30", dia);
+    const servico = await buscarServicoAgendavel(ctx.banco, lia.identidadeId, ids.corteLia);
+    assert.ok(servico);
+    const livres = async (regras: "cliente" | "profissional") => (await horariosLivresDoServico(ctx.banco, servico, dia, agora, undefined, regras)).map((horario) => horario.inicio.toISOString());
+    const doCliente = await livres("cliente");
+    assert.ok(!doCliente.includes(alvo), "para o cliente, a 30 min não aparece");
+    assert.equal(doCliente[0], instante("12:00", dia), "para o cliente, o primeiro é exatamente agora + 2 h");
+    const doProfissional = await livres("profissional");
+    assert.ok(doProfissional.includes(alvo), "para o profissional, aparece");
+    assert.equal(doProfissional[0], instante("10:00", dia), "para o profissional, desde agora (nunca antes)");
+
+    const dependencias = { banco: ctx.banco, eventosMensagens: ctx.eventosMensagens };
+    const recusado = await confirmarAgendamento(dependencias, ana.identidadeId, { idCliente: randomUUID(), profissionalIdentidadeId: lia.identidadeId, servicoId: ids.corteLia, inicio: alvo }, { agora });
+    assert.equal(recusado.tipo, "horario-indisponivel");
+    const criado = await agendarClienteComoProfissional(dependencias, lia.identidadeId, { idCliente: randomUUID(), clienteIdentidadeId: beto.identidadeId, servicoId: ids.corteLia, inicio: alvo }, { agora });
+    assert.equal(criado.tipo, "criado");
+    // Passado, nunca — nem para o profissional.
+    const passado = await agendarClienteComoProfissional(dependencias, lia.identidadeId, { idCliente: randomUUID(), clienteIdentidadeId: beto.identidadeId, servicoId: ids.corteLia, inicio: instante("09:00", dia) }, { agora });
+    assert.equal(passado.tipo, "horario-indisponivel");
+  });
+
+  /*
+   * O mesmo pelas ROTAS (relógio real), sem depender da hora: com antecedência de 7 dias, o dia de
+   * depois de amanhã (todo ele entre 24 h e 72 h à frente) fica inteiro DENTRO da antecedência do cliente,
+   * qualquer que seja a hora da suíte. Cliente: nada. Profissional: o dia todo, e ele marca (às 03:00, longe
+   * dos horários dos outros testes).
+   */
+  it("pelas rotas: a antecedência do cliente não vale para o profissional (independente da hora)", async () => {
+    const depoisDeAmanha = somarDias(hoje(), 2);
+    const as3h = instante("03:00", depoisDeAmanha);
+    await exigir(lia, "PATCH", "/profissional/perfil/agenda", { antecedenciaMinimaMinutos: 10_080 });
+    try {
+      assert.deepEqual(await horariosPublicos(depoisDeAmanha), [], "para o cliente, nada");
+      assert.ok((await horariosDoProfissional(lia, depoisDeAmanha)).includes(as3h), "para o profissional, aparece");
+      const recusado = await chamar(ana, "POST", "/agendamentos", { idCliente: randomUUID(), profissionalIdentidadeId: lia.identidadeId, servicoId: ids.corteLia, inicio: as3h });
+      assert.equal(recusado.status, 409);
+      assert.equal((await agendar(lia, beto, as3h)).status, 201);
+    } finally {
+      await exigir(lia, "PATCH", "/profissional/perfil/agenda", { antecedenciaMinimaMinutos: 120 });
+    }
   });
 
   it("bloqueio e fora da grade continuam impedindo", async () => {

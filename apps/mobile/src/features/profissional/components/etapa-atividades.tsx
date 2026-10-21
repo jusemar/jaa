@@ -1,4 +1,4 @@
-import { LIMITES_PERFIL_PROFISSIONAL, rotuloAntecedencia, rotuloIntervalo, rotuloPassoHorarios, type AgendaDoDono, type AtividadeDoPerfil, type CatalogoServicos, type ServicoCatalogo } from "@jaa/contratos";
+import { LIMITES_PERFIL_PROFISSIONAL, rotuloAntecedencia, rotuloIntervalo, rotuloPassoHorarios, textoJanelaAgendamento, type AgendaDoDono, type AtividadeDoPerfil, type CatalogoServicos, type ServicoCatalogo } from "@jaa/contratos";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Switch, TextInput, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
@@ -395,7 +395,7 @@ function EditorAtividade({
           <>
             <Divisoria />
             <Texto variante="pequeno" cor="conteudoSuave">
-              Clientes marcam até {agenda.janelaMaximaDias} dias à frente · início {rotuloPassoHorarios(agenda.passoHorariosMinutos).toLowerCase()} · intervalo: {rotuloIntervalo(agenda.intervaloMinutos).toLowerCase()} · antecedência:{" "}
+              Clientes marcam para {textoJanelaAgendamento(agenda.janelaMaximaDias)} · início {rotuloPassoHorarios(agenda.passoHorariosMinutos).toLowerCase()} · intervalo: {rotuloIntervalo(agenda.intervaloMinutos).toLowerCase()} · antecedência:{" "}
               {rotuloAntecedencia(agenda.antecedenciaMinimaMinutos).toLowerCase()}.
             </Texto>
             {aoAbrirRegrasAgenda && <Botao rotulo="Regras da agenda" aparencia="discreto" compacto onPress={aoAbrirRegrasAgenda} />}
