@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, foreignKey, index, pgTable, primaryKey, smallint, text, time, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { colunaPontoGeografico, expressaoGeografica } from "../../geoespacial.js";
+import { agendas } from "../agendas/agendas.js";
 import { identidades, tipoIdentidade } from "../identidades/identidades.js";
 import { especialidadesServico, opcoesAtributo, servicosProfissionais } from "./taxonomia.js";
 
@@ -115,6 +116,8 @@ export const servicosPerfil = pgTable(
     servicoId: uuid()
       .notNull()
       .references(() => servicosProfissionais.id, { onDelete: "restrict" }),
+    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
+    agendaId: uuid().references(() => agendas.id, { onDelete: "cascade" }),
     /*
      * O profissional aceita que este serviço use a AGENDA (futura): clientes poderão reservar dentro dos
      * horários de atendimento. Só uma permissão — não cria horário reservável nem reserva. Começa NÃO.
@@ -128,6 +131,9 @@ export const servicosPerfil = pgTable(
     // Alvos das FKs compostas (escolhas do mesmo serviço; vínculo de área do mesmo perfil).
     uniqueIndex("servicos_perfil_id_servico_unico").on(tabela.id, tabela.servicoId),
     uniqueIndex("servicos_perfil_id_perfil_unico").on(tabela.id, tabela.perfilId),
+    // Alvo da FK composta dos serviços oferecidos pela agenda (e "as atividades desta agenda").
+    uniqueIndex("servicos_perfil_id_agenda_unico").on(tabela.id, tabela.agendaId),
+    index("servicos_perfil_agenda_idx").on(tabela.agendaId),
     // Matching: "quem oferece este serviço?".
     index("servicos_perfil_servico_idx").on(tabela.servicoId, tabela.perfilId),
   ],

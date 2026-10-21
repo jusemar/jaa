@@ -22,6 +22,8 @@ export const servicosOferecidos = pgTable(
     id: uuid().primaryKey().default(sql`uuidv7()`),
     perfilId: uuid().notNull(),
     servicoPerfilId: uuid().notNull(),
+    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
+    agendaId: uuid(),
     nome: text().notNull(),
     nomeNormalizado: text()
       .notNull()
@@ -44,10 +46,18 @@ export const servicosOferecidos = pgTable(
       columns: [tabela.servicoPerfilId, tabela.perfilId],
       foreignColumns: [servicosPerfil.id, servicosPerfil.perfilId],
     }).onDelete("cascade"),
+    // A atividade é da MESMA agenda (vale quando agenda_id está preenchido).
+    foreignKey({
+      name: "servicos_oferecidos_atividade_da_agenda_fk",
+      columns: [tabela.servicoPerfilId, tabela.agendaId],
+      foreignColumns: [servicosPerfil.id, servicosPerfil.agendaId],
+    }).onDelete("cascade"),
     // Na mesma atividade, o mesmo nome (sem acento/maiúsculas) não se repete.
     uniqueIndex("servicos_oferecidos_nome_por_atividade_unico").on(tabela.servicoPerfilId, tabela.nomeNormalizado),
     // Alvo da FK composta dos agendamentos: o serviço reservado é sempre do MESMO perfil.
     uniqueIndex("servicos_oferecidos_id_perfil_unico").on(tabela.id, tabela.perfilId),
+    // Alvo da FK composta dos agendamentos pela agenda.
+    uniqueIndex("servicos_oferecidos_id_agenda_unico").on(tabela.id, tabela.agendaId),
     index("servicos_oferecidos_atividade_ordem_idx").on(tabela.servicoPerfilId, tabela.ordem),
     index("servicos_oferecidos_nome_trgm").using("gin", tabela.nomeNormalizado.op("gin_trgm_ops")),
     check("servicos_oferecidos_nome_valido", sql`char_length(${tabela.nome}) between 1 and 60 and ${tabela.nome} = btrim(${tabela.nome})`),

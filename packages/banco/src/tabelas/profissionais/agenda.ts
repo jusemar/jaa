@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, pgTable, text, time, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, date, index, integer, pgTable, text, time, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { agendas } from "../agendas/agendas.js";
 import { perfisProfissionais } from "./perfis-profissionais.js";
 
 /*
@@ -30,6 +31,9 @@ export const configuracoesAgenda = pgTable(
     perfilId: uuid()
       .primaryKey()
       .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
+    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
+    // Uma configuração por agenda (índice único); vira a chave primária quando perfil_id sair.
+    agendaId: uuid().references(() => agendas.id, { onDelete: "cascade" }),
     // Quanto antes do horário o cliente precisa marcar (0 = até a hora).
     antecedenciaMinimaMinutos: integer().notNull().default(60),
     // Até quantos dias à frente aceita marcação.
@@ -50,6 +54,7 @@ export const configuracoesAgenda = pgTable(
       .$onUpdate(() => new Date()),
   },
   (tabela) => [
+    uniqueIndex("configuracoes_agenda_agenda_unico").on(tabela.agendaId),
     // Até 7 dias de antecedência; janela de 1 a 180 dias; intervalo de até 2 h.
     check("configuracoes_agenda_antecedencia_valida", sql`${tabela.antecedenciaMinimaMinutos} between 0 and 10080`),
     check("configuracoes_agenda_janela_valida", sql`${tabela.janelaMaximaDias} between 1 and 180`),
@@ -79,6 +84,8 @@ export const bloqueiosAgenda = pgTable(
     perfilId: uuid()
       .notNull()
       .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
+    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
+    agendaId: uuid().references(() => agendas.id, { onDelete: "cascade" }),
     dataInicio: date().notNull(),
     dataFim: date().notNull(),
     horaInicio: time(),
@@ -89,6 +96,7 @@ export const bloqueiosAgenda = pgTable(
   (tabela) => [
     // "Bloqueios deste perfil a partir de hoje" (a consulta de sempre e a da reserva futura).
     index("bloqueios_agenda_perfil_fim_idx").on(tabela.perfilId, tabela.dataFim),
+    index("bloqueios_agenda_agenda_fim_idx").on(tabela.agendaId, tabela.dataFim),
     check("bloqueios_agenda_datas_em_ordem", sql`${tabela.dataFim} >= ${tabela.dataInicio}`),
     // Um bloqueio cobre no máximo um ano (férias longas cabem; "para sempre" é desligar o perfil).
     check("bloqueios_agenda_ate_um_ano", sql`${tabela.dataFim} - ${tabela.dataInicio} <= 366`),

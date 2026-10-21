@@ -61,6 +61,9 @@ export * from "./tabelas/mensagens/recebimentos-mensagem.js";
 export * from "./tabelas/mensagens/mensagens-excluidas-para-identidade.js";
 export * from "./tabelas/mensagens/relacoes.js";
 
+// Agenda: a dona da configuração, bloqueios, atividades com serviços e agendamentos (de uma identidade).
+export * from "./tabelas/agendas/agendas.js";
+
 // Motor Profissional (Camada 1): território, taxonomia, perfil profissional e áreas de atuação.
 export * from "./tabelas/territorio/municipios.js";
 export * from "./tabelas/profissionais/taxonomia.js";

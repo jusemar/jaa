@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { agendas } from "../agendas/agendas.js";
 import { identidades } from "../identidades/identidades.js";
 import { perfisProfissionais } from "../profissionais/perfis-profissionais.js";
 import { servicosOferecidos } from "../profissionais/servicos-oferecidos.js";
@@ -34,6 +35,8 @@ export const agendamentos = pgTable(
     perfilId: uuid()
       .notNull()
       .references(() => perfisProfissionais.id, { onDelete: "restrict" }),
+    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
+    agendaId: uuid().references(() => agendas.id, { onDelete: "restrict" }),
     servicoOferecidoId: uuid().notNull(),
     clienteIdentidadeId: uuid()
       .notNull()
@@ -67,9 +70,16 @@ export const agendamentos = pgTable(
       columns: [tabela.servicoOferecidoId, tabela.perfilId],
       foreignColumns: [servicosOferecidos.id, servicosOferecidos.perfilId],
     }).onDelete("restrict"),
+    foreignKey({
+      name: "agendamentos_servico_da_agenda_fk",
+      columns: [tabela.servicoOferecidoId, tabela.agendaId],
+      foreignColumns: [servicosOferecidos.id, servicosOferecidos.agendaId],
+    }).onDelete("restrict"),
     uniqueIndex("agendamentos_id_cliente_por_identidade_unico").on(tabela.clienteIdentidadeId, tabela.idCliente),
     // Ocupação do perfil (disponibilidade e conflito): só o que ainda prende o horário.
     index("agendamentos_perfil_inicio_ativos_idx").on(tabela.perfilId, tabela.inicio).where(sql`${tabela.status} <> 'cancelado'`),
+    // A mesma ocupação, pela agenda (as fases seguintes leem por aqui).
+    index("agendamentos_agenda_inicio_ativos_idx").on(tabela.agendaId, tabela.inicio).where(sql`${tabela.status} <> 'cancelado'`),
     index("agendamentos_cliente_inicio_idx").on(tabela.clienteIdentidadeId, tabela.inicio),
     // Rotina de lembretes: os confirmados que começam nas próximas horas.
     index("agendamentos_confirmados_inicio_idx").on(tabela.inicio).where(sql`${tabela.status} = 'confirmado'`),
