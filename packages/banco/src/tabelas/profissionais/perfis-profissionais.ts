@@ -116,8 +116,8 @@ export const servicosPerfil = pgTable(
     servicoId: uuid()
       .notNull()
       .references(() => servicosProfissionais.id, { onDelete: "restrict" }),
-    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
-    agendaId: uuid().references(() => agendas.id, { onDelete: "cascade" }),
+    // A agenda da identidade dona do perfil (0065/0066). Gravada junto com perfil_id; o domínio ainda LÊ por perfil_id.
+    agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "cascade" }),
     /*
      * O profissional aceita que este serviço use a AGENDA (futura): clientes poderão reservar dentro dos
      * horários de atendimento. Só uma permissão — não cria horário reservável nem reserva. Começa NÃO.

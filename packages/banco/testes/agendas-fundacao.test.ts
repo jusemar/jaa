@@ -1,13 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { Client } from "pg";
-import { PREFIXO_BANCO_TESTE, exigirBancoDeTeste } from "../src/banco-de-teste.js";
+import type { Client } from "pg";
+import { constraintDe, criarGerenciadorDeBancos } from "./apoio/migrations-parciais.js";
 
 /*
  * AGENDA COMO ENTIDADE (migration 0065) — a MIGRAÇÃO em si, com dados de antes dela. Dois bancos
@@ -19,71 +14,10 @@ import { PREFIXO_BANCO_TESTE, exigirBancoDeTeste } from "../src/banco-de-teste.j
  * agenda_id = perfil_id sem perder nada; e que as constraints novas valem.
  */
 
-const PASTA_MIGRATIONS = resolve(import.meta.dirname, "../drizzle");
 const ULTIMA_ANTES = "0064_passo_horarios_agenda";
-const urlTeste = new URL(exigirBancoDeTeste());
-
-type Entrada = { idx: number; tag: string };
-// Cópia da pasta de migrations que para na 0064 (o mesmo formato que o drizzle lê).
-function pastaAte(tag: string): string {
-  const pasta = mkdtempSync(join(tmpdir(), "jaa-migrations-"));
-  cpSync(PASTA_MIGRATIONS, pasta, { recursive: true });
-  const jornal = JSON.parse(readFileSync(join(pasta, "meta/_journal.json"), "utf8")) as { entries: Entrada[] };
-  const limite = jornal.entries.findIndex((entrada) => entrada.tag === tag);
-  assert.ok(limite >= 0, `migration ${tag} não encontrada`);
-  jornal.entries = jornal.entries.slice(0, limite + 1);
-  writeFileSync(join(pasta, "meta/_journal.json"), JSON.stringify(jornal));
-  return pasta;
-}
-
-async function comServidor<T>(executar: (cliente: Client) => Promise<T>): Promise<T> {
-  const cliente = new Client({ connectionString: urlTeste.toString() });
-  await cliente.connect();
-  try {
-    return await executar(cliente);
-  } finally {
-    await cliente.end();
-  }
-}
-
-/** Um banco novo com as migrations até `tag` (ou todas); devolve um cliente conectado a ele. */
-async function criarBanco(nome: string, tag?: string): Promise<{ cliente: Client; migrarTudo: () => Promise<void> }> {
-  await comServidor((cliente) => cliente.query(`create database "${nome}"`));
-  const url = new URL(urlTeste);
-  url.pathname = `/${nome}`;
-  const migrarAte = async (pasta: string) => {
-    const conexao = new Client({ connectionString: url.toString() });
-    await conexao.connect();
-    try {
-      await migrate(drizzle(conexao), { migrationsFolder: pasta });
-    } finally {
-      await conexao.end();
-    }
-  };
-  const parcial = tag ? pastaAte(tag) : PASTA_MIGRATIONS;
-  try {
-    await migrarAte(parcial);
-  } finally {
-    if (tag) rmSync(parcial, { recursive: true, force: true });
-  }
-  const cliente = new Client({ connectionString: url.toString() });
-  await cliente.connect();
-  return { cliente, migrarTudo: () => migrarAte(PASTA_MIGRATIONS) };
-}
-
-const bancos: string[] = [];
-const clientes: Client[] = [];
-const novoNome = (sufixo: string) => {
-  // Identificador gerado aqui (prefixo + dígitos + sufixo fixo): seguro no DDL.
-  const nome = `${PREFIXO_BANCO_TESTE}${Date.now()}_${process.pid}_${sufixo}`;
-  bancos.push(nome);
-  return nome;
-};
-
-function constraintDe(erro: unknown): string | undefined {
-  const atual = erro as { constraint?: string } | null;
-  return atual?.constraint;
-}
+// Esta migration é a 0065; a 0066 (agenda obrigatória) tem o seu próprio teste.
+const ESTA = "0065_agendas_fundacao";
+const bancos = criarGerenciadorDeBancos();
 
 // O cenário de ANTES da 0065, gravado como o domínio grava (uma transação, card junto do agendamento).
 const ids = {
@@ -160,21 +94,15 @@ let comDados: Client;
 let antes: Record<string, number>;
 
 before(async () => {
-  const banco = await criarBanco(novoNome("5a_dados"), ULTIMA_ANTES);
+  const banco = await bancos.criar("5a_dados", ULTIMA_ANTES);
   comDados = banco.cliente;
-  clientes.push(comDados);
   assert.equal((await comDados.query(`select to_regclass('public.agendas') as tabela`)).rows[0]?.tabela, null, "antes da 0065 não há agendas");
   await semear(comDados);
   antes = await contagens(comDados);
-  await banco.migrarTudo();
+  await banco.migrarAte(ESTA);
 });
 
-after(async () => {
-  for (const cliente of clientes) await cliente.end().catch(() => undefined);
-  await comServidor(async (cliente) => {
-    for (const nome of bancos) await cliente.query(`drop database if exists "${nome}" with (force)`);
-  });
-});
+after(() => bancos.apagarTodos());
 
 describe("migration 0065 com dados existentes", () => {
   it("I. nada some: as mesmas contagens de antes", async () => {
@@ -244,9 +172,8 @@ describe("migration 0065 com dados existentes", () => {
 
 describe("migration 0065 em banco vazio", () => {
   it("J. aplica sem dados: tabela criada, nenhuma agenda", async () => {
-    const vazio = await criarBanco(novoNome("5a_vazio"), ULTIMA_ANTES);
-    clientes.push(vazio.cliente);
-    await vazio.migrarTudo();
+    const vazio = await bancos.criar("5a_vazio", ULTIMA_ANTES);
+    await vazio.migrarAte(ESTA);
     assert.equal((await vazio.cliente.query(`select count(*)::int as total from agendas`)).rows[0]?.total, 0);
     const colunas = await vazio.cliente.query<{ table_name: string; is_nullable: string }>(
       `select table_name, is_nullable from information_schema.columns where column_name = 'agenda_id' and table_schema = 'public' order by table_name`,

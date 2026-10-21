@@ -13,6 +13,7 @@ import {
   salvarBaseProfissionalEntradaSchema,
   servicoDoPerfilEntradaSchema,
 } from "@jaa/contratos";
+import { acompanharFusoDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 import { restricaoViolada } from "../repositorios/repositorio-oferta-profissional.js";
 import { servicoAtivo } from "../repositorios/repositorio-taxonomia.js";
 import { RESTRICAO_SERVICO_COM_AGENDAMENTO } from "./gerir-oferta-profissional.js";
@@ -87,9 +88,13 @@ export async function definirPreferenciasPerfil(banco: Banco, identidadeId: stri
   const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
   if (!perfil) return { tipo: "perfil-nao-encontrado" };
   const { recebeOportunidadesOutrasRegioes, fusoHorario } = dados.data;
-  await atualizarPerfil(banco, perfil.id, {
-    ...(recebeOportunidadesOutrasRegioes === undefined ? {} : { recebeOportunidadesOutrasRegioes }),
-    ...(fusoHorario === undefined ? {} : { fusoHorario }),
+  // O fuso do perfil é o da agenda dele: os dois mudam juntos (escrita dupla, numa transação).
+  await banco.transaction(async (transacao) => {
+    await atualizarPerfil(transacao, perfil.id, {
+      ...(recebeOportunidadesOutrasRegioes === undefined ? {} : { recebeOportunidadesOutrasRegioes }),
+      ...(fusoHorario === undefined ? {} : { fusoHorario }),
+    });
+    if (fusoHorario !== undefined) await acompanharFusoDoPerfil(transacao, perfil.id, fusoHorario);
   });
   return { tipo: "salvo" };
 }

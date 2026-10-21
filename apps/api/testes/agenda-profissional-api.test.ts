@@ -3,6 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { bloqueiosAgenda, configuracoesAgenda, perfisProfissionais } from "@jaa/banco/schema";
 import { dataLocalDoInstante, respostaPerfilProfissionalSchema, somarDias, type PerfilProfissionalDoDono } from "@jaa/contratos";
 import { eq, inArray } from "drizzle-orm";
+import { agendaDoPerfil } from "./apoio/agendamentos.js";
 import { como, criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
 
 /*
@@ -125,7 +126,7 @@ describe("bloqueios por data", () => {
   });
 
   it("bloqueio que já terminou não aparece mais; hoje ainda aparece", async () => {
-    await ctx.banco.insert(bloqueiosAgenda).values({ perfilId: perfilGil, dataInicio: somarDias(hoje(), -5), dataFim: somarDias(hoje(), -1) });
+    await ctx.banco.insert(bloqueiosAgenda).values({ perfilId: perfilGil, agendaId: agendaDoPerfil(perfilGil), dataInicio: somarDias(hoje(), -5), dataFim: somarDias(hoje(), -1) });
     await perfilApos(gil, "POST", "/profissional/perfil/agenda/bloqueios", { dataInicio: hoje() }, 201);
     const { bloqueios } = (await lerPerfil(gil)).agenda;
     assert.equal(bloqueios.some((bloqueio) => bloqueio.dataFim < hoje()), false);
@@ -146,7 +147,7 @@ describe("bloqueios por data", () => {
   it("no máximo 100 bloqueios de hoje em diante", async () => {
     const atuais = (await lerPerfil(hel)).agenda.bloqueios.length;
     const perfilHel = (await lerPerfil(hel)).id;
-    await ctx.banco.insert(bloqueiosAgenda).values(Array.from({ length: 100 - atuais }, (_, indice) => ({ perfilId: perfilHel, dataInicio: somarDias(hoje(), indice + 1), dataFim: somarDias(hoje(), indice + 1) })));
+    await ctx.banco.insert(bloqueiosAgenda).values(Array.from({ length: 100 - atuais }, (_, indice) => ({ perfilId: perfilHel, agendaId: agendaDoPerfil(perfilHel), dataInicio: somarDias(hoje(), indice + 1), dataFim: somarDias(hoje(), indice + 1) })));
     const resposta = await chamar(hel, "POST", "/profissional/perfil/agenda/bloqueios", { dataInicio: somarDias(hoje(), 200) });
     assert.deepEqual([resposta.status, resposta.corpo.codigo], [409, "LIMITE_DE_BLOQUEIOS_ATINGIDO"]);
   });

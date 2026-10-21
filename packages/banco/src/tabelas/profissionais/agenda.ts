@@ -31,9 +31,9 @@ export const configuracoesAgenda = pgTable(
     perfilId: uuid()
       .primaryKey()
       .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
-    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
+    // A agenda da identidade dona do perfil (0065/0066). Gravada junto com perfil_id; o domínio ainda LÊ por perfil_id.
     // Uma configuração por agenda (índice único); vira a chave primária quando perfil_id sair.
-    agendaId: uuid().references(() => agendas.id, { onDelete: "cascade" }),
+    agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "cascade" }),
     // Quanto antes do horário o cliente precisa marcar (0 = até a hora).
     antecedenciaMinimaMinutos: integer().notNull().default(60),
     // Até quantos dias à frente aceita marcação.
@@ -84,8 +84,8 @@ export const bloqueiosAgenda = pgTable(
     perfilId: uuid()
       .notNull()
       .references(() => perfisProfissionais.id, { onDelete: "cascade" }),
-    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
-    agendaId: uuid().references(() => agendas.id, { onDelete: "cascade" }),
+    // A agenda da identidade dona do perfil (0065/0066). Gravada junto com perfil_id; o domínio ainda LÊ por perfil_id.
+    agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "cascade" }),
     dataInicio: date().notNull(),
     dataFim: date().notNull(),
     horaInicio: time(),

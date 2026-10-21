@@ -16,7 +16,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { chaveConversaDireta } from "../src/features/conversas/repositorios/repositorio-conversas.js";
 import type { EventoDominioMensagens } from "../src/features/mensagens/lib/eventos-mensagens.js";
-import { apagarAgendamentosDosPerfis, gravarAgendamentoDireto } from "./apoio/agendamentos.js";
+import { agendaDoPerfil, apagarAgendamentosDosPerfis, gravarAgendamentoDireto } from "./apoio/agendamentos.js";
 import { criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
 
 /*
@@ -316,7 +316,7 @@ describe("integridade", () => {
     await assert.rejects(novoCard(outraConversa, beto.identidadeId), (erro: { cause?: { constraint?: string } }) => erro.cause?.constraint === "mensagens_agendamento_coerente");
     // Agendamento gravado sem card: recusado no commit.
     await assert.rejects(
-      ctx.banco.insert(agendamentos).values({ perfilId: ids.perfilLia, servicoOferecidoId: ids.corte, clienteIdentidadeId: caio.identidadeId, inicio: new Date(instante("16:00", proximaTerca(2))), fim: new Date(new Date(instante("16:00", proximaTerca(2))).getTime() + 3_600_000), servicoNome: "Corte", atividadeNome: "Cabeleireiro", precoCentavos: 4000, duracaoMinutos: 60, fusoHorario: "America/Sao_Paulo", idCliente: randomUUID() }),
+      ctx.banco.insert(agendamentos).values({ perfilId: ids.perfilLia, agendaId: agendaDoPerfil(ids.perfilLia), servicoOferecidoId: ids.corte, clienteIdentidadeId: caio.identidadeId, inicio: new Date(instante("16:00", proximaTerca(2))), fim: new Date(new Date(instante("16:00", proximaTerca(2))).getTime() + 3_600_000), servicoNome: "Corte", atividadeNome: "Cabeleireiro", precoCentavos: 4000, duracaoMinutos: 60, fusoHorario: "America/Sao_Paulo", idCliente: randomUUID() }),
       (erro: { cause?: { constraint?: string } }) => erro.cause?.constraint === "agendamentos_com_card",
     );
   });

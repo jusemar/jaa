@@ -1,6 +1,7 @@
 import { bloqueiosAgenda, configuracoesAgenda } from "@jaa/banco/schema";
 import { CONFIGURACAO_AGENDA_PADRAO, type BloqueioAgenda } from "@jaa/contratos";
 import { and, asc, count, eq, gte, sql } from "drizzle-orm";
+import { garantirAgendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 import type { Executor } from "./repositorio-perfis-profissionais.js";
 
 /*
@@ -37,7 +38,7 @@ export async function lerConfiguracaoAgenda(banco: Executor, perfilId: string): 
 export async function salvarConfiguracaoAgenda(banco: Executor, perfilId: string, dados: Partial<ConfiguracaoAgenda>): Promise<void> {
   await banco
     .insert(configuracoesAgenda)
-    .values({ perfilId, ...dados })
+    .values({ perfilId, agendaId: await garantirAgendaDoPerfil(banco, perfilId), ...dados })
     .onConflictDoUpdate({ target: configuracoesAgenda.perfilId, set: { ...dados, atualizadoEm: new Date() } });
 }
 
@@ -75,7 +76,7 @@ export async function inserirBloqueio(
   perfilId: string,
   dados: { dataInicio: string; dataFim: string; horaInicio: string | null; horaFim: string | null; motivo: string | null },
 ): Promise<string> {
-  const [linha] = await banco.insert(bloqueiosAgenda).values({ perfilId, ...dados }).returning({ id: bloqueiosAgenda.id });
+  const [linha] = await banco.insert(bloqueiosAgenda).values({ perfilId, agendaId: await garantirAgendaDoPerfil(banco, perfilId), ...dados }).returning({ id: bloqueiosAgenda.id });
   if (!linha) throw new Error("Bloqueio não criado.");
   return linha.id;
 }

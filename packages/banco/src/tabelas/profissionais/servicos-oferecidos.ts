@@ -22,8 +22,8 @@ export const servicosOferecidos = pgTable(
     id: uuid().primaryKey().default(sql`uuidv7()`),
     perfilId: uuid().notNull(),
     servicoPerfilId: uuid().notNull(),
-    // Transição (0065): a mesma agenda do perfil (agenda_id = perfil_id); o domínio ainda usa perfil_id.
-    agendaId: uuid(),
+    // A agenda da identidade dona do perfil (0065/0066). Gravada junto com perfil_id; o domínio ainda LÊ por perfil_id.
+    agendaId: uuid().notNull(),
     nome: text().notNull(),
     nomeNormalizado: text()
       .notNull()

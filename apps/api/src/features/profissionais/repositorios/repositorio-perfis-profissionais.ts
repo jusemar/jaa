@@ -18,6 +18,7 @@ import {
 } from "@jaa/banco/schema";
 import type { PeriodoAtendimento, PoligonoZona } from "@jaa/contratos";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { garantirAgendaDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
 
 /*
  * PERSISTÊNCIA do Perfil Profissional. Tudo é escopado pelo PERFIL do dono (resolvido a partir da
@@ -50,8 +51,14 @@ export async function travarPerfilPorIdentidade(transacao: Transacao, identidade
   return perfil ?? null;
 }
 
-export async function inserirPerfilSeAusente(banco: Executor, identidadeId: string): Promise<void> {
-  await banco.insert(perfisProfissionais).values({ identidadeId }).onConflictDoNothing();
+/** Cria o perfil (se ainda não há) e garante a agenda da identidade, na MESMA transação: nunca um sem o outro. */
+export async function inserirPerfilSeAusente(banco: Banco, identidadeId: string): Promise<void> {
+  await banco.transaction(async (transacao) => {
+    await transacao.insert(perfisProfissionais).values({ identidadeId }).onConflictDoNothing();
+    const [perfil] = await transacao.select({ id: perfisProfissionais.id }).from(perfisProfissionais).where(eq(perfisProfissionais.identidadeId, identidadeId));
+    if (!perfil) throw new Error("Perfil profissional não criado.");
+    await garantirAgendaDoPerfil(transacao, perfil.id);
+  });
 }
 
 export async function atualizarPerfil(
@@ -167,7 +174,7 @@ export function atributosObrigatoriosDoServico(banco: Executor, servicoId: strin
 }
 
 export async function inserirServicoDoPerfil(banco: Executor, perfilId: string, servicoId: string): Promise<string> {
-  const [linha] = await banco.insert(servicosPerfil).values({ perfilId, servicoId }).returning({ id: servicosPerfil.id });
+  const [linha] = await banco.insert(servicosPerfil).values({ perfilId, servicoId, agendaId: await garantirAgendaDoPerfil(banco, perfilId) }).returning({ id: servicosPerfil.id });
   if (!linha) throw new Error("Serviço do perfil não criado.");
   return linha.id;
 }

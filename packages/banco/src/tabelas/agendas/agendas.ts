@@ -8,10 +8,11 @@ import { identidades } from "../identidades/identidades.js";
  * ocupação (dois atendimentos da mesma agenda nunca se cruzam). NÃO é o Perfil Profissional: o perfil
  * é a vitrine/busca; uma agenda não depende de estar publicada.
  *
- * TRANSIÇÃO (migration 0065): cada perfil existente ganhou uma agenda com o MESMO id
- * (`agendas.id = perfis_profissionais.id`), e as tabelas da agenda ganharam `agenda_id` ao lado de
- * `perfil_id`. Nesta fase o domínio ainda lê e grava por `perfil_id`; `agenda_id` é preenchido pelo
- * backfill e passa a ser a referência nas fases seguintes.
+ * TRANSIÇÃO: cada perfil existente ganhou uma agenda com o MESMO id (0065); perfis novos ganham a
+ * agenda da identidade — a que já existir ou uma nova com o id do perfil (0066 e o servidor). A
+ * relação verdadeira é PELA IDENTIDADE (perfil.identidade_id = agenda.identidade_id), nunca pela
+ * igualdade dos ids. As tabelas da agenda gravam `perfil_id` E `agenda_id` (obrigatório, e o trigger
+ * `agenda_e_perfil_da_mesma_identidade` confere o dono); o domínio ainda LÊ por `perfil_id`.
  *
  * - Uma agenda por identidade, por enquanto (`agendas_identidade_unico`). Tudo referencia a AGENDA
  *   (nunca a identidade direto), então várias agendas por identidade é só tirar este índice;
