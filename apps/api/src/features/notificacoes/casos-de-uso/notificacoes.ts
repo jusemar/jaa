@@ -1,6 +1,6 @@
 import type { Banco } from "@jaa/banco";
 import {
-  LIMITE_PAGINA_NOTIFICACOES,
+  MAXIMO_NOTIFICACOES,
   consultaNotificacoesSchema,
   dadosNotificacaoAgendamentoSchema,
   marcarNotificacoesLidasEntradaSchema,
@@ -33,9 +33,9 @@ export function serializarNotificacao(registro: NotificacaoRegistro): Notificaca
 export async function listarNotificacoesDaIdentidade(banco: Banco, identidadeId: string, consulta: unknown): Promise<{ tipo: "ok"; pagina: PaginaNotificacoes } | DadosInvalidos> {
   const lida = consultaNotificacoesSchema.safeParse(consulta ?? {});
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Consulta inválida." };
-  const [linhas, naoLidas] = await Promise.all([listarNotificacoes(banco, identidadeId, LIMITE_PAGINA_NOTIFICACOES + 1, lida.data.antesDe), contarNaoLidas(banco, identidadeId)]);
-  const itens = linhas.slice(0, LIMITE_PAGINA_NOTIFICACOES);
-  return { tipo: "ok", pagina: { itens: itens.map(serializarNotificacao), naoLidas, proximoCursor: linhas.length > LIMITE_PAGINA_NOTIFICACOES ? (itens.at(-1)?.id ?? null) : null } };
+  // A central inteira numa resposta: a retenção garante que não há mais que MAXIMO_NOTIFICACOES.
+  const [itens, naoLidas] = await Promise.all([listarNotificacoes(banco, identidadeId, MAXIMO_NOTIFICACOES, lida.data.antesDe), contarNaoLidas(banco, identidadeId)]);
+  return { tipo: "ok", pagina: { itens: itens.map(serializarNotificacao), naoLidas, proximoCursor: null } };
 }
 
 export async function marcarNotificacoesLidas(banco: Banco, identidadeId: string, entrada: unknown): Promise<{ tipo: "ok"; naoLidas: number } | DadosInvalidos> {

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Notificacao } from "@jaa/contratos";
+import { TEXTO_RETENCAO_NOTIFICACOES, type Notificacao } from "@jaa/contratos";
 import { useState } from "react";
 import { Folha } from "@/components/ui/folha";
 import { IconeSino } from "@/components/ui/icones";
@@ -16,7 +16,9 @@ type Avisos = ReturnType<typeof useNotificacoes>;
  * AVISOS DO JAAA — o sino com o número de não lidos e a lista. Avisos são do próprio Jaaa (novo
  * agendamento, reagendado, cancelado, lembrete): nunca aparecem como mensagem de alguém na conversa.
  * Abrir a lista marca tudo como lido; tocar num aviso abre o detalhe do agendamento, do lado de quem
- * recebeu (cliente ou profissional), com as ações que o servidor permitir.
+ * recebeu (cliente ou profissional), com as ações que o servidor permitir. Avisos RECENTES: o servidor
+ * guarda as 20 mais novas por até 30 dias (a lista vem inteira, sem paginação), e a política fica dita
+ * numa linha discreta no rodapé.
  */
 export function SinoAvisos({ avisos, compacto = false }: { avisos: Avisos; compacto?: boolean }) {
   const [aberta, setAberta] = useState(false);
@@ -78,6 +80,9 @@ export function SinoAvisos({ avisos, compacto = false }: { avisos: Avisos; compa
               ))}
             </ul>
           )}
+          <p data-politica-avisos className="mt-3 border-t border-borda pt-3 text-center text-xs text-conteudo-suave">
+            {TEXTO_RETENCAO_NOTIFICACOES}
+          </p>
         </Folha>
       )}
 

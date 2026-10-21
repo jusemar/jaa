@@ -13,6 +13,7 @@ import { criarProvedorMapbox } from "./features/entregas/lib/provedores/provedor
 import { iniciarRotinaDespacho } from "./features/entregas/lib/rotina-despacho.js";
 import { iniciarRotinaVisitantes } from "./features/visitantes/lib/rotina-visitantes.js";
 import { iniciarRotinaLembretes } from "./features/agendamentos/lib/rotina-lembretes.js";
+import { iniciarRotinaRetencaoNotificacoes } from "./features/notificacoes/lib/rotina-retencao-notificacoes.js";
 import { criarCanalEventosPedidos } from "./features/pedidos/lib/eventos-pedidos.js";
 import { NOMES_VARIAVEIS_ARMAZENAMENTO, carregarAmbiente, situacaoArmazenamentoPrivado, situacaoArmazenamentoPublico } from "./lib/ambiente.js";
 import { criarArmazenamento, criarArmazenamentoPrivado } from "./lib/armazenamento/criar-armazenamento.js";
@@ -113,6 +114,16 @@ const rotinaLembretes = iniciarRotinaLembretes({
 void rotinaLembretes.executarAgora();
 
 /*
+ * Central de notificações = avisos recentes: 20 por destinatário, por até 30 dias. A gravação já mantém
+ * as 20; esta rotina apaga o que passou dos 30 dias (no banco), mesmo sem ninguém abrir a central.
+ */
+const rotinaRetencaoNotificacoes = iniciarRotinaRetencaoNotificacoes({
+  banco: conexao.banco,
+  aoFalhar: (erro) => servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao aplicar a retenção das notificações"),
+});
+void rotinaRetencaoNotificacoes.executarAgora();
+
+/*
  * PUSH no celular: outro assinante dos avisos que o Jaaa já dá (nova mensagem, agendamento, lembrete).
  * Desligado por padrão (PUSH_ENTREGA=desativado): nenhuma chamada externa até ser configurado.
  */
@@ -131,6 +142,7 @@ servidor.addHook("onClose", async () => {
   rotinaDespacho.encerrar();
   rotinaVisitantes.encerrar();
   rotinaLembretes.encerrar();
+  rotinaRetencaoNotificacoes.encerrar();
   await servicoPush?.encerrar();
   await conexao.encerrar();
 });

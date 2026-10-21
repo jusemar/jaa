@@ -1,4 +1,4 @@
-import type { Notificacao } from "@jaa/contratos";
+import { MAXIMO_NOTIFICACOES, type Notificacao } from "@jaa/contratos";
 
 /*
  * Lista de avisos na tela: a página da API mais o que chega em tempo real. Puro e testável. O MESMO
@@ -10,9 +10,15 @@ export type EstadoNotificacoes = { itens: Notificacao[]; naoLidas: number };
 
 export const estadoVazio: EstadoNotificacoes = { itens: [], naoLidas: 0 };
 
+/**
+ * A nova entra no topo; como no servidor (que APAGOU a mais antiga ao gravar a 21ª), a tela fica com
+ * as 20 mais recentes — e a que saiu, se não estava lida, deixa de contar.
+ */
 export function receberNotificacao(estado: EstadoNotificacoes, nova: Notificacao): EstadoNotificacoes {
   if (estado.itens.some((item) => item.id === nova.id)) return estado;
-  return { itens: [nova, ...estado.itens], naoLidas: estado.naoLidas + (nova.lida ? 0 : 1) };
+  const todas = [nova, ...estado.itens];
+  const saem = todas.slice(MAXIMO_NOTIFICACOES).filter((item) => !item.lida).length;
+  return { itens: todas.slice(0, MAXIMO_NOTIFICACOES), naoLidas: Math.max(0, estado.naoLidas + (nova.lida ? 0 : 1) - saem) };
 }
 
 export function marcarTodasLidas(estado: EstadoNotificacoes): EstadoNotificacoes {

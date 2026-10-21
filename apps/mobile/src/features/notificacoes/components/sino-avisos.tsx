@@ -1,4 +1,4 @@
-import type { Notificacao } from "@jaa/contratos";
+import { TEXTO_RETENCAO_NOTIFICACOES, type Notificacao } from "@jaa/contratos";
 import { useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,7 +14,8 @@ import { useNotificacoes } from "./provedor-notificacoes";
 /**
  * AVISOS DO JAAA — o sino da barra do topo, com o número de não lidos, e a lista. Abrir a lista marca
  * tudo como lido; tocar num aviso abre o detalhe do agendamento do lado de quem recebeu, com as ações
- * que o servidor permitir. Avisos nunca aparecem como mensagem de alguém na conversa.
+ * que o servidor permitir. Avisos nunca aparecem como mensagem de alguém na conversa. Avisos RECENTES:
+ * o servidor guarda as 20 mais novas por até 30 dias (sem paginação); a política fica no rodapé.
  */
 export function SinoAvisos() {
   const avisos = useNotificacoes();
@@ -64,6 +65,11 @@ export function SinoAvisos() {
               contentContainerStyle={estilos.lista}
               ListEmptyComponent={<EstadoVazio titulo="Nenhum aviso por aqui" descricao="Avisos de agendamentos (novos, reagendados, cancelados e lembretes) aparecem aqui." />}
               ItemSeparatorComponent={() => <View style={estilos.separador} />}
+              ListFooterComponent={
+                <Texto variante="pequeno" cor="conteudoSuave" style={estilos.politica}>
+                  {TEXTO_RETENCAO_NOTIFICACOES}
+                </Texto>
+              }
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
@@ -108,4 +114,5 @@ const estilos = StyleSheet.create({
   pressionado: { opacity: 0.7 },
   tituloAviso: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
   ponto: { backgroundColor: Cores.marca, borderRadius: 4, height: 8, width: 8 },
+  politica: { borderTopColor: Cores.borda, borderTopWidth: StyleSheet.hairlineWidth, marginTop: Espaco.tres, paddingTop: Espaco.tres, textAlign: "center" },
 });

@@ -59,13 +59,23 @@ export type Notificacao = z.infer<typeof notificacaoSchema>;
 
 export const LIMITE_PAGINA_NOTIFICACOES = 30;
 
+/*
+ * RETENÇÃO DA CENTRAL: avisos RECENTES, não histórico (o histórico é do agendamento). Por destinatário
+ * ficam só as 20 mais novas e nenhuma com mais de 30 dias — o que sai é APAGADO no servidor (lida ou
+ * não). Por isso a lista vem inteira numa resposta só, sem paginação.
+ */
+export const MAXIMO_NOTIFICACOES = 20;
+export const DIAS_RETENCAO_NOTIFICACOES = 30;
+export const TEXTO_RETENCAO_NOTIFICACOES = `Exibimos suas ${MAXIMO_NOTIFICACOES} notificações mais recentes, por até ${DIAS_RETENCAO_NOTIFICACOES} dias.`;
+
+// `antesDe` continua aceito (apps já instalados), mas não há mais o que buscar além da primeira resposta.
 export const consultaNotificacoesSchema = z.object({ antesDe: z.uuid().optional() }).strict();
 
 export const paginaNotificacoesSchema = z
   .object({
     itens: z.array(notificacaoSchema),
     naoLidas: z.number().int().min(0),
-    // Passe como `antesDe` para as mais antigas; null quando não houver mais.
+    // Sempre null desde a retenção (a resposta já traz todas); o campo fica pelos apps já instalados.
     proximoCursor: z.uuid().nullable(),
   })
   .strict();

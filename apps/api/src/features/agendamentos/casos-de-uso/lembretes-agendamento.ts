@@ -3,7 +3,7 @@ import { notificacoes } from "@jaa/banco/schema";
 import { LEMBRETES_AGENDAMENTO_MINUTOS } from "@jaa/contratos";
 import { inArray, sql } from "drizzle-orm";
 import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
-import type { NotificacaoRegistro } from "../../notificacoes/repositorios/repositorio-notificacoes.js";
+import { manterRecentes, type NotificacaoRegistro } from "../../notificacoes/repositorios/repositorio-notificacoes.js";
 import { publicarAvisos } from "../lib/avisos-agendamento.js";
 
 /*
@@ -23,7 +23,8 @@ import { publicarAvisos } from "../lib/avisos-agendamento.js";
  *   mais próximo: se o de 1 h já está na hora, o de 24 h não sai;
  * - a chave da ocorrência leva o INÍCIO: reagendou, o lembrete do horário antigo nunca mais casa, e o
  *   do novo horário é outra ocorrência;
- * - `ON CONFLICT DO NOTHING` na chave única: retry, duas voltas ou duas instâncias → um aviso só.
+ * - `ON CONFLICT DO NOTHING` na chave única: retry, duas voltas ou duas instâncias → um aviso só;
+ * - depois, a retenção da central (20 mais recentes, 30 dias) de cada destinatário que ganhou aviso.
  * `agora` vem de fora: a rotina usa o relógio; os testes, um instante escolhido.
  */
 
@@ -75,5 +76,7 @@ export async function processarLembretes({ banco, eventosMensagens }: { banco: B
     .from(notificacoes)
     .where(inArray(notificacoes.id, resultado.rows.map((linha) => linha.id)));
   publicarAvisos(eventosMensagens, criadas);
+  // Uma transação curta por destinatário (a trava da retenção vale até o commit dela).
+  for (const identidadeId of new Set(criadas.map((criada) => criada.identidadeId))) await banco.transaction((transacao) => manterRecentes(transacao, identidadeId));
   return criadas;
 }
