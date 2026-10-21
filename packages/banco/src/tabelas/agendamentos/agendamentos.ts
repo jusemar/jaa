@@ -18,10 +18,10 @@ export const papelNoAgendamento = pgEnum("papel_no_agendamento", ["cliente", "pr
 /**
  * AGENDAMENTO JAA: um cliente reservou um horário de um SERVIÇO OFERECIDO de um Perfil Profissional.
  *
- * - O horário é do PERFIL inteiro (a pessoa): dois agendamentos não-cancelados do mesmo perfil nunca se
- *   cruzam, contando o intervalo da agenda depois de cada um — garantido pelo TRIGGER
- *   `agendamentos_sem_conflito` (migration 0054), que trava a linha do perfil antes de conferir, então
- *   duas confirmações simultâneas nunca gravam horários que se cruzam;
+ * - O horário é da AGENDA inteira (hoje, a pessoa): dois agendamentos não-cancelados da mesma agenda
+ *   nunca se cruzam, contando o intervalo da agenda depois de cada um — garantido pelo TRIGGER
+ *   `agendamentos_sem_conflito` (0054; pela agenda desde a 0067), que trava a linha da agenda antes de
+ *   conferir, então duas confirmações simultâneas nunca gravam horários que se cruzam;
  * - SNAPSHOT do que foi contratado (nome do serviço e da atividade, preço, duração, fuso): o histórico
  *   não muda quando o profissional edita o serviço;
  * - FKs RESTRICT: serviço, perfil e cliente com agendamento não somem por cascata — o histórico fica.
@@ -35,7 +35,7 @@ export const agendamentos = pgTable(
     perfilId: uuid()
       .notNull()
       .references(() => perfisProfissionais.id, { onDelete: "restrict" }),
-    // A agenda da identidade dona do perfil (0065/0066). Gravada junto com perfil_id; o domínio ainda LÊ por perfil_id.
+    // A agenda da identidade dona do perfil (0065/0066): é por ela que o domínio da agenda lê e confere; perfil_id segue gravado (transição).
     agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "restrict" }),
     servicoOferecidoId: uuid().notNull(),
     clienteIdentidadeId: uuid()

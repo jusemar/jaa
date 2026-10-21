@@ -42,6 +42,8 @@ async function comServidor<T>(executar: (cliente: Client) => Promise<T>): Promis
 
 export interface BancoParcial {
   cliente: Client;
+  // Para abrir mais conexões ao mesmo banco (testes de concorrência). Nunca impressa.
+  url: string;
   /** Aplica as migrations seguintes, até `tag` (inclusive) ou até a última. */
   migrarAte: (tag?: string) => Promise<void>;
 }
@@ -74,7 +76,7 @@ export function criarGerenciadorDeBancos() {
       const cliente = new Client({ connectionString: url.toString() });
       await cliente.connect();
       clientes.push(cliente);
-      return { cliente, migrarAte };
+      return { cliente, url: url.toString(), migrarAte };
     },
     async apagarTodos() {
       for (const cliente of clientes) await cliente.end().catch(() => undefined);

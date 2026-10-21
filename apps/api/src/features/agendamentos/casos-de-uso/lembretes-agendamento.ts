@@ -8,14 +8,15 @@ import { publicarAvisos } from "../lib/avisos-agendamento.js";
 
 /*
  * LEMBRETES ANTES DO ATENDIMENTO — avisos do Jaaa para o CLIENTE (o profissional já tem a Agenda e
- * recebe os avisos de novo/reagendado/cancelado). Quais lembretes valem é escolha do profissional
- * (`configuracoes_agenda.lembretes_minutos`; sem linha, os padrões 24 h e 1 h).
+ * recebe os avisos de novo/reagendado/cancelado). Quais lembretes valem é escolha de quem tem a AGENDA
+ * (`configuracoes_agenda.lembretes_minutos` da agenda do agendamento; sem linha, os padrões 24 h e 1 h);
+ * o nome no aviso é o da identidade dona da agenda.
  *
  * Tudo é decidido NUM comando só, no banco, com o estado de AGORA:
  * - só agendamento `confirmado` e que ainda não começou (cancelado, concluído e "não compareceu" nunca
  *   recebem; o próprio comando é a revalidação);
  * - o momento do lembrete é o INSTANTE do início menos os minutos (24 h = 1440 min reais, sem conta de
- *   relógio local); o texto mostra dia e hora no fuso do atendimento;
+ *   relógio local); o texto mostra dia e hora no fuso do atendimento (o gravado nele na confirmação);
  * - só se o horário atual já estava marcado naquele momento: agendado (ou reagendado) a 3 h do início
  *   não recebe "faltam 24 horas";
  * - atrasado (API fora do ar), o lembrete só vale até 1/4 da sua antecedência depois do momento certo
@@ -49,9 +50,9 @@ export async function processarLembretes({ banco, eventosMensagens }: { banco: B
         'minutosAntes', lembrete.minutos
       )
     from agendamentos agendamento
-    join perfis_profissionais perfil on perfil.id = agendamento.perfil_id
-    join identidades profissional on profissional.id = perfil.identidade_id
-    left join configuracoes_agenda configuracao on configuracao.perfil_id = agendamento.perfil_id
+    join agendas agenda on agenda.id = agendamento.agenda_id
+    join identidades profissional on profissional.id = agenda.identidade_id
+    left join configuracoes_agenda configuracao on configuracao.agenda_id = agendamento.agenda_id
     cross join lateral unnest(coalesce(configuracao.lembretes_minutos, ${padrao})) as lembrete(minutos)
     where agendamento.status = 'confirmado'
       and agendamento.inicio > ${instante}::timestamptz

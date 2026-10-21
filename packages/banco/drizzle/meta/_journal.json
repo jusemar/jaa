@@ -470,6 +470,13 @@
       "when": 1792553731158,
       "tag": "0066_agendas_escrita_dupla",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1792557278856,
+      "tag": "0067_agenda_conflito_card_por_agenda",
+      "breakpoints": true
     }
   ]
 }

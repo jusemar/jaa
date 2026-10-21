@@ -15,18 +15,18 @@ import {
   inserirAgendamento,
   nomesDasIdentidades,
   registrarEvento,
-  travarPerfil,
+  travarAgenda,
   type AgendamentoRegistro,
 } from "../repositorios/repositorio-agendamentos.js";
 
 /*
  * CONFIRMAR AGENDAMENTO — o único momento em que um agendamento nasce.
  *
- * Nada do que o cliente viu antes vale como prova. Dentro de UMA transação, com a linha do PERFIL
- * travada (confirmações do mesmo profissional em fila), o servidor:
+ * Nada do que o cliente viu antes vale como prova. Dentro de UMA transação, com a linha da AGENDA
+ * travada (confirmações da mesma agenda em fila), o servidor:
  * 1. relê o serviço: perfil ativo, atividade com "Permitir agendamento", catálogo e serviço ativos;
  * 2. recalcula os horários livres daquela data com o MESMO motor da consulta pública (grade, duração,
- *    bloqueios, antecedência, janela e os agendamentos que já existem do perfil inteiro, com intervalo);
+ *    bloqueios, antecedência, janela e os agendamentos que já existem na agenda inteira, com intervalo);
  * 3. só grava se o início pedido ainda estiver entre eles, com o SNAPSHOT do serviço.
  * O banco ainda confere o conflito sozinho (trigger `agendamentos_sem_conflito`): se algo escapar daqui,
  * a gravação é recusada e vira "horário indisponível".
@@ -170,7 +170,7 @@ async function confirmar(
     const gravado = await banco.transaction(async (transacao): Promise<{ criadoId: string; aviso: Awaited<ReturnType<typeof avisarParte>> } | { repetida: AgendamentoRegistro } | null> => {
       const antes = await buscarServicoAgendavel(transacao, profissionalIdentidadeId, servicoId);
       if (!antes) return null;
-      await travarPerfil(transacao, antes.perfilId);
+      await travarAgenda(transacao, antes.agendaId);
       // Duplo clique: a MESMA tentativa pode ter acabado de ser gravada por quem estava na frente da fila.
       const irma = await buscarAgendamentoPorTentativa(transacao, clienteIdentidadeId, idCliente);
       if (irma) return { repetida: irma };

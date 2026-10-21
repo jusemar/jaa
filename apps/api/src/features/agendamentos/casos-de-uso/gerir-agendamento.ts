@@ -28,8 +28,8 @@ import {
   listarAgendamentosDoLado,
   listarHistorico,
   registrarEvento,
+  travarAgenda,
   travarAgendamento,
-  travarPerfil,
   type AgendamentoComPartes,
   type Executor,
 } from "../repositorios/repositorio-agendamentos.js";
@@ -268,8 +268,8 @@ export async function reagendarAgendamento(dependencias: DependenciasCard, lado:
     if (!podeAlterarAgendamento(agendamento, lado.papel, agora)) throw new Interromper({ tipo: "prazo-encerrado" });
     // Mesmo horário de agora: nada a trocar (repetição do mesmo pedido).
     if (agendamento.inicio.getTime() === novoInicio.getTime()) return false;
-    // Mesma fila das confirmações: perfil travado, depois a conferência (o agendamento já está travado).
-    await travarPerfil(transacao, agendamento.perfilId);
+    // Mesma fila das confirmações: agenda travada, depois a conferência (o agendamento já está travado).
+    await travarAgenda(transacao, agendamento.agendaId);
     const servico = await buscarServicoAgendavel(transacao, profissional.identidadeId, agendamento.servicoOferecidoId);
     if (!servico) throw new Interromper({ tipo: "horario-indisponivel", mensagem: "Este serviço não está recebendo agendamentos no momento." });
     const contratado = { ...servico, duracaoMinutos: agendamento.duracaoMinutos };

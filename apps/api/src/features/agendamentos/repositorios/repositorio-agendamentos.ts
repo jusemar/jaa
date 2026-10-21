@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, perfisProfissionais, servicosPerfil } from "@jaa/banco/schema";
+import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, servicosPerfil } from "@jaa/banco/schema";
 import type { EventoAgendamento, PapelNoAgendamento } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -23,10 +23,7 @@ const profissional = alias(identidades, "profissional");
  * OCUPAÇÕES da AGENDA (todas as atividades dela — hoje, a pessoa) num intervalo de instantes: os
  * agendamentos que ainda prendem horário (todos menos `cancelado`). Sem o intervalo — quem soma é o motor.
  * `ignorarAgendamentoId`: no reagendamento, o próprio agendamento não ocupa o horário que vai trocar.
- *
- * COMPATIBILIDADE TEMPORÁRIA: o trigger `agendamentos_sem_conflito` (a palavra final) ainda confere e
- * trava por perfil_id. Dá o mesmo resultado porque, hoje, cada perfil tem exatamente a agenda da sua
- * identidade e a escrita dupla mantém os dois coerentes; o trigger passa para a agenda na próxima fase.
+ * A palavra final é do trigger `agendamentos_sem_conflito`, que confere pela mesma agenda (0067).
  */
 export async function listarOcupacoesDaAgenda(banco: Executor, agendaId: string, de: Date, ate: Date, ignorarAgendamentoId?: string): Promise<Array<{ inicio: Date; fim: Date }>> {
   return banco
@@ -43,9 +40,13 @@ export async function listarOcupacoesDaAgenda(banco: Executor, agendaId: string,
     );
 }
 
-// A mesma linha que o trigger de conflito trava (ainda o perfil): confirmações do mesmo prestador em fila.
-export async function travarPerfil(transacao: Transacao, perfilId: string): Promise<void> {
-  await transacao.select({ id: perfisProfissionais.id }).from(perfisProfissionais).where(eq(perfisProfissionais.id, perfilId)).for("update");
+/**
+ * A mesma linha que o trigger de conflito trava: a AGENDA. Confirmações e reagendamentos da mesma agenda
+ * ficam em fila (a conferência de quem vem depois enxerga o que o anterior gravou); agendas diferentes
+ * não se esperam.
+ */
+export async function travarAgenda(transacao: Transacao, agendaId: string): Promise<void> {
+  await transacao.select({ id: agendas.id }).from(agendas).where(eq(agendas.id, agendaId)).for("update");
 }
 
 export async function inserirAgendamento(

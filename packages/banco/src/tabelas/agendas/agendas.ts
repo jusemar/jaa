@@ -12,7 +12,7 @@ import { identidades } from "../identidades/identidades.js";
  * agenda da identidade — a que já existir ou uma nova com o id do perfil (0066 e o servidor). A
  * relação verdadeira é PELA IDENTIDADE (perfil.identidade_id = agenda.identidade_id), nunca pela
  * igualdade dos ids. As tabelas da agenda gravam `perfil_id` E `agenda_id` (obrigatório, e o trigger
- * `agenda_e_perfil_da_mesma_identidade` confere o dono); o domínio ainda LÊ por `perfil_id`.
+ * `agenda_e_perfil_da_mesma_identidade` confere o dono). O núcleo da agenda (motor, ocupação, conflito, card, lembretes) é por `agenda_id`.
  *
  * - Uma agenda por identidade, por enquanto (`agendas_identidade_unico`). Tudo referencia a AGENDA
  *   (nunca a identidade direto), então várias agendas por identidade é só tirar este índice;
