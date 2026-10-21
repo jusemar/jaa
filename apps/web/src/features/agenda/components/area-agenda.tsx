@@ -3,19 +3,28 @@
 import { somarDias, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
 import { useCallback, useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
-import { IconeLixeira, IconeSetaBaixo } from "@/components/ui/icones";
-import { Aviso, Botao, BotaoIcone, Cartao, Carregando, CampoTexto, EstadoVazio, Selo } from "@/components/ui/primitivos";
-import { AreaAgendamentos, FolhaAgendamento } from "@/features/agendamentos/components/area-agendamentos";
-import { ROTULO_STATUS_AGENDAMENTO, TOM_STATUS } from "@/features/agendamentos/lib/apresentacao-agendamentos";
+import { IconeInformacao, IconeLixeira, IconeMais, IconeSetaBaixo } from "@/components/ui/icones";
+import { Aviso, Botao, BotaoIcone, Carregando, CampoTexto } from "@/components/ui/primitivos";
+import { FolhaAgendamento } from "@/features/agendamentos/components/area-agendamentos";
 import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
-import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
+import { usePerfilProfissionalDoDono } from "@/features/profissional/hooks/use-perfil-profissional-do-dono";
 import { adicionarBloqueioAgenda, removerBloqueioAgenda } from "@/features/profissional/lib/api-perfil-profissional";
 import { abrirAgendarCliente, ouvirAgendamentoCriado } from "@/features/agendar/lib/abrir-agendar";
 import { buscarAgendaDoDia, buscarResumoDoMes } from "../lib/api-agenda";
 import { ConfiguracaoAgenda, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
-import { arrumarDia, linhaServico, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
+import { arrumarDia, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
+import { ListaAgenda } from "./lista-agenda";
+import { AbasAgenda, CabecalhoAgenda, CartaoAgenda, LinhaAgendamento, VazioAgenda } from "./visual-agenda";
 
-type Modo = "dia" | "proximos" | "mes";
+type Modo = "dia" | "proximos" | "mes" | "anteriores";
+
+// Visões da operação: o dia, os próximos, o mês e o histórico (anteriores) — como no protótipo aprovado.
+const MODOS: ReadonlyArray<readonly [Modo, string]> = [
+  ["dia", "Dia"],
+  ["proximos", "Próximos"],
+  ["mes", "Mês"],
+  ["anteriores", "Histórico"],
+];
 
 export type SecaoAgenda = "agenda" | ConfiguracaoDaAgenda;
 
@@ -28,12 +37,14 @@ export const SECOES_AGENDA: ReadonlyArray<{ id: SecaoAgenda; rotulo: string }> =
 ];
 
 /**
- * AGENDA — reservas e compromissos do profissional, separados do Perfil Profissional:
- * - Agenda: a operação do dia a dia (abre em HOJE): quem ele atende, quando, e o que está bloqueado;
+ * AGENDA — reservas e compromissos do profissional, separados do Perfil Profissional, na linguagem
+ * visual do protótipo aprovado (`visual-agenda.tsx`, só desta área):
+ * - Agenda: a operação — Dia (abre em HOJE), Próximos e Histórico (listas paginadas no servidor, do mais
+ *   tarde ao mais cedo) e Mês;
  * - Regras, Bloqueios e Lembretes: como a agenda recebe reservas (`ConfiguracaoAgenda`).
  * Serviços, preços e os horários de atendimento continuam em cada atividade (área Profissional).
- * Detalhe e ações de cada agendamento são os da gestão (as ações vêm do servidor); bloqueios usam as
- * mesmas rotas da configuração.
+ * Detalhe e ações de cada agendamento são os da gestão (as ações vêm do servidor), na MESMA folha que
+ * abre pela conversa; bloqueios usam as mesmas rotas da configuração.
  */
 export function AreaAgenda({ secaoInicial = "agenda", aoAbrirProfissional }: { secaoInicial?: SecaoAgenda | undefined; aoAbrirProfissional?: (() => void) | undefined }) {
   const [secao, setSecao] = useState<SecaoAgenda>(secaoInicial);
@@ -46,69 +57,68 @@ export function AreaAgenda({ secaoInicial = "agenda", aoAbrirProfissional }: { s
   }
 
   return (
-    <div data-area-agenda className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-xl font-bold text-conteudo">Agenda</h1>
-          <p className="text-sm text-conteudo-suave">Seus atendimentos e como você recebe reservas. Serviços e horários de atendimento ficam em cada atividade.</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {/* O profissional agenda um cliente (combinou direto com ele): começa escolhendo quem. */}
-          <Botao data-agendar-cliente onClick={() => abrirAgendarCliente(null)}>
-            + Agendar
+    <div data-area-agenda className="flex flex-col gap-6">
+      <CabecalhoAgenda
+        titulo="Agenda"
+        subtitulo="Seus atendimentos e como você recebe reservas. Serviços e horários de atendimento ficam em cada atividade."
+        acao={
+          // O profissional agenda um cliente (combinou direto com ele): começa escolhendo quem.
+          <Botao data-agendar-cliente className="sm:!min-h-10" onClick={() => abrirAgendarCliente(null)}>
+            <IconeMais className="h-4 w-4" /> Agendar
           </Botao>
-        </div>
-      </header>
+        }
+      />
 
-      <div role="tablist" aria-label="Seções da Agenda" className="-mx-1 flex overflow-x-auto border-b border-borda">
-        {SECOES_AGENDA.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            data-secao-agenda={item.id}
-            aria-selected={secao === item.id}
-            onClick={() => setSecao(item.id)}
-            className={`flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-sm ${
-              secao === item.id ? "border-marca font-bold text-conteudo" : "border-transparent text-conteudo-suave hover:text-conteudo"
-            }`}
-          >
-            {item.rotulo}
-          </button>
-        ))}
-      </div>
+      <AbasAgenda rotulo="Seções da Agenda" larga opcoes={SECOES_AGENDA.map((item) => [item.id, item.rotulo] as const)} valor={secao} aoMudar={setSecao} />
 
       {secao !== "agenda" && <ConfiguracaoAgenda parte={secao} aoAbrirProfissional={aoAbrirProfissional} />}
 
       {secao === "agenda" && (
-      <div role="tablist" aria-label="Como ver a agenda" className="flex gap-2">
-        {(
-          [
-            ["dia", "Dia"],
-            ["proximos", "Próximos"],
-            ["mes", "Mês"],
-          ] as const
-        ).map(([valor, rotulo]) => (
-          <button
-            key={valor}
-            type="button"
-            role="tab"
-            aria-selected={modo === valor}
-            onClick={() => setModo(valor)}
-            className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium sm:min-h-9 ${
-              modo === valor ? "border-marca bg-marca-suave text-marca" : "border-borda bg-superficie text-conteudo-suave hover:text-conteudo"
-            }`}
-          >
-            {rotulo}
-          </button>
-        ))}
-      </div>
+        <>
+          <LinhaDaJanela aoAbrirRegras={() => setSecao("regras")} />
+          <AbasAgenda rotulo="Como ver a agenda" larga opcoes={MODOS} valor={modo} aoMudar={setModo} />
+          {modo === "dia" && <VisaoDoDia data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
+          {modo === "proximos" && <ListaAgenda key="proximos" situacao="proximos" />}
+          {modo === "anteriores" && <ListaAgenda key="anteriores" situacao="anteriores" />}
+          {modo === "mes" && <VisaoDoMes dataInicial={data} aoAbrirDia={abrirDia} />}
+        </>
       )}
-
-      {secao === "agenda" && modo === "dia" && <VisaoDoDia data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
-      {secao === "agenda" && modo === "proximos" && <AreaAgendamentos papel="profissional" titulo="Próximos atendimentos" descricao="Do mais cedo ao mais tarde. Em Anteriores, os que já passaram ou foram cancelados." />}
-      {secao === "agenda" && modo === "mes" && <VisaoDoMes dataInicial={data} aoAbrirDia={abrirDia} />}
     </div>
+  );
+}
+
+/**
+ * Uma linha só com o que LIMITA o cliente (até quando marca e em quais atividades), para ninguém achar
+ * que a agenda quebrou porque os dias depois do limite estão cinza. Leitura do perfil e do "hoje" do
+ * servidor; a regra continua sendo a do servidor.
+ */
+function LinhaDaJanela({ aoAbrirRegras }: { aoAbrirRegras: () => void }) {
+  const { perfil } = usePerfilProfissionalDoDono();
+  const [hoje, setHoje] = useState<string | null>(null);
+  useEffect(() => {
+    let ativo = true;
+    void buscarAgendaDoDia().then((resposta) => ativo && resposta.ok && setHoje(resposta.dados.hoje));
+    return () => {
+      ativo = false;
+    };
+  }, []);
+  if (!perfil || !hoje) return null;
+  const recebendo = perfil.atividades.filter((atividade) => atividade.permiteAgendamento);
+  const ultima = somarDias(hoje, perfil.agenda.janelaMaximaDias);
+  return (
+    <button type="button" data-linha-janela onClick={aoAbrirRegras} className="flex items-start gap-2 rounded-xl border border-borda bg-superficie px-4 py-3 text-left text-sm text-conteudo hover:border-marca/40">
+      <IconeInformacao className="mt-0.5 h-4 w-4 shrink-0 text-marca" aria-hidden="true" />
+      <span className="min-w-0">
+        {recebendo.length > 0 && perfil.ativo ? (
+          <>
+            Clientes podem marcar até <b>{`${ultima.slice(8, 10)}/${ultima.slice(5, 7)}`}</b> ({perfil.agenda.janelaMaximaDias} dias à frente) em {recebendo.map((atividade) => atividade.nome).join(" e ")}.
+          </>
+        ) : (
+          <>Nenhuma atividade está recebendo agendamentos agora.</>
+        )}{" "}
+        <span className="font-medium text-marca-forte">Regras</span>
+      </span>
+    </button>
   );
 }
 
@@ -144,22 +154,23 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
   const { diaInteiro, itens } = arrumarDia(agenda);
   const ehHoje = agenda.data === agenda.hoje;
   const vazio = agenda.agendamentos.length === 0;
+  const seta = "grid h-11 w-11 shrink-0 place-items-center rounded-lg text-conteudo hover:bg-superficie-suave sm:h-9 sm:w-9";
 
   return (
     <section aria-labelledby="titulo-do-dia" className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <BotaoIcone aria-label="Dia anterior" onClick={() => aoMudarData(somarDias(agenda.data, -1))}>
-          <IconeSetaBaixo className="h-4 w-4 rotate-90" />
-        </BotaoIcone>
-        <h2 id="titulo-do-dia" data-titulo-dia className="min-w-0 flex-1 text-center text-base font-bold text-conteudo first-letter:uppercase">
-          {tituloDoDia(agenda.data, agenda.hoje)}
-        </h2>
-        <BotaoIcone aria-label="Próximo dia" onClick={() => aoMudarData(somarDias(agenda.data, 1))}>
-          <IconeSetaBaixo className="h-4 w-4 -rotate-90" />
-        </BotaoIcone>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <CartaoAgenda className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-1">
+          <button type="button" aria-label="Dia anterior" className={seta} onClick={() => aoMudarData(somarDias(agenda.data, -1))}>
+            <IconeSetaBaixo className="h-4 w-4 rotate-90" />
+          </button>
+          <h2 id="titulo-do-dia" data-titulo-dia className="fonte-display min-w-0 flex-1 text-center text-base font-bold text-conteudo first-letter:uppercase sm:min-w-48">
+            {tituloDoDia(agenda.data, agenda.hoje)}
+          </h2>
+          <button type="button" aria-label="Próximo dia" className={seta} onClick={() => aoMudarData(somarDias(agenda.data, 1))}>
+            <IconeSetaBaixo className="h-4 w-4 -rotate-90" />
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           {!ehHoje && (
             <Botao aparencia="discreto" onClick={() => aoMudarData(agenda.hoje)}>
               Voltar para hoje
@@ -167,21 +178,16 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
           )}
           <label className="flex items-center gap-2 text-sm text-conteudo-suave">
             <span className="sr-only">Ir para a data</span>
-            <input type="date" value={agenda.data} onChange={(evento) => evento.target.value && aoMudarData(evento.target.value)} className="min-h-11 rounded-jaa-compacto border border-borda bg-superficie px-2 text-sm text-conteudo sm:min-h-9" />
+            <input type="date" value={agenda.data} onChange={(evento) => evento.target.value && aoMudarData(evento.target.value)} className="min-h-11 rounded-lg border border-borda bg-superficie px-2 text-sm text-conteudo sm:min-h-9" />
           </label>
         </div>
-        {!bloqueando && (
-          <Botao aparencia="secundario" onClick={() => setBloqueando(true)}>
-            Bloquear horário
-          </Botao>
-        )}
-      </div>
+      </CartaoAgenda>
 
       {bloqueando && <FormularioBloqueio data={agenda.data} aoFechar={() => setBloqueando(false)} aoBloquear={() => void carregar()} />}
 
       {diaInteiro.map((bloqueio) => (
-        <div key={bloqueio.id} data-bloqueio-dia className="flex items-center justify-between gap-2 rounded-jaa-compacto border border-aviso/30 bg-aviso/5 p-3">
-          <span className="text-sm font-medium text-aviso">{textoBloqueio(bloqueio)}</span>
+        <div key={bloqueio.id} data-bloqueio-dia className="flex items-center gap-3 rounded-xl bg-perigo/10 px-4 py-3 text-sm text-perigo">
+          <span className="min-w-0 flex-1 font-medium">Bloqueado: {textoBloqueio(bloqueio)}</span>
           <BotaoIcone aria-label={`Remover: ${textoBloqueio(bloqueio)}`} title="Remover bloqueio" onClick={() => void remover(bloqueio)}>
             <IconeLixeira className="h-4 w-4" />
           </BotaoIcone>
@@ -189,9 +195,9 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
       ))}
 
       {vazio && diaInteiro.length === 0 && (
-        <EstadoVazio
-          titulo={ehHoje ? "Nenhum agendamento para hoje" : "Nenhum agendamento neste dia"}
-          descricao="Quando um cliente marcar, o horário aparece aqui."
+        <VazioAgenda
+          titulo={ehHoje ? "Nenhum atendimento hoje" : "Nenhum atendimento neste dia"}
+          texto="Quando um cliente marcar, o horário aparece aqui."
           // O dia seguinte já está na seta "›" logo acima: aqui, só o caminho para o que vem.
           acao={
             <Botao aparencia="secundario" onClick={aoVerProximos}>
@@ -202,29 +208,20 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
       )}
 
       {itens.length > 0 && (
-        <ol className="flex flex-col gap-2" aria-label="Atendimentos e bloqueios do dia">
+        <ol className="flex flex-col gap-3" aria-label="Atendimentos e bloqueios do dia">
           {itens.map((item) =>
             item.tipo === "agendamento" ? (
               <li key={item.agendamento.id}>
-                <button type="button" data-agendamento-agenda={item.agendamento.id} onClick={() => setAbertoId(item.agendamento.id)} className="block w-full text-left">
-                  <Cartao className={`flex items-start gap-4 p-4 hover:bg-realce ${item.agendamento.status === "cancelado" ? "opacity-60" : ""}`}>
-                    <span className="w-14 shrink-0 text-base font-bold text-conteudo">{item.agendamento.hora}</span>
-                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="truncate font-bold text-conteudo">{item.agendamento.cliente.nomeExibicao}</span>
-                      <span className="text-sm text-conteudo-suave">{linhaServico(item.agendamento, formatarPrecoCentavos)}</span>
-                    </span>
-                    <Selo tom={TOM_STATUS[item.agendamento.status]}>{ROTULO_STATUS_AGENDAMENTO[item.agendamento.status]}</Selo>
-                  </Cartao>
-                </button>
+                <LinhaAgendamento agendamento={item.agendamento} aoAbrir={() => setAbertoId(item.agendamento.id)} />
               </li>
             ) : (
-              <li key={item.bloqueio.id} data-bloqueio-horario className="flex items-center gap-4 rounded-jaa-compacto border border-dashed border-borda bg-superficie-suave px-4 py-3">
-                <span className="w-14 shrink-0 text-sm font-bold text-conteudo-suave">{item.bloqueio.horaInicio}</span>
+              <li key={item.bloqueio.id} data-bloqueio-horario className="flex items-center gap-4 rounded-xl bg-perigo/5 px-4 py-3">
+                <span className="w-14 shrink-0 text-center">
+                  <span className="fonte-display block text-base font-bold leading-none text-perigo">{item.bloqueio.horaInicio}</span>
+                  <span className="mt-1 block text-xs text-conteudo-suave">até {item.bloqueio.horaFim}</span>
+                </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-sm font-medium text-conteudo">{textoBloqueio(item.bloqueio)}</span>
-                  <span className="text-xs text-conteudo-suave">
-                    {item.bloqueio.horaInicio}–{item.bloqueio.horaFim}
-                  </span>
+                  <span className="text-sm font-medium text-perigo">Bloqueado · {textoBloqueio(item.bloqueio)}</span>
                 </span>
                 <BotaoIcone aria-label={`Remover: ${textoBloqueio(item.bloqueio)} ${item.bloqueio.horaInicio}`} title="Remover bloqueio" onClick={() => void remover(item.bloqueio)}>
                   <IconeLixeira className="h-4 w-4" />
@@ -233,6 +230,14 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
             ),
           )}
         </ol>
+      )}
+
+      {!bloqueando && (
+        <div>
+          <Botao aparencia="discreto" onClick={() => setBloqueando(true)}>
+            Bloquear horário{ehHoje ? " hoje" : ""}
+          </Botao>
+        </div>
       )}
 
       {abertoId && <FolhaAgendamento papel="profissional" agendamentoId={abertoId} aoFechar={() => setAbertoId(null)} aoMudar={() => void carregar()} />}
@@ -261,7 +266,7 @@ function FormularioBloqueio({ data, aoFechar, aoBloquear }: { data: string; aoFe
   }
 
   return (
-    <Cartao>
+    <CartaoAgenda>
       <form
         aria-label="Bloquear horário"
         className="flex flex-col gap-3 p-4"
@@ -310,7 +315,7 @@ function FormularioBloqueio({ data, aoFechar, aoBloquear }: { data: string; aoFe
           </Botao>
         </div>
       </form>
-    </Cartao>
+    </CartaoAgenda>
   );
 }
 
@@ -349,52 +354,71 @@ function VisaoDoMes({ dataInicial, aoAbrirDia }: { dataInicial: string | null; a
   if (!resumo || (mes && resumo.mes !== mes)) return <Carregando texto="Carregando o mês…" />;
   const porDia = new Map(resumo.dias.map((dia) => [dia.data, dia]));
   const [ano, numero] = [Number(resumo.mes.slice(0, 4)), Number(resumo.mes.slice(5, 7))];
+  const seta = "grid h-11 w-11 place-items-center rounded-lg text-conteudo hover:bg-superficie-suave";
 
   return (
-    <section aria-label={rotuloMes({ ano, mes: numero })} className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <BotaoIcone aria-label="Mês anterior" onClick={() => setMes(mesVizinho(resumo.mes, -1))}>
-          <IconeSetaBaixo className="h-4 w-4 rotate-90" />
-        </BotaoIcone>
-        <h2 className="flex-1 text-center text-base font-bold text-conteudo">{rotuloMes({ ano, mes: numero })}</h2>
-        <BotaoIcone aria-label="Próximo mês" onClick={() => setMes(mesVizinho(resumo.mes, 1))}>
-          <IconeSetaBaixo className="h-4 w-4 -rotate-90" />
-        </BotaoIcone>
-      </div>
-      <div role="grid" className="grid grid-cols-7 gap-1 text-center">
-        {["D", "S", "T", "Q", "Q", "S", "S"].map((letra, posicao) => (
-          <span key={posicao} role="columnheader" className="text-xs font-medium text-conteudo-suave">
-            {letra}
-          </span>
-        ))}
-        {semanasDoMes({ ano, mes: numero })
-          .flat()
-          .map((data, posicao) => {
-            if (!data) return <span key={posicao} aria-hidden="true" />;
-            const dia = porDia.get(data);
-            const quantos = dia?.agendamentos ?? 0;
-            const bloqueado = dia?.bloqueio === "dia";
-            const rotulo = `${Number(data.slice(8, 10))}${quantos > 0 ? `, ${quantos} ${quantos === 1 ? "atendimento" : "atendimentos"}` : ""}${bloqueado ? ", bloqueado" : dia?.bloqueio === "parcial" ? ", com bloqueio" : ""}`;
-            return (
-              <button
-                key={data}
-                type="button"
-                role="gridcell"
-                data-dia-mes={data}
-                aria-label={rotulo}
-                onClick={() => aoAbrirDia(data)}
-                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-jaa-compacto border text-sm hover:bg-realce ${
-                  data === resumo.hoje ? "border-marca" : "border-transparent"
-                } ${bloqueado ? "bg-superficie-suave text-conteudo-suave line-through" : "text-conteudo"}`}
-              >
-                <span className={quantos > 0 ? "font-bold" : ""}>{Number(data.slice(8, 10))}</span>
-                {quantos > 0 && <span className="rounded-full bg-marca px-1.5 text-[10px] font-bold leading-4 text-marca-conteudo">{quantos}</span>}
-                {!quantos && dia?.bloqueio === "parcial" && <span className="h-1.5 w-1.5 rounded-full bg-aviso" aria-hidden="true" />}
-              </button>
-            );
-          })}
-      </div>
-      <p className="text-xs text-conteudo-suave">Número = atendimentos marcados. Riscado = dia bloqueado; ponto = bloqueio de horário. Toque num dia para ver.</p>
-    </section>
+    <CartaoAgenda className="flex flex-col gap-3 p-4">
+      <section aria-label={rotuloMes({ ano, mes: numero })} className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <button type="button" aria-label="Mês anterior" className={seta} onClick={() => setMes(mesVizinho(resumo.mes, -1))}>
+            <IconeSetaBaixo className="h-4 w-4 rotate-90" />
+          </button>
+          <h2 className="fonte-display text-base font-bold text-conteudo" aria-live="polite">
+            {rotuloMes({ ano, mes: numero })}
+          </h2>
+          <button type="button" aria-label="Próximo mês" className={seta} onClick={() => setMes(mesVizinho(resumo.mes, 1))}>
+            <IconeSetaBaixo className="h-4 w-4 -rotate-90" />
+          </button>
+        </div>
+        <div role="grid" className="grid grid-cols-7 gap-1 text-center">
+          {["D", "S", "T", "Q", "Q", "S", "S"].map((letra, posicao) => (
+            <span key={posicao} role="columnheader" className="text-xs font-medium text-conteudo-suave">
+              {letra}
+            </span>
+          ))}
+          {semanasDoMes({ ano, mes: numero })
+            .flat()
+            .map((data, posicao) => {
+              if (!data) return <span key={posicao} aria-hidden="true" />;
+              const dia = porDia.get(data);
+              const quantos = dia?.agendamentos ?? 0;
+              const bloqueado = dia?.bloqueio === "dia";
+              const parcial = dia?.bloqueio === "parcial";
+              const rotulo = `${Number(data.slice(8, 10))}${quantos > 0 ? `, ${quantos} ${quantos === 1 ? "atendimento" : "atendimentos"}` : ""}${bloqueado ? ", bloqueado" : parcial ? ", com bloqueio" : ""}`;
+              return (
+                <button
+                  key={data}
+                  type="button"
+                  role="gridcell"
+                  data-dia-mes={data}
+                  aria-label={rotulo}
+                  onClick={() => aoAbrirDia(data)}
+                  className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-sm transition hover:bg-superficie-suave ${data === resumo.hoje ? "ring-2 ring-ouro" : ""} ${
+                    bloqueado ? "bg-perigo/15 text-perigo" : parcial ? "bg-perigo/5 text-conteudo" : "text-conteudo"
+                  }`}
+                >
+                  <span className={quantos > 0 ? "font-bold" : ""}>{Number(data.slice(8, 10))}</span>
+                  {quantos > 0 && <span className="rounded-full bg-marca px-1.5 text-[10px] font-bold leading-4 text-marca-conteudo">{quantos}</span>}
+                </button>
+              );
+            })}
+        </div>
+        <ul aria-label="Legenda" className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-conteudo-suave">
+          <li className="flex items-center gap-2">
+            <span aria-hidden="true" className="rounded-full bg-marca px-1.5 text-[10px] font-bold leading-4 text-marca-conteudo">2</span> Atendimentos marcados
+          </li>
+          <li className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-3 w-3 rounded bg-perigo/15" /> Dia bloqueado
+          </li>
+          <li className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-3 w-3 rounded bg-perigo/5 ring-1 ring-perigo/20" /> Bloqueio em parte do dia
+          </li>
+          <li className="flex items-center gap-2">
+            <span aria-hidden="true" className="h-3 w-3 rounded ring-2 ring-ouro" /> Hoje
+          </li>
+        </ul>
+        <p className="text-xs text-conteudo-suave">Toque num dia para ver os atendimentos e bloquear horários.</p>
+      </section>
+    </CartaoAgenda>
   );
 }

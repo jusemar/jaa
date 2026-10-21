@@ -34,7 +34,7 @@ describe("configuração da Agenda em seções", () => {
     assert.deepEqual(SECOES_AGENDA.map((secao) => secao.id), ["agenda", "regras", "bloqueios", "lembretes"]);
     const area = fonte("./area-agenda.tsx");
     // A operação continua inteira: Dia (hoje), Próximos (com Anteriores), Mês e "+ Agendar".
-    for (const trecho of ['["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', "+ Agendar", "Em Anteriores", "Bloquear horário"]) assert.ok(area.includes(trecho), trecho);
+    for (const trecho of ['["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', '["anteriores", "Histórico"]', "data-agendar-cliente", "Bloquear horário"]) assert.ok(area.includes(trecho), trecho);
     assert.ok(area.includes("<ConfiguracaoAgenda parte={secao}"));
     assert.ok(!area.includes("aoConfigurar"), "nada de mandar a pessoa para o Perfil para configurar a agenda");
   });

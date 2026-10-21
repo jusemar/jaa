@@ -2,13 +2,13 @@ import { formatarDuracaoMinutos, type Agendamento, type DetalheAgendamento, type
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
-import { CampoTexto } from "@/components/ui/campo-texto";
 import { Aviso, Cartao, EstadoVazio, Secao, Selo } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { dataDoCampo, dataParaCampo, mascararData } from "@/features/pedidos/lib/paginacao-pedidos";
+import { Calendario } from "@/features/agendar/components/fluxo-agendar";
+import { chaveDoMes, mesesDoCalendario, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
-import { horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
+import { diasParaReagendar, horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
 import { ROTULO_ACAO, ROTULO_STATUS_AGENDAMENTO, TOM_STATUS, descreverEvento, outraParte, quandoAgendamento, textoCancelamento, textoPrazoAlteracao } from "../lib/apresentacao-agendamentos";
 
 type Situacao = "proximos" | "anteriores";
@@ -16,7 +16,7 @@ type Situacao = "proximos" | "anteriores";
 /**
  * AGENDAMENTOS de um LADO — as mesmas regras da Web: Próximos e Anteriores; tocar abre o detalhe NO
  * PRÓPRIO item (histórico e só as ações que o servidor permite agora). Confirmações pelo `Alert`, como
- * no resto do app; reagendar = nova data (DD/MM/AAAA) → horários livres → confirmar.
+ * no resto do app; reagendar = o MESMO calendário do agendar (dias com horário) → horários livres → confirmar.
  */
 export function AreaAgendamentos({ papel, titulo, descricao }: { papel: PapelNoAgendamento; titulo: string; descricao?: string }) {
   const [situacao, setSituacao] = useState<Situacao>("proximos");
@@ -215,12 +215,46 @@ function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {
 }
 
 function Reagendar({ papel, agendamento, aoReagendar, aoVoltar }: { papel: PapelNoAgendamento; agendamento: Agendamento; aoReagendar: (detalhe: DetalheAgendamento) => void; aoVoltar: () => void }) {
-  const [campoData, setCampoData] = useState(dataParaCampo(agendamento.data));
+  // Janela (hoje até hoje + janela, no fuso do profissional): vem da primeira resposta de dias.
+  const [janela, setJanela] = useState<{ primeiraData: string; ultimaData: string } | null>(null);
+  const [indiceMes, setIndiceMes] = useState(0);
+  // Dias com horário por mês (AAAA-MM); "erro" = não deu para verificar (o dia ainda pode ser tocado).
+  const [diasPorMes, setDiasPorMes] = useState<Record<string, Exclude<DiasComHorario, null>>>({});
+  // Sobe quando algo pode ter mudado a agenda (horário recusado): relê o mês.
+  const [releitura, setReleitura] = useState(0);
+  const [data, setData] = useState<string | null>(null);
   const [disponibilidade, setDisponibilidade] = useState<DisponibilidadeServico | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const data = dataDoCampo(campoData);
+
+  const meses = janela ? mesesDoCalendario(janela.primeiraData, janela.ultimaData) : [];
+  const indice = Math.min(indiceMes, Math.max(meses.length - 1, 0));
+  const mesVisivel = meses[indice];
+  // Antes da janela, o mês do próprio agendamento (é a primeira coisa que a pessoa quer ver).
+  const chaveMes = mesVisivel ? chaveDoMes(mesVisivel) : agendamento.data.slice(0, 7);
+  const chaveDias = `${chaveMes}|${releitura}`;
+  const dias: DiasComHorario = diasPorMes[chaveDias] ?? null;
+  const semJanela = janela === null;
+
+  useEffect(() => {
+    if (diasPorMes[chaveDias]) return;
+    let ativo = true;
+    void diasParaReagendar(papel, agendamento.id, chaveMes).then((resposta) => {
+      if (!ativo) return;
+      setDiasPorMes((atual) => ({ ...atual, [chaveDias]: resposta.ok ? new Set(resposta.dados.datas) : "erro" }));
+      if (!resposta.ok) return setErro(resposta.mensagem);
+      setErro(null);
+      if (!semJanela) return;
+      // Primeira resposta: guarda a janela e abre no mês do agendamento (se estiver nela).
+      const { primeiraData, ultimaData } = resposta.dados;
+      setJanela({ primeiraData, ultimaData });
+      setIndiceMes(Math.max(0, mesesDoCalendario(primeiraData, ultimaData).findIndex((mes) => chaveDoMes(mes) === agendamento.data.slice(0, 7))));
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [papel, agendamento.id, agendamento.data, chaveMes, chaveDias, diasPorMes, semJanela]);
 
   useEffect(() => {
     if (!data) return;
@@ -242,21 +276,20 @@ function Reagendar({ papel, agendamento, aoReagendar, aoVoltar }: { papel: Papel
   }, [papel, agendamento.id, data]);
 
   async function confirmar() {
-    if (!escolhido) return;
+    if (!escolhido || !data) return;
     setOcupado(true);
     const resposta = await reagendar(papel, agendamento.id, escolhido);
     setOcupado(false);
     if (resposta.ok) return aoReagendar(resposta.dados);
     setErro(resposta.mensagem);
-    // O horário pode ter sido ocupado nesse meio-tempo: a lista é relida.
-    if (data) {
-      const nova = await horariosParaReagendar(papel, agendamento.id, data);
-      if (nova.ok) setDisponibilidade(nova.dados);
-    }
+    // O horário pode ter sido ocupado nesse meio-tempo: o dia e o mês são relidos.
+    const nova = await horariosParaReagendar(papel, agendamento.id, data);
+    if (nova.ok) setDisponibilidade(nova.dados);
     setEscolhido(null);
+    setReleitura((atual) => atual + 1);
   }
 
-  const horarios = (disponibilidade?.horarios ?? []).filter((horario) => horario.inicio !== agendamento.inicio);
+  const horarios = (disponibilidade?.data === data ? disponibilidade.horarios : []).filter((horario) => horario.inicio !== agendamento.inicio);
 
   return (
     <View style={estilos.detalhe}>
@@ -264,10 +297,38 @@ function Reagendar({ papel, agendamento, aoReagendar, aoVoltar }: { papel: Papel
       <Texto cor="conteudoSuave">
         Agora: {quandoAgendamento(agendamento)}. O serviço continua o mesmo ({formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)}, {formatarPrecoCentavos(agendamento.servico.precoCentavos)}).
       </Texto>
-      <CampoTexto rotulo="Nova data" placeholder="DD/MM/AAAA" keyboardType="number-pad" maxLength={10} value={campoData} onChangeText={(texto) => setCampoData(mascararData(texto))} />
       {erro && <Aviso tom="erro">{erro}</Aviso>}
-      {data !== "" && disponibilidade && horarios.length === 0 && <Texto cor="conteudoSuave">Nenhum horário livre nesta data. Escolha outra.</Texto>}
-      {data !== "" && horarios.length > 0 && (
+      {janela ? (
+        <Calendario
+          meses={meses}
+          indice={indice}
+          aoMudarIndice={setIndiceMes}
+          primeiraData={janela.primeiraData}
+          ultimaData={janela.ultimaData}
+          dias={dias}
+          selecionada={data}
+          aoEscolher={(dia) => {
+            setData(dia);
+            setDisponibilidade(null);
+            setEscolhido(null);
+          }}
+        />
+      ) : (
+        !erro && (
+          <View style={estilos.carregando} accessibilityLiveRegion="polite">
+            <ActivityIndicator color={Cores.marca} />
+            <Texto cor="conteudoSuave">Verificando os dias com horário…</Texto>
+          </View>
+        )
+      )}
+      {data && !disponibilidade && !erro && (
+        <View style={estilos.carregando} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={Cores.marca} />
+          <Texto cor="conteudoSuave">Carregando horários…</Texto>
+        </View>
+      )}
+      {data && disponibilidade && horarios.length === 0 && <Texto cor="conteudoSuave">Nenhum horário livre nesta data. Escolha outra.</Texto>}
+      {horarios.length > 0 && (
         <View style={estilos.horarios} accessibilityRole="radiogroup" accessibilityLabel="Horários livres">
           {horarios.map((horario) => (
             <Pressable
@@ -293,6 +354,7 @@ function Reagendar({ papel, agendamento, aoReagendar, aoVoltar }: { papel: Papel
 }
 
 const estilos = StyleSheet.create({
+  carregando: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
   flex: { flex: 1, minWidth: 0 },
   abas: { flexDirection: "row", gap: Espaco.dois },
   aba: { alignItems: "center", borderColor: Cores.borda, borderRadius: 999, borderWidth: 1, justifyContent: "center", minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.quatro },

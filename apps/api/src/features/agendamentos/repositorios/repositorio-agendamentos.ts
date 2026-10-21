@@ -99,6 +99,18 @@ export async function travarAgendamento(transacao: Transacao, agendamentoId: str
  * Lista de um LADO. "proximos" = confirmados que ainda não terminaram, do mais cedo ao mais tarde;
  * "anteriores" = todo o resto (terminados, cancelados, finalizados), do mais recente ao mais antigo.
  */
+// Quem entra em cada situação: Próximos = confirmados que ainda não terminaram; Anteriores = o resto.
+function filtroDaSituacao(lado: { papel: PapelNoAgendamento; identidadeId: string }, situacao: "proximos" | "anteriores", agora: Date) {
+  const proximos = and(eq(agendamentos.status, "confirmado"), gte(agendamentos.fim, agora));
+  const anteriores = or(ne(agendamentos.status, "confirmado"), lt(agendamentos.fim, agora));
+  return and(doLado(lado.papel, lado.identidadeId), situacao === "proximos" ? proximos : anteriores);
+}
+
+/**
+ * Uma página da lista de um lado. A ORDEM é do banco (quem pagina é quem ordena): `ordem` ausente =
+ * Próximos do mais cedo ao mais tarde e Anteriores do mais recente ao mais antigo; o id desempata na
+ * mesma direção, então nenhuma linha se repete nem some entre páginas.
+ */
 export async function listarAgendamentosDoLado(
   banco: Executor,
   lado: { papel: PapelNoAgendamento; identidadeId: string },
@@ -106,14 +118,24 @@ export async function listarAgendamentosDoLado(
   agora: Date,
   limite: number,
   deslocamento: number,
+  ordem: "asc" | "desc" = situacao === "proximos" ? "asc" : "desc",
 ) {
-  const proximos = and(eq(agendamentos.status, "confirmado"), gte(agendamentos.fim, agora));
-  const anteriores = or(ne(agendamentos.status, "confirmado"), lt(agendamentos.fim, agora));
+  const direcao = ordem === "asc" ? asc : desc;
   return consultaComPartes(banco)
-    .where(and(doLado(lado.papel, lado.identidadeId), situacao === "proximos" ? proximos : anteriores))
-    .orderBy(...(situacao === "proximos" ? [asc(agendamentos.inicio), asc(agendamentos.id)] : [desc(agendamentos.inicio), desc(agendamentos.id)]))
+    .where(filtroDaSituacao(lado, situacao, agora))
+    .orderBy(direcao(agendamentos.inicio), direcao(agendamentos.id))
     .limit(limite)
     .offset(deslocamento);
+}
+
+/** Quantos agendamentos a mesma lista tem no total (para "página X de Y"). */
+export async function contarAgendamentosDoLado(banco: Executor, lado: { papel: PapelNoAgendamento; identidadeId: string }, situacao: "proximos" | "anteriores", agora: Date): Promise<number> {
+  const [linha] = await banco
+    .select({ total: count() })
+    .from(agendamentos)
+    .innerJoin(perfisProfissionais, eq(perfisProfissionais.id, agendamentos.perfilId))
+    .where(filtroDaSituacao(lado, situacao, agora));
+  return linha?.total ?? 0;
 }
 
 /* ---------- Mudanças ---------- */

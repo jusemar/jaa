@@ -1,17 +1,20 @@
 import type { Banco } from "@jaa/banco";
 import {
   TAMANHO_PAGINA_AGENDAMENTOS,
+  consultaDiasDisponiveisSchema,
   consultaDisponibilidadeSchema,
   podeAlterarAgendamento,
   consultaListaAgendamentosSchema,
   dataLocalDoInstante,
   reagendarAgendamentoEntradaSchema,
   type DetalheAgendamento,
+  type DiasParaReagendar,
   type DisponibilidadeServico,
   type ListaAgendamentos,
+  type ListaAgendamentosPaginada,
   type PapelNoAgendamento,
 } from "@jaa/contratos";
-import { horariosLivresDoServico } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
+import { diasComHorarioNoMes, horariosLivresDoServico } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
 import { buscarServicoAgendavel } from "../../profissionais/repositorios/repositorio-disponibilidade.js";
 import { restricaoViolada } from "../../profissionais/repositorios/repositorio-oferta-profissional.js";
 import { avisarParte, publicarAvisos } from "../lib/avisos-agendamento.js";
@@ -21,6 +24,7 @@ import { serializarAgendamento, serializarHistorico } from "../lib/serializar-ag
 import {
   atualizarAgendamento,
   buscarAgendamentoComPartes,
+  contarAgendamentosDoLado,
   listarAgendamentosDoLado,
   listarHistorico,
   registrarEvento,
@@ -39,7 +43,8 @@ import {
  *   ignoram cancelados). Repetir o cancelamento devolve o estado atual, sem evento novo.
  * - REAGENDAR: o MESMO agendamento muda de horário, numa transação só: perfil e agendamento travados,
  *   disponibilidade recalculada pelo MESMO motor (ignorando o próprio agendamento, com a duração
- *   CONTRATADA) e o trigger de conflito como última barreira. Se o novo horário não serve, nada muda.
+ *   CONTRATADA e as regras de QUEM reagenda: o profissional sem a antecedência do cliente) e o trigger
+ *   de conflito como última barreira. Se o novo horário não serve, nada muda.
  * - CONCLUIR / NÃO COMPARECEU: só o profissional, só depois que o horário começou.
  * Cada mudança grava o evento no histórico na MESMA transação e, depois do commit, republica o card do
  * agendamento na conversa (o MESMO card, com o estado novo). Repetição sem mudança não republica.
@@ -92,24 +97,56 @@ export function obterAgendamento(banco: Banco, lado: Lado, agendamentoId: string
   return detalheAtual(banco, agendamentoId, lado, agora);
 }
 
-export async function listarAgendamentos(banco: Banco, lado: Lado, consulta: unknown, agora = new Date()): Promise<{ tipo: "ok"; lista: ListaAgendamentos } | { tipo: "dados-invalidos"; mensagem: string }> {
+export async function listarAgendamentos(
+  banco: Banco,
+  lado: Lado,
+  consulta: unknown,
+  agora = new Date(),
+): Promise<{ tipo: "ok"; lista: ListaAgendamentos | ListaAgendamentosPaginada } | { tipo: "dados-invalidos"; mensagem: string }> {
   const lida = consultaListaAgendamentosSchema.safeParse(consulta);
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Consulta inválida." };
-  const { situacao, pagina } = lida.data;
-  const linhas = await listarAgendamentosDoLado(banco, lado, situacao, agora, TAMANHO_PAGINA_AGENDAMENTOS + 1, pagina * TAMANHO_PAGINA_AGENDAMENTOS);
-  return {
-    tipo: "ok",
-    lista: {
-      itens: linhas.slice(0, TAMANHO_PAGINA_AGENDAMENTOS).map((linha) => serializarAgendamento(linha, lado.papel, agora)),
-      pagina,
-      temMais: linhas.length > TAMANHO_PAGINA_AGENDAMENTOS,
-    },
+  const { situacao, pagina, porPagina, ordem } = lida.data;
+  // Sem `porPagina`: páginas de sempre e a resposta de sempre (apps já instalados dependem dela).
+  const tamanho = porPagina ?? TAMANHO_PAGINA_AGENDAMENTOS;
+  const [linhas, total] = await Promise.all([
+    listarAgendamentosDoLado(banco, lado, situacao, agora, tamanho + 1, pagina * tamanho, ordem),
+    porPagina ? contarAgendamentosDoLado(banco, lado, situacao, agora) : Promise.resolve(null),
+  ]);
+  const lista: ListaAgendamentos = {
+    itens: linhas.slice(0, tamanho).map((linha) => serializarAgendamento(linha, lado.papel, agora)),
+    pagina,
+    temMais: linhas.length > tamanho,
   };
+  if (porPagina === undefined || total === null) return { tipo: "ok", lista };
+  return { tipo: "ok", lista: { ...lista, porPagina, total, totalPaginas: Math.ceil(total / porPagina) } };
+}
+
+/*
+ * REGRAS DE QUEM REAGENDA = o lado da ROTA (nunca o corpo do pedido): o cliente segue todas as regras do
+ * marcar online; o profissional não fica preso à antecedência mínima — que é só para o cliente —, mas
+ * continua com grade, duração, bloqueios, intervalo, ocupação, janela e nunca no passado. A CONSULTA
+ * (horários e dias) e a GRAVAÇÃO usam a mesma regra: o que a tela mostra é o que o servidor aceita.
+ */
+const regrasDoLado = (lado: Lado) => lado.papel;
+
+/**
+ * O que o motor precisa para reagendar ESTE agendamento: o serviço agendável de hoje (se o profissional
+ * desligou o agendamento ou o serviço, não há para onde mover) com a duração CONTRATADA (snapshot do
+ * agendamento, não a do catálogo atual). Só para quem pode reagendar agora (lado, estado e prazo).
+ */
+async function contextoDoReagendamento(banco: Banco, lado: Lado, agendamentoId: string, agora: Date) {
+  const linha = await buscarAgendamentoComPartes(banco, agendamentoId, lado);
+  if (!linha) return { tipo: "nao-encontrado" } as const;
+  if (linha.agendamento.status !== "confirmado") return { tipo: "transicao-invalida" } as const;
+  if (!podeAlterarAgendamento(linha.agendamento, lado.papel, agora)) return { tipo: "prazo-encerrado" } as const;
+  const servico = await buscarServicoAgendavel(banco, linha.profissional.identidadeId, linha.agendamento.servicoOferecidoId);
+  if (!servico) return { tipo: "horario-indisponivel", mensagem: "Este serviço não está recebendo agendamentos no momento." } as const;
+  return { tipo: "ok", linha, contratado: { ...servico, duracaoMinutos: linha.agendamento.duracaoMinutos } } as const;
 }
 
 /**
- * Horários para REAGENDAR numa data: os mesmos da agenda pública, mas com a duração CONTRATADA e sem
- * contar o próprio agendamento como ocupação. Só para quem pode reagendar este agendamento agora.
+ * Horários para REAGENDAR numa data: os mesmos da agenda pública, mas com a duração CONTRATADA, sem
+ * contar o próprio agendamento como ocupação e com as regras de quem reagenda.
  */
 export async function horariosParaReagendar(
   banco: Banco,
@@ -120,23 +157,41 @@ export async function horariosParaReagendar(
 ): Promise<{ tipo: "ok"; disponibilidade: DisponibilidadeServico } | Erro> {
   const lida = consultaDisponibilidadeSchema.safeParse(consulta);
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Data inválida." };
-  const linha = await buscarAgendamentoComPartes(banco, agendamentoId, lado);
-  if (!linha) return { tipo: "nao-encontrado" };
-  if (linha.agendamento.status !== "confirmado") return { tipo: "transicao-invalida" };
-  if (!podeAlterarAgendamento(linha.agendamento, lado.papel, agora)) return { tipo: "prazo-encerrado" };
-  const servico = await buscarServicoAgendavel(banco, linha.profissional.identidadeId, linha.agendamento.servicoOferecidoId);
-  if (!servico) return { tipo: "horario-indisponivel", mensagem: "Este serviço não está recebendo agendamentos no momento." };
+  const contexto = await contextoDoReagendamento(banco, lado, agendamentoId, agora);
+  if (contexto.tipo !== "ok") return contexto;
+  const { linha, contratado } = contexto;
   const { data } = lida.data;
-  const horarios = await horariosLivresDoServico(banco, { ...servico, duracaoMinutos: linha.agendamento.duracaoMinutos }, data, agora, linha.agendamento.id);
+  const horarios = await horariosLivresDoServico(banco, contratado, data, agora, linha.agendamento.id, regrasDoLado(lado));
   return {
     tipo: "ok",
     disponibilidade: {
       data,
-      fusoHorario: servico.fusoHorario,
-      duracaoMinutos: linha.agendamento.duracaoMinutos,
+      fusoHorario: contratado.fusoHorario,
+      duracaoMinutos: contratado.duracaoMinutos,
       horarios: horarios.map((horario) => ({ hora: horario.hora, inicio: horario.inicio.toISOString() })),
     },
   };
+}
+
+/**
+ * Dias para REAGENDAR num mês (o calendário): o MESMO cálculo do novo agendamento (`diasComHorarioNoMes`),
+ * com a duração contratada, sem o próprio agendamento e com as regras de quem reagenda.
+ */
+export async function diasParaReagendar(
+  banco: Banco,
+  lado: Lado,
+  agendamentoId: string,
+  consulta: unknown,
+  agora = new Date(),
+): Promise<{ tipo: "ok"; dias: DiasParaReagendar } | Erro> {
+  const lida = consultaDiasDisponiveisSchema.safeParse(consulta);
+  if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Mês inválido." };
+  const contexto = await contextoDoReagendamento(banco, lado, agendamentoId, agora);
+  if (contexto.tipo !== "ok") return contexto;
+  const { linha, contratado } = contexto;
+  const { mes } = lida.data;
+  const { datas, primeiraData, ultimaData } = await diasComHorarioNoMes(banco, contratado, mes, agora, linha.agendamento.id, regrasDoLado(lado));
+  return { tipo: "ok", dias: { mes, fusoHorario: contratado.fusoHorario, duracaoMinutos: contratado.duracaoMinutos, datas, primeiraData, ultimaData } };
 }
 
 /**
@@ -219,7 +274,8 @@ export async function reagendarAgendamento(dependencias: DependenciasCard, lado:
     if (!servico) throw new Interromper({ tipo: "horario-indisponivel", mensagem: "Este serviço não está recebendo agendamentos no momento." });
     const contratado = { ...servico, duracaoMinutos: agendamento.duracaoMinutos };
     const data = dataLocalDoInstante(novoInicio, servico.fusoHorario);
-    const livres = await horariosLivresDoServico(transacao, contratado, data, agora, agendamento.id);
+    // As MESMAS regras da consulta (`regrasDoLado`): o horário que a tela ofereceu é o que vale aqui.
+    const livres = await horariosLivresDoServico(transacao, contratado, data, agora, agendamento.id, regrasDoLado(lado));
     if (!livres.some((horario) => horario.inicio.getTime() === novoInicio.getTime())) throw new Interromper({ tipo: "horario-indisponivel" });
     const novoFim = new Date(novoInicio.getTime() + agendamento.duracaoMinutos * 60_000);
     await atualizarAgendamento(transacao, agendamento.id, { inicio: novoInicio, fim: novoFim });

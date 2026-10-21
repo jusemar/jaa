@@ -5,9 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { Folha } from "@/components/ui/folha";
-import { Aviso, Botao, Cartao, Carregando, CampoTexto, EstadoVazio, Secao, Selo } from "@/components/ui/primitivos";
+import { Aviso, Botao, Cartao, Carregando, EstadoVazio, Secao, Selo } from "@/components/ui/primitivos";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
-import { horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
+import { Calendario } from "@/features/agendar/components/calendario";
+import { chaveDoMes, mesesDoCalendario, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
+import { diasParaReagendar, horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
 import { ROTULO_ACAO, ROTULO_STATUS_AGENDAMENTO, TOM_STATUS, descreverEvento, outraParte, quandoAgendamento, textoCancelamento, textoPrazoAlteracao } from "../lib/apresentacao-agendamentos";
 
 type Situacao = "proximos" | "anteriores";
@@ -282,13 +284,53 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
   );
 }
 
-/** Escolher a nova data e um horário livre (mesma duração contratada) e confirmar a troca. */
+/**
+ * REAGENDAR com o MESMO calendário do novo agendamento: o mês mostra só os dias em que a duração
+ * contratada cabe (servidor, com as regras de quem reagenda — o profissional sem a antecedência do
+ * cliente), o dia escolhido mostra os horários livres e "Confirmar" troca. O próprio agendamento não
+ * ocupa o horário; a confirmação no servidor continua sendo a palavra final.
+ */
 function PassoReagendar({ papel, agendamento, aoReagendar }: { papel: PapelNoAgendamento; agendamento: Agendamento; aoReagendar: (detalhe: DetalheAgendamento) => void }) {
-  const [data, setData] = useState(agendamento.data);
+  // Janela (hoje até hoje + janela, no fuso do profissional): vem da primeira resposta de dias.
+  const [janela, setJanela] = useState<{ primeiraData: string; ultimaData: string } | null>(null);
+  const [indiceMes, setIndiceMes] = useState(0);
+  // Dias com horário por mês (AAAA-MM); "erro" = não deu para verificar (o dia ainda pode ser tocado).
+  const [diasPorMes, setDiasPorMes] = useState<Record<string, Exclude<DiasComHorario, null>>>({});
+  // Sobe quando algo pode ter mudado a agenda (horário recusado): relê o mês.
+  const [releitura, setReleitura] = useState(0);
+  const [data, setData] = useState<string | null>(null);
   const [disponibilidade, setDisponibilidade] = useState<DisponibilidadeServico | null>(null);
   const [escolhido, setEscolhido] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+
+  const meses = janela ? mesesDoCalendario(janela.primeiraData, janela.ultimaData) : [];
+  const indice = Math.min(indiceMes, Math.max(meses.length - 1, 0));
+  const mesVisivel = meses[indice];
+  // Antes da janela, o mês do próprio agendamento (é a primeira coisa que a pessoa quer ver).
+  const chaveMes = mesVisivel ? chaveDoMes(mesVisivel) : agendamento.data.slice(0, 7);
+  const chaveDias = `${chaveMes}|${releitura}`;
+  const dias: DiasComHorario = diasPorMes[chaveDias] ?? null;
+  const semJanela = janela === null;
+
+  useEffect(() => {
+    if (diasPorMes[chaveDias]) return;
+    let ativo = true;
+    void diasParaReagendar(papel, agendamento.id, chaveMes).then((resposta) => {
+      if (!ativo) return;
+      setDiasPorMes((atual) => ({ ...atual, [chaveDias]: resposta.ok ? new Set(resposta.dados.datas) : "erro" }));
+      if (!resposta.ok) return setErro(resposta.mensagem);
+      setErro(null);
+      if (!semJanela) return;
+      // Primeira resposta: guarda a janela e abre no mês do agendamento (se estiver nela).
+      const { primeiraData, ultimaData } = resposta.dados;
+      setJanela({ primeiraData, ultimaData });
+      setIndiceMes(Math.max(0, mesesDoCalendario(primeiraData, ultimaData).findIndex((mes) => chaveDoMes(mes) === agendamento.data.slice(0, 7))));
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [papel, agendamento.id, agendamento.data, chaveMes, chaveDias, diasPorMes, semJanela]);
 
   useEffect(() => {
     if (!data) return;
@@ -310,30 +352,49 @@ function PassoReagendar({ papel, agendamento, aoReagendar }: { papel: PapelNoAge
   }, [papel, agendamento.id, data]);
 
   async function confirmar() {
-    if (!escolhido) return;
+    if (!escolhido || !data) return;
     setOcupado(true);
     const resposta = await reagendar(papel, agendamento.id, escolhido);
     setOcupado(false);
     if (resposta.ok) return aoReagendar(resposta.dados);
     setErro(resposta.mensagem);
-    // O horário pode ter sido ocupado nesse meio-tempo: a lista é relida.
+    // O horário pode ter sido ocupado nesse meio-tempo: o dia e o mês são relidos.
     const nova = await horariosParaReagendar(papel, agendamento.id, data);
     if (nova.ok) setDisponibilidade(nova.dados);
     setEscolhido(null);
+    setReleitura((atual) => atual + 1);
   }
 
-  const horarios = (disponibilidade?.horarios ?? []).filter((horario) => horario.inicio !== agendamento.inicio);
+  const horarios = (disponibilidade?.data === data ? disponibilidade.horarios : []).filter((horario) => horario.inicio !== agendamento.inicio);
 
   return (
     <div data-reagendar className="flex flex-col gap-4 pb-2">
       <p className="text-sm text-conteudo-suave">
         Agora: {quandoAgendamento(agendamento)}. O serviço continua o mesmo ({formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)}, {formatarPrecoCentavos(agendamento.servico.precoCentavos)}).
       </p>
-      <CampoTexto id="reagendar-data" type="date" rotulo="Nova data" value={data} onChange={(evento) => setData(evento.target.value)} />
       {erro && <Aviso tom="erro">{erro}</Aviso>}
-      {disponibilidade && horarios.length === 0 && <p className="text-sm text-conteudo-suave">Nenhum horário livre nesta data. Escolha outra.</p>}
+      {janela ? (
+        <Calendario
+          meses={meses}
+          indice={indice}
+          aoMudarIndice={setIndiceMes}
+          primeiraData={janela.primeiraData}
+          ultimaData={janela.ultimaData}
+          dias={dias}
+          selecionada={data}
+          aoEscolher={(dia) => {
+            setData(dia);
+            setDisponibilidade(null);
+            setEscolhido(null);
+          }}
+        />
+      ) : (
+        !erro && <Carregando texto="Verificando os dias com horário…" />
+      )}
+      {data && !disponibilidade && !erro && <Carregando texto="Carregando horários…" />}
+      {data && disponibilidade && horarios.length === 0 && <p className="text-sm text-conteudo-suave">Nenhum horário livre nesta data. Escolha outra.</p>}
       {horarios.length > 0 && (
-        <div role="radiogroup" aria-label="Horários livres" className="flex flex-wrap gap-2">
+        <div role="radiogroup" aria-label="Horários livres" data-horarios-reagendar className="flex flex-wrap gap-2">
           {horarios.map((horario) => (
             <button
               key={horario.inicio}

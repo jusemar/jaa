@@ -169,15 +169,31 @@ export async function consultarDiasDisponiveis(
 
   const servico = await buscarServicoAgendavel(banco, identidadeId, servicoOferecidoId);
   if (!servico) return { tipo: "servico-nao-encontrado" };
-  const resposta = (datas: string[]) => ({ tipo: "calculada" as const, dias: { mes, fusoHorario: servico.fusoHorario, duracaoMinutos: servico.duracaoMinutos, datas } });
+  const { datas } = await diasComHorarioNoMes(banco, servico, mes, agora, undefined, regras);
+  return { tipo: "calculada", dias: { mes, fusoHorario: servico.fusoHorario, duracaoMinutos: servico.duracaoMinutos, datas } };
+}
 
+/**
+ * As datas do MÊS (AAAA-MM) em que o serviço tem pelo menos um horário — a ÚNICA montagem do calendário,
+ * usada pelo novo agendamento e pelo reagendamento (com `ignorarAgendamentoId` e a duração contratada).
+ * Só as datas dentro da janela são calculadas; as de fora já não têm horário. Devolve também a janela
+ * (hoje até hoje + janela, no fuso do perfil), para o calendário saber o que é "fora do período".
+ */
+export async function diasComHorarioNoMes(
+  banco: Executor,
+  servico: ServicoDoMotor,
+  mes: string,
+  agora: Date,
+  ignorarAgendamentoId?: string,
+  regras: "cliente" | "profissional" = "cliente",
+): Promise<{ datas: DataLocal[]; primeiraData: DataLocal; ultimaData: DataLocal }> {
   const { janelaMaximaDias } = await lerConfiguracaoAgenda(banco, servico.perfilId);
   const janela = janelaDeDatas(agora, servico.fusoHorario, janelaMaximaDias);
   const ultimaDoMes = somarDias(`${somarDias(`${mes}-01`, 31).slice(0, 7)}-01`, -1);
   const primeiraData = `${mes}-01` > janela.primeiraData ? `${mes}-01` : janela.primeiraData;
   const ultimaData = ultimaDoMes < janela.ultimaData ? ultimaDoMes : janela.ultimaData;
-  if (primeiraData > ultimaData) return resposta([]);
+  if (primeiraData > ultimaData) return { datas: [], ...janela };
 
-  const porData = await horariosLivresNasDatas(banco, servico, primeiraData, ultimaData, agora, undefined, regras);
-  return resposta([...porData].filter(([, horarios]) => horarios.length > 0).map(([data]) => data));
+  const porData = await horariosLivresNasDatas(banco, servico, primeiraData, ultimaData, agora, ignorarAgendamentoId, regras);
+  return { datas: [...porData].filter(([, horarios]) => horarios.length > 0).map(([data]) => data), ...janela };
 }

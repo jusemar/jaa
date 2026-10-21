@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { dataLocalSchema } from "../pedidos/periodo-pedidos.ts";
+import { diasDisponiveisServicoSchema } from "../profissionais/disponibilidade.ts";
 
 /*
  * AGENDAMENTO JAA — o cliente reserva um horário de um SERVIÇO OFERECIDO de um profissional.
@@ -204,10 +205,34 @@ export const SITUACOES_LISTA_AGENDAMENTOS = ["proximos", "anteriores"] as const;
 
 export const TAMANHO_PAGINA_AGENDAMENTOS = 20;
 
+/*
+ * PAGINAÇÃO COM TOTAL (opcional e aditiva): quem manda `porPagina` (10, 20 ou 50) recebe também o total
+ * e o número de páginas (`listaAgendamentosPaginadaSchema`). Sem `porPagina`, a resposta é a de sempre
+ * (`listaAgendamentosSchema`, páginas de TAMANHO_PAGINA_AGENDAMENTOS) — apps já instalados não mudam.
+ */
+export const OPCOES_POR_PAGINA_AGENDAMENTOS = [10, 20, 50] as const;
+
+export const POR_PAGINA_PADRAO_AGENDAMENTOS = 10;
+
+/*
+ * ORDEM (opcional): sem ela, Próximos vêm do mais cedo ao mais tarde e Anteriores do mais recente ao
+ * mais antigo (o de sempre). `desc` = do mais tarde/recente ao mais cedo/antigo; `asc`, o contrário.
+ * Empate no mesmo início é desfeito pelo id, na mesma direção — a ordem nunca muda entre páginas.
+ */
+export const ORDENS_LISTA_AGENDAMENTOS = ["asc", "desc"] as const;
+
+export type OrdemListaAgendamentos = (typeof ORDENS_LISTA_AGENDAMENTOS)[number];
+
 export const consultaListaAgendamentosSchema = z
   .object({
     situacao: z.enum(SITUACOES_LISTA_AGENDAMENTOS).default("proximos"),
     pagina: z.coerce.number().int().min(0).max(499).default(0),
+    porPagina: z.coerce
+      .number()
+      .int()
+      .refine((valor) => OPCOES_POR_PAGINA_AGENDAMENTOS.some((opcao) => opcao === valor), "Itens por página: 10, 20 ou 50.")
+      .optional(),
+    ordem: z.enum(ORDENS_LISTA_AGENDAMENTOS).optional(),
   })
   .strict();
 
@@ -217,12 +242,43 @@ export const listaAgendamentosSchema = z.object({ itens: z.array(agendamentoSche
 
 export type ListaAgendamentos = z.infer<typeof listaAgendamentosSchema>;
 
+// Com `porPagina`: a mesma lista, mais o total do conjunto (do lado e da situação) e quantas páginas há.
+export const listaAgendamentosPaginadaSchema = z
+  .object({
+    itens: z.array(agendamentoSchema),
+    pagina: z.number().int(),
+    temMais: z.boolean(),
+    porPagina: z.number().int(),
+    total: z.number().int().min(0),
+    totalPaginas: z.number().int().min(0),
+  })
+  .strict();
+
+export type ListaAgendamentosPaginada = z.infer<typeof listaAgendamentosPaginadaSchema>;
+
 /* ---------- Reagendamento ---------- */
 
 // O novo início (de um horário que a consulta de horários para reagendar mostrou). Mesma duração contratada.
 export const reagendarAgendamentoEntradaSchema = z.object({ inicio: z.iso.datetime({ offset: true }) }).strict();
 
 export type ReagendarAgendamentoEntrada = z.input<typeof reagendarAgendamentoEntradaSchema>;
+
+/*
+ * DIAS PARA REAGENDAR (?mes=AAAA-MM): o MESMO calendário do novo agendamento, para UM agendamento — as
+ * datas do mês em que a duração CONTRATADA cabe, sem contar o próprio agendamento como ocupação e com as
+ * regras de quem pergunta (o profissional não fica preso à antecedência do cliente). Vem com a janela
+ * (`primeiraData` = hoje no fuso do profissional; `ultimaData` = hoje + janela) para o calendário saber
+ * o que é "fora do período". É uma visão do momento: o reagendamento recalcula tudo no servidor.
+ */
+export const diasParaReagendarSchema = z
+  .object({
+    ...diasDisponiveisServicoSchema.shape,
+    primeiraData: z.string(),
+    ultimaData: z.string(),
+  })
+  .strict();
+
+export type DiasParaReagendar = z.infer<typeof diasParaReagendarSchema>;
 
 /* ---------- Agenda do profissional (área "Agenda") ---------- */
 

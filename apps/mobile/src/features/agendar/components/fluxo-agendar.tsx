@@ -373,7 +373,7 @@ const ESTILO_DIA = {
  * serviço: com horário (fundo suave da marca, número forte e um ponto — forma, não só cor), sem horário
  * (número simples, sem fundo, desabilitado) ou fora da janela (bem apagado). O escolhido é o círculo cheio.
  */
-function Calendario({
+export function Calendario({
   meses,
   indice,
   aoMudarIndice,

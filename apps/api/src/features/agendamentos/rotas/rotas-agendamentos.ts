@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { agendaDoDiaSchema, agendamentoSchema, detalheAgendamentoSchema, resumoMesAgendaSchema, diasDisponiveisServicoSchema, disponibilidadeServicoSchema, listaAgendamentosSchema, type ErroApi, type PapelNoAgendamento } from "@jaa/contratos";
+import { agendaDoDiaSchema, agendamentoSchema, detalheAgendamentoSchema, resumoMesAgendaSchema, diasDisponiveisServicoSchema, diasParaReagendarSchema, disponibilidadeServicoSchema, listaAgendamentosPaginadaSchema, listaAgendamentosSchema, type ErroApi, type PapelNoAgendamento } from "@jaa/contratos";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
@@ -10,6 +10,7 @@ import { agendarClienteComoProfissional, confirmarAgendamento, type ResultadoCon
 import { consultarDiasDisponiveis, consultarDisponibilidade } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
 import {
   cancelarAgendamento,
+  diasParaReagendar,
   encerrarAgendamento,
   horariosParaReagendar,
   listarAgendamentos,
@@ -25,7 +26,7 @@ function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
 const parametrosAgendamento = z.object({ agendamentoId: z.uuid() });
 
 // Erro de regra → resposta HTTP; sucesso → o detalhe (agendamento + histórico) do lado de quem pediu.
-function concluir(resposta: FastifyReply, resultado: ResultadoGestao | Exclude<Awaited<ReturnType<typeof horariosParaReagendar>>, { tipo: "ok" }>) {
+function concluir(resposta: FastifyReply, resultado: ResultadoGestao | Exclude<Awaited<ReturnType<typeof horariosParaReagendar>>, { tipo: "ok" }> | Exclude<Awaited<ReturnType<typeof diasParaReagendar>>, { tipo: "ok" }>) {
   switch (resultado.tipo) {
     case "ok":
       return detalheAgendamentoSchema.parse(resultado.detalhe);
@@ -156,7 +157,8 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       if (!quem) return resposta;
       const resultado = await listarAgendamentos(banco, quem, requisicao.query);
       if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
-      return listaAgendamentosSchema.parse(resultado.lista);
+      // Com `porPagina` vem o total (lista paginada); sem ele, exatamente a resposta de sempre.
+      return "total" in resultado.lista ? listaAgendamentosPaginadaSchema.parse(resultado.lista) : listaAgendamentosSchema.parse(resultado.lista);
     });
 
     servidor.get(`${prefixo}/:agendamentoId`, { preHandler }, async (requisicao, resposta) => {
@@ -175,6 +177,17 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       if (resultado.tipo !== "ok") return concluir(resposta, resultado);
       resposta.header("cache-control", "no-store");
       return disponibilidadeServicoSchema.parse(resultado.disponibilidade);
+    });
+
+    // Dias para reagendar num mês (?mes=AAAA-MM): o calendário, com as mesmas regras dos horários acima.
+    servidor.get(`${prefixo}/:agendamentoId/dias`, { preHandler }, async (requisicao, resposta) => {
+      const quem = lado(requisicao, resposta, papel);
+      const id = quem && idDoAgendamento(requisicao, resposta);
+      if (!quem || !id) return resposta;
+      const resultado = await diasParaReagendar(banco, quem, id, requisicao.query);
+      if (resultado.tipo !== "ok") return concluir(resposta, resultado);
+      resposta.header("cache-control", "no-store");
+      return diasParaReagendarSchema.parse(resultado.dias);
     });
 
     servidor.post(`${prefixo}/:agendamentoId/cancelar`, { preHandler }, async (requisicao, resposta) => {

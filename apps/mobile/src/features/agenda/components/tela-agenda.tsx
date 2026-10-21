@@ -1,29 +1,37 @@
 import { somarDias, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
-import { Aviso, Cartao, EstadoVazio, Selo } from "@/components/ui/superficies";
+import { Aviso, Cartao } from "@/components/ui/superficies";
 import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { AreaAgendamentos, Detalhe } from "@/features/agendamentos/components/area-agendamentos";
+import { Detalhe } from "@/features/agendamentos/components/area-agendamentos";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
-import { ROTULO_STATUS_AGENDAMENTO, TOM_STATUS } from "@/features/agendamentos/lib/apresentacao-agendamentos";
 import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
-import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { adicionarBloqueioAgenda, removerBloqueioAgenda } from "@/features/profissional/lib/api-perfil-profissional";
 import { mascararHora } from "@/features/profissional/lib/apresentacao-perfil-profissional";
 import { useAreas } from "@/features/navegacao/components/provedor-areas";
 import { buscarAgendaDoDia, buscarResumoDoMes } from "../lib/api-agenda";
+import { ListaAgenda } from "./lista-agenda";
+import { AbasAgenda, LinhaAgendamento, TituloAgenda, VazioAgenda, estilosAgenda } from "./visual-agenda";
 import { ConfiguracaoAgenda, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
-import { arrumarDia, linhaServico, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
+import { arrumarDia, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
 import { CartaoAvisosNoCelular } from "@/features/push/components/avisos-no-celular";
 
-type Modo = "dia" | "proximos" | "mes";
+type Modo = "dia" | "proximos" | "mes" | "anteriores";
+
+// Visões da operação: o dia, os próximos, o mês e o histórico (anteriores) — como na Web.
+const MODOS: readonly (readonly [Modo, string])[] = [
+  ["dia", "Dia"],
+  ["proximos", "Próximos"],
+  ["mes", "Mês"],
+  ["anteriores", "Histórico"],
+];
 
 export type SecaoAgenda = "agenda" | ConfiguracaoDaAgenda;
 
@@ -57,22 +65,14 @@ export function TelaAgenda({ secaoInicial = "agenda" }: { secaoInicial?: SecaoAg
     <Tela>
       <View style={estilos.cabecalho}>
         <View style={estilos.flex}>
-          <Texto variante="titulo">Agenda</Texto>
+          <TituloAgenda>Agenda</TituloAgenda>
           <Texto cor="conteudoSuave">Seus atendimentos e como você recebe reservas. Serviços e horários de atendimento ficam em cada atividade.</Texto>
         </View>
       </View>
       <View style={estilos.acoes}>
-        <Botao rotulo="+ Agendar" compacto onPress={() => setAgendando(true)} />
+        <Botao rotulo="+ Agendar" onPress={() => setAgendando(true)} />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={estilos.secoes}>
-        {SECOES_AGENDA.map((item) => (
-          <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: secao === item.id }} onPress={() => setSecao(item.id)} style={[estilos.secao, secao === item.id && estilos.secaoAtual]}>
-            <Texto variante={secao === item.id ? "corpoForte" : "corpoMedio"} cor={secao === item.id ? "conteudo" : "conteudoSuave"}>
-              {item.rotulo}
-            </Texto>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <AbasAgenda rotulo="Seções da Agenda" opcoes={SECOES_AGENDA.map((item) => [item.id, item.rotulo] as const)} valor={secao} aoMudar={setSecao} />
       {secao !== "agenda" && <ConfiguracaoAgenda parte={secao} aoAbrirProfissional={() => abrirArea("profissional", { secao: "atividades" })} />}
       {/* Quem tem agenda quer saber de agendamentos com o app fechado: o lugar certo para oferecer. */}
       <CartaoAvisosNoCelular />
@@ -85,26 +85,11 @@ export function TelaAgenda({ secaoInicial = "agenda" }: { secaoInicial?: SecaoAg
         />
       )}
 
-      {secao === "agenda" && (
-      <View style={estilos.modos} accessibilityRole="tablist">
-        {(
-          [
-            ["dia", "Dia"],
-            ["proximos", "Próximos"],
-            ["mes", "Mês"],
-          ] as const
-        ).map(([valor, rotulo]) => (
-          <Pressable key={valor} accessibilityRole="tab" accessibilityState={{ selected: modo === valor }} onPress={() => setModo(valor)} style={[estilos.modo, modo === valor && estilos.modoAtual]}>
-            <Texto variante="corpoMedio" cor={modo === valor ? "marca" : "conteudoSuave"}>
-              {rotulo}
-            </Texto>
-          </Pressable>
-        ))}
-      </View>
-      )}
+      {secao === "agenda" && <AbasAgenda rotulo="Como ver a agenda" opcoes={MODOS} valor={modo} aoMudar={setModo} />}
 
       {secao === "agenda" && modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} />}
-      {secao === "agenda" && modo === "proximos" && <AreaAgendamentos papel="profissional" titulo="Próximos atendimentos" descricao="Em Anteriores, os que já passaram ou foram cancelados." />}
+      {secao === "agenda" && modo === "proximos" && <ListaAgenda key="proximos" situacao="proximos" />}
+      {secao === "agenda" && modo === "anteriores" && <ListaAgenda key="anteriores" situacao="anteriores" />}
       {secao === "agenda" && modo === "mes" && (
         <VisaoDoMes
           dataInicial={data}
@@ -181,18 +166,18 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
       {bloqueando && <FormularioBloqueio data={agenda.data} aoFechar={() => setBloqueando(false)} aoBloquear={() => void carregar()} />}
 
       {diaInteiro.map((bloqueio) => (
-        <Pressable key={bloqueio.id} accessibilityRole="button" accessibilityLabel={`${textoBloqueio(bloqueio)}. Tocar para remover.`} onPress={() => remover(bloqueio)} style={estilos.faixaBloqueio}>
-          <Texto variante="corpoMedio" cor="aviso" style={estilos.flex}>
-            {textoBloqueio(bloqueio)}
+        <Pressable key={bloqueio.id} accessibilityRole="button" accessibilityLabel={`Bloqueado: ${textoBloqueio(bloqueio)}. Tocar para remover.`} onPress={() => remover(bloqueio)} style={estilosAgenda.bloqueioDia}>
+          <Texto variante="corpoMedio" cor="perigo" style={estilos.flex}>
+            Bloqueado: {textoBloqueio(bloqueio)}
           </Texto>
-          <Icone nome="lixeira" tamanho={18} />
+          <Icone nome="lixeira" tamanho={18} cor="perigo" />
         </Pressable>
       ))}
 
       {agenda.agendamentos.length === 0 && diaInteiro.length === 0 && (
-        <EstadoVazio
-          titulo={ehHoje ? "Nenhum agendamento para hoje" : "Nenhum agendamento neste dia"}
-          descricao="Quando um cliente marcar, o horário aparece aqui."
+        <VazioAgenda
+          titulo={ehHoje ? "Nenhum atendimento hoje" : "Nenhum atendimento neste dia"}
+          texto="Quando um cliente marcar, o horário aparece aqui."
           // O dia seguinte já está na seta "›" logo acima: aqui, só o caminho para o que vem.
           acao={<Botao rotulo="Ver próximos atendimentos" aparencia="secundario" compacto onPress={aoVerProximos} />}
         />
@@ -200,40 +185,23 @@ function VisaoDoDia({ data, aoMudarData, aoVerProximos }: { data: string | null;
 
       {itens.map((item) =>
         item.tipo === "agendamento" ? (
-          <Cartao key={item.agendamento.id} style={[estilos.cartao, item.agendamento.status === "cancelado" && estilos.apagado]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: abertoId === item.agendamento.id }}
-              onPress={() => setAbertoId(abertoId === item.agendamento.id ? null : item.agendamento.id)}
-              style={estilos.linhaAgendamento}
-            >
-              <Texto variante="subtitulo" style={estilos.hora}>
-                {item.agendamento.hora}
-              </Texto>
-              <View style={estilos.flex}>
-                <Texto variante="corpoForte" numberOfLines={1}>
-                  {item.agendamento.cliente.nomeExibicao}
-                </Texto>
-                <Texto variante="pequeno" cor="conteudoSuave">
-                  {linhaServico(item.agendamento, formatarPrecoCentavos)}
-                </Texto>
-              </View>
-              <Selo rotulo={ROTULO_STATUS_AGENDAMENTO[item.agendamento.status]} tom={TOM_STATUS[item.agendamento.status]} />
-            </Pressable>
-            {abertoId === item.agendamento.id && <Detalhe papel="profissional" agendamentoId={item.agendamento.id} aoMudar={() => void carregar()} />}
-          </Cartao>
+          <LinhaAgendamento key={item.agendamento.id} agendamento={item.agendamento} aberto={abertoId === item.agendamento.id} aoTocar={() => setAbertoId(abertoId === item.agendamento.id ? null : item.agendamento.id)}>
+            <Detalhe papel="profissional" agendamentoId={item.agendamento.id} aoMudar={() => void carregar()} />
+          </LinhaAgendamento>
         ) : (
-          <Pressable key={item.bloqueio.id} accessibilityRole="button" accessibilityLabel={`${textoBloqueio(item.bloqueio)}, ${item.bloqueio.horaInicio} a ${item.bloqueio.horaFim}. Tocar para remover.`} onPress={() => remover(item.bloqueio)} style={estilos.linhaBloqueio}>
-            <Texto variante="corpoForte" cor="conteudoSuave" style={estilos.hora}>
-              {item.bloqueio.horaInicio}
-            </Texto>
-            <View style={estilos.flex}>
-              <Texto variante="corpoMedio">{textoBloqueio(item.bloqueio)}</Texto>
-              <Texto variante="pequeno" cor="conteudoSuave">
-                {item.bloqueio.horaInicio}–{item.bloqueio.horaFim}
+          <Pressable key={item.bloqueio.id} accessibilityRole="button" accessibilityLabel={`Bloqueado: ${textoBloqueio(item.bloqueio)}, ${item.bloqueio.horaInicio} a ${item.bloqueio.horaFim}. Tocar para remover.`} onPress={() => remover(item.bloqueio)} style={estilosAgenda.bloqueioDia}>
+            <View style={estilos.hora}>
+              <Texto variante="corpoForte" cor="perigo">
+                {item.bloqueio.horaInicio}
+              </Texto>
+              <Texto variante="mini" cor="conteudoSuave">
+                até {item.bloqueio.horaFim}
               </Texto>
             </View>
-            <Icone nome="lixeira" tamanho={18} />
+            <Texto variante="corpoMedio" cor="perigo" style={estilos.flex}>
+              Bloqueado · {textoBloqueio(item.bloqueio)}
+            </Texto>
+            <Icone nome="lixeira" tamanho={18} cor="perigo" />
           </Pressable>
         ),
       )}
