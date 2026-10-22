@@ -22,7 +22,7 @@ import { registrarRotasAgendaPublica } from "./agenda-publica.js";
 
 /*
  * AGENDA DA IDENTIDADE — a porta SEM Perfil Profissional. Toda rota age sobre a agenda da identidade
- * PESSOAL da sessão (empresa ainda não tem agenda): nenhum id de agenda/identidade vem do cliente; ids de
+ * ATUANTE (pessoal ou empresarial, cada uma com a SUA): nenhum id de agenda/identidade vem do cliente; ids de
  * atividade, serviço e bloqueio na URL são procurados DENTRO dessa agenda (de outra = 404). Toda mutação
  * devolve a agenda atualizada (visão da dona). Os agendamentos dela (dia, mês, listas, marcar, cancelar,
  * reagendar, concluir) estão em `/agenda/...` nas rotas de agendamentos — os mesmos de `/profissional/...`.
@@ -56,14 +56,13 @@ export function registrarRotasAgenda(servidor: FastifyInstance, dependencias: { 
   const preHandler = exigirIdentidadeAtuante(dependencias);
   const { banco } = dependencias;
 
-  // A agenda é da PESSOA nesta fase: agindo como empresa, nada disto se aplica.
-  function identidadePessoal(requisicao: FastifyRequest, resposta: FastifyReply): string | null {
-    const contexto = obterIdentidadeExigida(requisicao);
-    if (contexto.tipoIdentidade !== "pessoal") {
-      responder(resposta, 403, { codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: "A agenda é da sua conta pessoal." });
-      return null;
-    }
-    return contexto.identidadeId;
+  /*
+   * A agenda é da identidade ATUANTE — pessoal ou empresarial —, já validada pelo preHandler contra os
+   * vínculos da conta (agir como uma empresa que a conta não opera = 403 antes de chegar aqui). Nenhum id
+   * de dono vem do cliente: a agenda é sempre a DESTA identidade, e a de outra nunca é alcançável.
+   */
+  function identidadeDona(requisicao: FastifyRequest): string {
+    return obterIdentidadeExigida(requisicao).identidadeId;
   }
 
   // Erro conhecido → resposta de erro; sucesso → a agenda atualizada.
@@ -85,108 +84,101 @@ export function registrarRotasAgenda(servidor: FastifyInstance, dependencias: { 
   /* ---------- A agenda ---------- */
 
   servidor.get("/agenda", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     return respostaAgendaDaIdentidadeSchema.parse({ agenda: await lerAgendaDaIdentidade(banco, identidadeId) });
   });
 
   servidor.post("/agenda/ativar", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     return concluir(resposta, identidadeId, await ativarAgenda(banco, identidadeId));
   });
 
   servidor.post("/agenda/desativar", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     return concluir(resposta, identidadeId, await desativarAgenda(banco, identidadeId));
   });
 
   servidor.patch("/agenda/preferencias", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     return concluir(resposta, identidadeId, await definirPreferenciasAgenda(banco, identidadeId, requisicao.body));
   });
 
   servidor.patch("/agenda/configuracao", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     return concluir(resposta, identidadeId, await definirConfiguracaoAgenda(banco, identidadeId, requisicao.body, "agenda"));
   });
 
   servidor.post("/agenda/bloqueios", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     const resultado = await adicionarBloqueioAgenda(banco, identidadeId, requisicao.body, new Date(), "agenda");
     if (resultado.tipo === "bloqueado") resposta.code(201);
     return concluir(resposta, identidadeId, resultado);
   });
 
   servidor.delete("/agenda/bloqueios/:bloqueioId", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosBloqueio, requisicao, resposta, "bloqueio-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosBloqueio, requisicao, resposta, "bloqueio-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await removerBloqueioAgenda(banco, identidadeId, lidos.bloqueioId, "agenda"));
   });
 
   /* ---------- Atividades (livres) e o que é delas ---------- */
 
   servidor.post("/agenda/atividades", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    if (!identidadeId) return resposta;
+    const identidadeId = identidadeDona(requisicao);
     const resultado = await criarAtividadeLivre(banco, identidadeId, requisicao.body);
     if (resultado.tipo === "criada") resposta.code(201);
     return concluir(resposta, identidadeId, resultado);
   });
 
   servidor.patch("/agenda/atividades/:atividadeId", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await editarAtividadeDaAgenda(banco, identidadeId, lidos.atividadeId, requisicao.body));
   });
 
   servidor.delete("/agenda/atividades/:atividadeId", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await removerAtividadeDaAgenda(banco, identidadeId, lidos.atividadeId));
   });
 
   servidor.put("/agenda/atividades/:atividadeId/horarios", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await definirHorariosAtendimentoServico(banco, identidadeId, lidos.atividadeId, requisicao.body, "agenda"));
   });
 
   servidor.post("/agenda/atividades/:atividadeId/servicos", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!lidos) return resposta;
     const resultado = await adicionarServicoOferecido(banco, identidadeId, lidos.atividadeId, requisicao.body, "agenda");
     if (resultado.tipo === "adicionado") resposta.code(201);
     return concluir(resposta, identidadeId, resultado);
   });
 
   servidor.put("/agenda/atividades/:atividadeId/servicos/ordem", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await ordenarServicosOferecidos(banco, identidadeId, lidos.atividadeId, requisicao.body, "agenda"));
   });
 
   servidor.patch("/agenda/atividades/:atividadeId/servicos/:servicoId", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosServico, requisicao, resposta, "servico-oferecido-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosServico, requisicao, resposta, "servico-oferecido-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await editarServicoOferecido(banco, identidadeId, lidos.atividadeId, lidos.servicoId, requisicao.body, "agenda"));
   });
 
   servidor.delete("/agenda/atividades/:atividadeId/servicos/:servicoId", { preHandler }, async (requisicao, resposta) => {
-    const identidadeId = identidadePessoal(requisicao, resposta);
-    const lidos = identidadeId && parametros(parametrosServico, requisicao, resposta, "servico-oferecido-nao-encontrado");
-    if (!identidadeId || !lidos) return resposta;
+    const identidadeId = identidadeDona(requisicao);
+    const lidos = parametros(parametrosServico, requisicao, resposta, "servico-oferecido-nao-encontrado");
+    if (!lidos) return resposta;
     return concluir(resposta, identidadeId, await excluirServicoOferecido(banco, identidadeId, lidos.atividadeId, lidos.servicoId, "agenda"));
   });
 

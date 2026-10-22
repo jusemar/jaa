@@ -62,7 +62,7 @@ describe("áreas do app pelas capacidades", () => {
 
   it("23. D) agindo como empresa com agenda pessoal: nenhuma Agenda", () => {
     const layout = ler("../../../app/(abas)/_layout.tsx");
-    assert.ok(layout.includes("capacidadesDeNavegacao(lidas, pessoal ? ativa.identidadeId : null)"));
+    assert.ok(layout.includes("capacidadesDeNavegacao(lidas, comAgenda ? ativa.identidadeId : null)"));
     assert.ok(!areasDaIdentidade(empresa, capacidadesDeNavegacao([agenda("ativa")], null)).includes("agenda"));
   });
 

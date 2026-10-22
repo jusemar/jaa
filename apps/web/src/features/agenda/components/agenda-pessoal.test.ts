@@ -51,21 +51,21 @@ afterEach(() => {
 
 describe("1–3. card Agenda no Perfil pessoal", () => {
   it("sem agenda: título Agenda, texto curto e 'Ativar Agenda' — sem profissão, empresa, plano ou cobrança", () => {
-    const html = texto(renderToStaticMarkup(createElement(CartaoEntradaAgenda, { estado: "sem-agenda", aoAtivar: nada, aoAbrir: nada })));
+    const html = texto(renderToStaticMarkup(createElement(CartaoEntradaAgenda, { estado: "sem-agenda", aoAtivar: nada, aoAbrir: nada, aoDesativar: nada })));
     for (const trecho of ["Agenda", "Organize seus horários e receba agendamentos diretamente pelo Jaaa.", "Ativar Agenda"]) assert.ok(html.includes(trecho), trecho);
     for (const proibido of ["Perfil Profissional", "profiss", "empresa", "plano", "cobrança", "Abrir Agenda"]) assert.ok(!html.toLowerCase().includes(proibido.toLowerCase()), proibido);
   });
 
   it("ativa: status 'Ativa' e 'Abrir Agenda'; desativada: 'Desativada' e 'Reativar Agenda'", () => {
-    const ativa = texto(renderToStaticMarkup(createElement(CartaoEntradaAgenda, { estado: "ativa", aoAtivar: nada, aoAbrir: nada })));
+    const ativa = texto(renderToStaticMarkup(createElement(CartaoEntradaAgenda, { estado: "ativa", aoAtivar: nada, aoAbrir: nada, aoDesativar: nada })));
     assert.ok(ativa.includes("Ativa") && ativa.includes("Abrir Agenda") && !ativa.includes("Ativar Agenda"));
-    const desativada = texto(renderToStaticMarkup(createElement(CartaoEntradaAgenda, { estado: "desativada", aoAtivar: nada, aoAbrir: nada })));
+    const desativada = texto(renderToStaticMarkup(createElement(CartaoEntradaAgenda, { estado: "desativada", aoAtivar: nada, aoAbrir: nada, aoDesativar: nada })));
     assert.ok(desativada.includes("Desativada") && desativada.includes("Reativar Agenda"));
   });
 
-  it("o card mora numa aba do Perfil só da identidade pessoal (empresa não tem 'Ativar Agenda')", () => {
+  it("o card mora na aba Agenda do Perfil DA IDENTIDADE atuante (pessoa ou empresa; cada uma a sua)", () => {
     const perfil = fonte("../../perfil/components/area-perfil.tsx");
-    assert.ok(perfil.includes('{aba === "agenda" && !ehEmpresa && <EntradaAgenda'));
+    assert.ok(perfil.includes('{aba === "agenda" && <EntradaAgenda'));
   });
 
   it("4. ativar chama POST /agenda/ativar e abre a área pronta para a primeira atividade", async () => {
@@ -77,7 +77,7 @@ describe("1–3. card Agenda no Perfil pessoal", () => {
     assert.match(entrada, /await ativarAgenda\(\)[\s\S]*aoAbrir\(\(resposta\.dados\.agenda\?\.atividades\.length \?\? 0\) === 0\)/);
     // No app: a área aparece já (antes das capacidades relidas) e abre em Atividades.
     const app = fonte("../../../components/navegacao/app-jaa.tsx");
-    assert.ok(app.includes('agenda: pessoaComConta && (temAgenda || areaPedida === "agenda")'));
+    assert.ok(app.includes('agenda: comAgendaPossivel && (temAgenda || areaPedida === "agenda")'));
     assert.match(app, /setSecaoAgendaPedida\("atividades"\);\s*setAgendaRecemAtivada\(true\);/);
   });
 });
@@ -194,12 +194,12 @@ describe("18–20. Mensageiro: um 'Agendar' para agenda pura e profissional", ()
     assert.deepEqual(chamadas, ["GET /identidades/i1/agenda", "GET /identidades/i1/agenda/servicos/s1/disponibilidade", "GET /identidades/i1/agenda/servicos/s1/dias", "GET /agenda/servicos/s1/disponibilidade"]);
   });
 
-  it("escondido (não desabilitado) sem agenda, desativada, sem serviço ou 404; e quando quem age é empresa", () => {
+  it("escondido (não desabilitado) sem agenda, desativada, sem serviço ou 404; e quando quem age é empresa (empresa não é cliente)", () => {
     const hook = fonte("../../agendar/hooks/use-tem-agenda.ts");
     assert.ok(hook.includes("resposta.ok && resposta.dados.servicos.length > 0"));
     assert.ok(hook.includes("return identidadeId !== null && tem?.id === identidadeId && tem.tem;"), "até a resposta chegar: escondido, sem piscar");
     const conversa = fonte("../../conversas/components/conversa-tecnica.tsx");
-    assert.ok(conversa.includes('useTemAgenda(tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "pessoal" ? conversa.outraIdentidade.identidadeId : null)'));
+    assert.ok(conversa.includes('useTemAgenda(tipoIdentidade === "pessoal" ? conversa.outraIdentidade.identidadeId : null)'));
   });
 
   it("a conversa abre o MESMO fluxo de agendar (FluxoAgendar), sem fluxo paralelo", () => {

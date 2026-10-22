@@ -66,8 +66,9 @@ async function capacidadeAgendaProfissional(banco: Banco, identidadePessoalId: s
 }
 
 /*
- * AGENDA da identidade (independente do Perfil Profissional): aparece para cada identidade que tem agenda,
- * dizendo DE QUAL identidade é. Nesta fase só a pessoal tem agenda (empresa ainda não).
+ * AGENDA da identidade (independente do Perfil Profissional): aparece para CADA identidade operável que
+ * tem agenda — a pessoal e cada empresa —, dizendo DE QUAL identidade é. Quem lê filtra pela identidade
+ * atuante: "existe agenda na conta" nunca significa "esta identidade tem agenda".
  */
 async function capacidadeAgenda(banco: Banco, identidadeId: string, agora: Date): Promise<CapacidadeConta | null> {
   const agenda = await buscarAgendaDaIdentidade(banco, identidadeId);
@@ -92,19 +93,20 @@ export async function montarContextoConta(
   }
 
   const agora = new Date();
-  const [identidadesOperaveis, entregador, perfilProfissional, agendaProfissional, agenda] = await Promise.all([
+  const [identidadesOperaveis, entregador, perfilProfissional, agendaProfissional] = await Promise.all([
     listarIdentidadesOperaveis(banco, usuarioId),
     capacidadeEntregadorEmpresa(banco, usuarioId),
     capacidadePerfilProfissional(banco, pessoal.id),
     capacidadeAgendaProfissional(banco, pessoal.id, agora),
-    capacidadeAgenda(banco, pessoal.id, agora),
   ]);
+  // Uma por identidade operável (a pessoal vem primeiro): poucas por conta, cada uma consulta curta.
+  const agendas = await Promise.all(identidadesOperaveis.map((identidade) => capacidadeAgenda(banco, identidade.identidadeId, agora)));
 
   return {
     versao: VERSAO_CONTEXTO_CONTA,
     conta: { ...conta, cadastroCompleto: true },
     identidadePessoal: serializarIdentidadePessoal(pessoal),
     identidadesOperaveis: await comFotos(banco, identidadesOperaveis, urlPublica),
-    capacidades: [entregador, perfilProfissional, agendaProfissional, agenda].filter((capacidade) => capacidade !== null),
+    capacidades: [entregador, perfilProfissional, agendaProfissional, ...agendas].filter((capacidade) => capacidade !== null),
   };
 }

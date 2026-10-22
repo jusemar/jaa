@@ -57,26 +57,25 @@ function concluir(resposta: FastifyReply, resultado: ResultadoGestao | Exclude<A
  * Agendamento de outra pessoa = 404 (indistinguível de inexistente). Empresa ainda não tem agenda.
  */
 
-// As portas do dono: a do Perfil Profissional (apps instalados) e a da agenda independente.
-const PORTAS_DO_DONO = [
+/*
+ * As portas do dono: a do Perfil Profissional (apps instalados; só a identidade PESSOAL, dona do perfil) e
+ * a da agenda independente (a identidade ATUANTE, pessoal ou empresarial — cada uma com a sua agenda).
+ * `naoPessoal`: a recusa de quem não é pessoa; null = a porta aceita qualquer identidade operável.
+ */
+const PORTAS_DO_DONO: ReadonlyArray<{ agendamentos: string; agenda: string; naoPessoal: string | null; semAgenda: string }> = [
   { agendamentos: "/profissional/agendamentos", agenda: "/profissional/agenda", naoPessoal: "Os agendamentos recebidos são do seu perfil profissional pessoal.", semAgenda: "Você ainda não tem perfil profissional." },
-  { agendamentos: "/agenda/agendamentos", agenda: "/agenda", naoPessoal: "A agenda é da sua conta pessoal.", semAgenda: "Ative sua agenda primeiro." },
-] as const;
+  { agendamentos: "/agenda/agendamentos", agenda: "/agenda", naoPessoal: null, semAgenda: "Ative sua agenda primeiro." },
+];
 export function registrarRotasAgendamentos(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao; eventosMensagens: CanalEventosMensagens }) {
   const preHandler = exigirIdentidadeAtuante(dependencias);
   const { banco } = dependencias;
   // O card do agendamento na conversa é publicado pelo mesmo canal das mensagens.
   const comCard = { banco, eventosMensagens: dependencias.eventosMensagens };
 
-  // Lado da requisição. Dono da agenda: só a identidade PESSOAL (empresa ainda não tem agenda).
-  function lado(
-    requisicao: FastifyRequest,
-    resposta: FastifyReply,
-    papel: PapelNoAgendamento,
-    naoPessoal: string = PORTAS_DO_DONO[0].naoPessoal,
-  ): { papel: PapelNoAgendamento; identidadeId: string } | null {
+  // Lado da requisição. Dono pela porta do perfil: só a identidade PESSOAL; pela da agenda: a atuante.
+  function lado(requisicao: FastifyRequest, resposta: FastifyReply, papel: PapelNoAgendamento, naoPessoal: string | null): { papel: PapelNoAgendamento; identidadeId: string } | null {
     const contexto = obterIdentidadeExigida(requisicao);
-    if (papel === "profissional" && contexto.tipoIdentidade !== "pessoal") {
+    if (papel === "profissional" && naoPessoal !== null && contexto.tipoIdentidade !== "pessoal") {
       responder(resposta, 403, { codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: naoPessoal });
       return null;
     }
@@ -122,8 +121,8 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
   }
 
   /*
-   * O DONO agenda um cliente direto na própria Agenda (combinou com ele) — só a identidade PESSOAL dona
-   * da agenda. Horários pelas regras de quem administra a Agenda: sem a antecedência mínima (ela é para
+   * O DONO agenda um cliente direto na própria Agenda (combinou com ele) — a identidade dona da agenda
+   * (pela porta do perfil, só a pessoal). Horários pelas regras de quem administra a Agenda: sem a antecedência mínima (ela é para
    * o cliente marcar online), com todo o resto.
    */
   for (const porta of PORTAS_DO_DONO) {
@@ -163,7 +162,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
   /* ---------- Rotas de cada lado ---------- */
 
   for (const [prefixo, papel, naoPessoal] of [
-    ["/agendamentos", "cliente", undefined],
+    ["/agendamentos", "cliente", null],
     ...PORTAS_DO_DONO.map((porta) => [porta.agendamentos, "profissional", porta.naoPessoal] as const),
   ] as const) {
     servidor.get(prefixo, { preHandler }, async (requisicao, resposta) => {

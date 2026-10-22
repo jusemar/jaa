@@ -317,11 +317,14 @@ export function ConversaTecnica({
       avisar.erro("Não foi possível copiar a mensagem.");
     }
   }
-  // "Agendar" só aparece agindo como PESSOA, com outra pessoa de agenda pública de verdade (o servidor decide).
-  const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "pessoal" ? conversa.outraIdentidade.identidadeId : null);
-  // Eu tenho Agenda: posso agendar a outra PESSOA como meu cliente (combinamos aqui na conversa).
+  /*
+   * "Agendar" = marcar com o DESTINATÁRIO (pessoa, profissional ou empresa) que tem agenda pública de
+   * verdade — o servidor decide. Só agindo como PESSOA: quem marca é a pessoa (empresa não é cliente).
+   */
+  const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" ? conversa.outraIdentidade.identidadeId : null);
+  // A identidade ATUANTE (pessoa ou empresa) tem Agenda ativa: agenda a outra PESSOA como cliente dela.
   const { agendaPropria = false } = useCapacidadesSessao();
-  const possoAgendarOutro = agendaPropria && tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "pessoal";
+  const possoAgendarOutro = agendaPropria && conversa.outraIdentidade.tipo === "pessoal";
   // Os dois têm agenda: "Agendar" pergunta o sentido.
   const [escolhaAgendar, setEscolhaAgendar] = useState(false);
   // Perfil da outra identidade, aberto pelo nome/foto do cabeçalho.

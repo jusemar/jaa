@@ -128,6 +128,16 @@ export function AppJaa({
     limparPendente();
     setAgendar(null);
   }, []);
+  /*
+   * TROCOU de identidade: um "Agendar" aberto era da identidade anterior (a agenda dela, os clientes
+   * dela, quem confirma) — fecha, em vez de continuar com os dados de outra identidade.
+   */
+  const identidadeAtualId = identidades.ativa?.identidadeId ?? null;
+  const [identidadeDoAgendar, setIdentidadeDoAgendar] = useState(identidadeAtualId);
+  if (identidadeAtualId !== identidadeDoAgendar) {
+    setIdentidadeDoAgendar(identidadeAtualId);
+    if (identidadeDoAgendar !== null) setAgendar(null);
+  }
   const [areaPedida, setAreaPedida] = useState<string | null>(null);
   const [conversaAberta, setConversaAberta] = useState(false);
 
@@ -154,24 +164,27 @@ export function AppJaa({
    */
   const [capacidadesConta, setCapacidadesConta] = useState<CapacidadeConta[] | null | undefined>(undefined);
   const pessoaComConta = identidades.ativa?.tipo === "pessoal" && visitante === null;
+  // Quem pode ter Agenda: a pessoa com conta ou uma empresa operada (a oficial, como o Suporte, não).
+  const comAgendaPossivel = pessoaComConta || (identidades.ativa?.tipo === "empresarial" && !identidades.ativa.oficial);
+  const idAtuante = comAgendaPossivel ? (identidades.ativa?.identidadeId ?? null) : null;
   useEffect(() => {
-    if (!pessoaComConta) return;
+    if (!comAgendaPossivel) return;
     let ativo = true;
     void buscarCapacidadesDaConta().then((lidas) => ativo && setCapacidadesConta(lidas));
     return () => {
       ativo = false;
     };
-  }, [pessoaComConta, areaPedida]);
-  // Só a agenda da identidade PESSOAL atuante conta (agindo como empresa, `pessoaComConta` é falso: nada de agenda).
-  const idPessoal = pessoaComConta ? (identidades.ativa?.identidadeId ?? null) : null;
-  const navegacao = pessoaComConta && capacidadesConta !== undefined ? capacidadesDeNavegacao(capacidadesConta, idPessoal) : {};
+    // Relidas também ao TROCAR de identidade (a agenda de uma não é a da outra).
+  }, [comAgendaPossivel, areaPedida, idAtuante]);
+  // Só a agenda DA identidade atuante conta: a capacidade de outra identidade da conta nunca abre esta Agenda.
+  const navegacao = comAgendaPossivel && capacidadesConta !== undefined ? capacidadesDeNavegacao(capacidadesConta, idAtuante) : {};
   const temAgenda = Boolean(navegacao.agenda);
   const areas = areasDaIdentidade(identidades.ativa, {
     ...navegacao,
     // Sem Perfil Profissional ainda, a área abre quando a pessoa pede (o "Ativar" do Perfil): é lá que ele nasce.
     profissional: pessoaComConta && (Boolean(navegacao.profissional) || areaPedida === "profissional"),
     // Agenda recém-ativada no Perfil: a área já abre, antes de as capacidades relidas chegarem.
-    agenda: pessoaComConta && (temAgenda || areaPedida === "agenda"),
+    agenda: comAgendaPossivel && (temAgenda || areaPedida === "agenda"),
   });
   // "Alterar horários" (Agenda → Regras) abre a área Profissional já nas Atividades (só nessa ida).
   const [secaoProfissionalPedida, setSecaoProfissionalPedida] = useState<SecaoProfissional | undefined>(undefined);
@@ -179,15 +192,17 @@ export function AppJaa({
   const [secaoAgendaPedida, setSecaoAgendaPedida] = useState<SecaoAgenda | undefined>(undefined);
   // Acabou de ativar no Perfil: a Agenda abre em Atividades com "Sua Agenda está pronta".
   const [agendaRecemAtivada, setAgendaRecemAtivada] = useState(false);
-  // A pessoa com Agenda ATIVA também agenda os SEUS clientes (pela conversa ou pela área Agenda).
-  const agendaPropria = pessoaComConta && Boolean(navegacao.agendaAtiva);
+  // Quem tem Agenda ATIVA (pessoa ou empresa) também agenda os SEUS clientes (pela conversa ou pela área Agenda).
+  const agendaPropria = comAgendaPossivel && Boolean(navegacao.agendaAtiva);
   const eu = identidades.ativa?.tipo === "pessoal" ? identidades.ativa : null;
-  const [euId, euNome, euUsuario] = [eu?.identidadeId ?? null, eu?.nomeExibicao ?? "", eu?.nomeUsuario ?? ""];
+  const dona = comAgendaPossivel ? identidades.ativa : null;
+  const [euNome, euUsuario] = [eu?.nomeExibicao ?? "", eu?.nomeUsuario ?? ""];
+  const [donaId, donaNome, donaUsuario] = [dona?.identidadeId ?? null, dona?.nomeExibicao ?? "", dona?.nomeUsuario ?? ""];
   useEffect(() => {
-    if (!agendaPropria || !euId) return;
-    const profissional = { identidadeId: euId, nomeExibicao: euNome, nomeUsuario: euUsuario };
+    if (!agendaPropria || !donaId) return;
+    const profissional = { identidadeId: donaId, nomeExibicao: donaNome, nomeUsuario: donaUsuario };
     return ouvirAgendarCliente((cliente) => setAgendar({ profissional, retomada: null, cliente: cliente ?? "escolher" }));
-  }, [agendaPropria, euId, euNome, euUsuario]);
+  }, [agendaPropria, donaId, donaNome, donaUsuario]);
   const capacidades = useMemo<CapacidadesSessao>(() => ({ ...capacidadesDaSessao, agendaPropria }), [capacidadesDaSessao, agendaPropria]);
   const areaAtiva = areaValida(areas, areaPedida);
 
@@ -423,7 +438,7 @@ export function AppJaa({
                   />
                 )}
 
-                {areaAtiva === "agenda" && pessoaComConta && (
+                {areaAtiva === "agenda" && comAgendaPossivel && (
                   <AreaAgenda key={`${ativa.identidadeId}:${secaoAgendaPedida ?? "agenda"}`} secaoInicial={secaoAgendaPedida} recemAtivada={agendaRecemAtivada} />
                 )}
 

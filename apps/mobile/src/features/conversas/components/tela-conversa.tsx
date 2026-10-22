@@ -698,13 +698,13 @@ function Conversa({
 
   // Identidade ATUAL do outro lado (foto incluída), relida da API; a rota só dá a primeira pintura.
   const outro = useIdentidadeDaConversa(conversa.outraIdentidade, conversa.previaFotoUrl ?? null);
-  // "Agendar" só aparece agindo como PESSOA, com outra pessoa de agenda pública de verdade (o servidor decide).
-  const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" && outro.tipo === "pessoal" ? outro.identidadeId : null);
-  // Eu (a identidade pessoal ATUANTE) tenho Agenda ativa: posso agendar a outra PESSOA como meu cliente.
+  // "Agendar" = marcar com o DESTINATÁRIO (pessoa, profissional ou empresa) de agenda pública de verdade (o
+  // servidor decide). Só agindo como PESSOA: quem marca é a pessoa (empresa não é cliente).
+  const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" ? outro.identidadeId : null);
+  // A identidade ATUANTE (pessoa ou empresa) tem Agenda ativa: agenda a outra PESSOA como cliente dela.
   const { capacidades } = useContextoConta();
   const { ativa } = useIdentidadeAtiva();
-  const possoAgendarOutro =
-    tipoIdentidade === "pessoal" && outro.tipo === "pessoal" && ativa?.tipo === "pessoal" && Boolean(capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva);
+  const possoAgendarOutro = outro.tipo === "pessoal" && ativa?.identidadeId === identidadeId && Boolean(capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva);
   function tocarAgendar() {
     if (temAgenda && possoAgendarOutro) {
       // Os dois têm agenda: uma escolha curta decide o sentido.

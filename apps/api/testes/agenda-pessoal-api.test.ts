@@ -141,12 +141,13 @@ describe("ativar a agenda", () => {
     assert.equal((await ctx.banco.select({ id: agendas.id }).from(agendas).where(eq(agendas.identidadeId, lia.identidadeId))).length, 1);
   });
 
-  it("6. como empresa: 403 (empresa ainda não tem agenda)", async () => {
+  it("6. como empresa: a agenda é a DA EMPRESA (ainda nenhuma) — nunca a pessoal de quem opera", async () => {
     const empresa = await chamar(lia, "POST", "/empresas", { nome: "Salão AG", nomeUsuario: "ag_salao", slug: "ag-salao" });
     assert.equal(empresa.status, 201);
     const comoEmpresa = como(lia, empresa.corpo.identidadeId as string);
-    for (const [metodo, caminho] of [["POST", "/agenda/ativar"], ["GET", "/agenda"], ["GET", "/agenda/dia"], ["POST", "/agenda/atividades"]] as const) {
-      assert.equal((await chamar(comoEmpresa, metodo, caminho, metodo === "POST" ? { nome: "X" } : undefined)).status, 403, caminho);
+    assert.deepEqual(respostaAgendaDaIdentidadeSchema.parse((await chamar(comoEmpresa, "GET", "/agenda")).corpo), { agenda: null });
+    for (const [metodo, caminho] of [["GET", "/agenda/dia"], ["POST", "/agenda/atividades"]] as const) {
+      assert.equal((await chamar(comoEmpresa, metodo, caminho, metodo === "POST" ? { nome: "X" } : undefined)).status, 404, caminho);
     }
     // A capacidade de agenda é da identidade PESSOAL da Lia, não da empresa que ela opera.
     const daLia = (await contexto(lia)).filter((capacidade) => capacidade.tipo === "agenda");

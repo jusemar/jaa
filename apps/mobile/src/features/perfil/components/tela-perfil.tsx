@@ -370,8 +370,8 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
       )}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
-      {/* Agenda é da identidade PESSOAL: a empresa não tem nem vê a agenda pessoal do dono. */}
-      {!ehEmpresa && <EntradaAgenda />}
+      {/* Agenda da identidade ATUANTE: a da empresa no Perfil da empresa, a da pessoa no pessoal — nunca uma pela outra. */}
+      {mostra("agenda") && <EntradaAgenda />}
       {!ehEmpresa && <EntradaPerfilProfissional />}
 
       {/* Os horários que a PESSOA marcou com profissionais (o app não cria visitantes: sempre há conta). */}

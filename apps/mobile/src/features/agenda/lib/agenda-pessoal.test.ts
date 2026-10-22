@@ -24,15 +24,15 @@ describe("24–25. card Agenda no Perfil pessoal", () => {
     for (const proibido of ["Perfil Profissional", "profissão", "empresa", "plano", "cobrança"]) assert.ok(!visivel.includes(proibido), proibido);
   });
 
-  it("só no Perfil da identidade pessoal (empresa não vê 'Ativar Agenda')", () => {
-    assert.ok(ler("../../perfil/components/tela-perfil.tsx").includes("{!ehEmpresa && <EntradaAgenda />}"));
+  it("no Perfil da identidade ATUANTE (pessoa ou empresa, cada uma a sua; na empresa, na aba Agenda)", () => {
+    assert.ok(ler("../../perfil/components/tela-perfil.tsx").includes('{mostra("agenda") && <EntradaAgenda />}'));
   });
 
   it("26. ativar: POST /agenda/ativar, relê o contexto e abre a aba já pronta para a primeira atividade", () => {
     assert.ok(api.includes('export const ativarAgenda = () => mutar("/ativar", "POST")') && api.includes("requisitarApi(`/agenda${caminho}`"));
-    assert.match(entrada, /await ativarAgenda\(\)[\s\S]*void recarregar\(\);\s*abrirArea\("agenda", \(resposta\.dados\.agenda\?\.atividades\.length \?\? 0\) === 0 \? \{ secao: "pronta" \} : \{\}\)/);
+    assert.match(entrada, /await ativarAgenda\(\)[\s\S]*void recarregar\(\);\s*\/\/[^\n]*\n\s*if \(primeiraVez\) abrirArea\("agenda", \(resposta\.dados\.agenda\?\.atividades\.length \?\? 0\) === 0 \? \{ secao: "pronta" \} : \{\}\)/);
     // A aba aparece antes de o contexto relido chegar; "pronta" abre em Atividades com o estado vazio certo.
-    assert.ok(ler("../../../app/(abas)/_layout.tsx").includes('agenda: pessoal && (Boolean(navegacao.agenda) || agendaPedida)'));
+    assert.ok(ler("../../../app/(abas)/_layout.tsx").includes("agenda: comAgenda && (Boolean(navegacao.agenda) || agendaPedidaPor === ativa.identidadeId)"));
     assert.ok(ler("../../navegacao/components/tela-da-area.tsx").includes('secaoInicial={secao === "pronta" ? "atividades" : secaoDaAgenda(secao)} recemAtivada={secao === "pronta"}'));
   });
 });
@@ -108,7 +108,7 @@ describe("33–34. conversa: um 'Agendar' para agenda pura e profissional", () =
     const hook = ler("../../agendar/hooks/use-tem-agenda.ts");
     assert.ok(hook.includes("resposta.ok && resposta.dados.servicos.length > 0") && hook.includes("tem?.id === identidadeId && tem.tem"));
     const conversa = ler("../../conversas/components/tela-conversa.tsx");
-    assert.ok(conversa.includes('useTemAgenda(tipoIdentidade === "pessoal" && outro.tipo === "pessoal" ? outro.identidadeId : null)'));
+    assert.ok(conversa.includes('useTemAgenda(tipoIdentidade === "pessoal" ? outro.identidadeId : null)'));
     assert.ok(conversa.includes("capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva") && !conversa.includes('"agenda_profissional"'));
   });
 });

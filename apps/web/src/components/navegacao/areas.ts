@@ -75,20 +75,26 @@ export interface CapacidadesNavegacao {
  * - Entregas: `entregador_empresa` ativa OU pendente (o convite pendente precisa ser encontrado);
  * - Profissional: `perfil_profissional` em qualquer estado (ativo, pendente ou pausado — é onde se
  *   conclui, retoma ou pausa);
- * - Agenda: a capacidade `agenda` DA IDENTIDADE PESSOAL ATUANTE, em qualquer estado (desativada continua
- *   acessível: histórico, configuração e reativar). A conta pode operar outras identidades: a agenda de
- *   uma nunca vale para outra, por isso o `identidadeId` precisa ser o de quem está atuando. A
+ * - Agenda: a capacidade `agenda` DA IDENTIDADE ATUANTE (pessoal ou empresarial), em qualquer estado
+ *   (desativada continua acessível: histórico, configuração e reativar). A conta opera várias
+ *   identidades e cada uma tem a SUA agenda: o `identidadeId` precisa ser o de quem está atuando. A
  *   `agenda_profissional` (compatibilidade, sem `identidadeId`) não decide nada aqui.
  */
-export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null, identidadePessoalId: string | null = null): CapacidadesNavegacao {
+export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] | null, identidadeAtuanteId: string | null = null): CapacidadesNavegacao {
   if (capacidades === null) return { entregas: true };
   const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
-  const agenda = identidadePessoalId ? capacidades.find((capacidade) => capacidade.tipo === "agenda" && capacidade.identidadeId === identidadePessoalId) : undefined;
+  const agenda = identidadeAtuanteId ? capacidades.find((capacidade) => capacidade.tipo === "agenda" && capacidade.identidadeId === identidadeAtuanteId) : undefined;
   return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
 }
 
 export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacidades: CapacidadesNavegacao = {}): AreaApp[] {
-  if (identidade?.tipo === "empresarial") return identidade.oficial ? AREAS_OFICIAIS : AREAS_EMPRESARIAIS;
+  if (identidade?.tipo === "empresarial") {
+    if (identidade.oficial) return AREAS_OFICIAIS;
+    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil.
+    if (!capacidades.agenda) return AREAS_EMPRESARIAIS;
+    const operacao = AREAS_EMPRESARIAIS.filter((area) => area.id !== "perfil");
+    return [...operacao, AREA_AGENDA, ...AREAS_EMPRESARIAIS.filter((area) => area.id === "perfil")];
+  }
   const [conversas, contatos] = AREAS_PESSOAIS as [AreaApp, AreaApp, AreaApp];
   return [
     conversas,

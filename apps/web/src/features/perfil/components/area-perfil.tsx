@@ -61,8 +61,8 @@ const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
 
 /** As abas de cada identidade, na ordem em que aparecem. */
 export function abasDoPerfil(ehEmpresa: boolean, tem: { empresas: boolean; horarios: boolean }): AbaPerfil[] {
-  if (ehEmpresa) return ["perfil", "privacidade", ...(tem.horarios ? (["horarios"] as const) : [])];
-  // Agenda é da identidade PESSOAL (a empresa não tem nem vê a agenda pessoal do dono).
+  // Agenda é da identidade ATUANTE: a da empresa aqui, a da pessoa no Perfil pessoal — nunca uma pela outra.
+  if (ehEmpresa) return ["perfil", "privacidade", "agenda", ...(tem.horarios ? (["horarios"] as const) : [])];
   return ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
 }
 
@@ -304,7 +304,7 @@ export function AreaPerfil({
 
       {aba === "conta" && !ehEmpresa && <ContaESeguranca />}
 
-      {aba === "agenda" && !ehEmpresa && <EntradaAgenda aoAbrir={(recemAtivada) => aoAbrirAgenda?.(recemAtivada)} />}
+      {aba === "agenda" && <EntradaAgenda aoAbrir={(recemAtivada) => aoAbrirAgenda?.(recemAtivada)} />}
 
       {aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional aoAbrir={() => aoAbrirProfissional?.()} />}
 

@@ -1,4 +1,4 @@
-import { agendas, configuracoesAgenda, perfisProfissionais, servicosOferecidos, servicosPerfil, servicosProfissionais } from "@jaa/banco/schema";
+import { agendas, configuracoesAgenda, empresas, identidades, perfisProfissionais, servicosOferecidos, servicosPerfil, servicosProfissionais } from "@jaa/banco/schema";
 import { FUSO_HORARIO_PADRAO } from "@jaa/contratos";
 import { and, asc, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Executor } from "../../profissionais/repositorios/repositorio-perfis-profissionais.js";
@@ -35,16 +35,31 @@ export async function inserirAtividade(banco: Executor, dono: DonoNaAgenda, orig
 
 /**
  * ATIVAR: a agenda da identidade passa a existir (ou volta) ATIVA, numa instrução só — chamar de novo,
- * ou em paralelo, dá a mesma agenda (índice único da identidade). Agenda nova nasce no fuso padrão.
+ * ou em paralelo, dá a mesma agenda (índice único da identidade). Agenda nova nasce no fuso inicial
+ * (`fusoInicialDaIdentidade`); depois o fuso é DELA (reativar não o troca).
  */
-export async function ativarAgendaDaIdentidade(banco: Executor, identidadeId: string): Promise<string> {
+export async function ativarAgendaDaIdentidade(banco: Executor, identidadeId: string, fusoHorario: string = FUSO_HORARIO_PADRAO): Promise<string> {
   const [linha] = await banco
     .insert(agendas)
-    .values({ identidadeId, fusoHorario: FUSO_HORARIO_PADRAO, ativa: true })
+    .values({ identidadeId, fusoHorario, ativa: true })
     .onConflictDoUpdate({ target: agendas.identidadeId, set: { ativa: true, atualizadoEm: new Date() } })
     .returning({ id: agendas.id });
   if (!linha) throw new Error("Agenda não ativada.");
   return linha.id;
+}
+
+/**
+ * O fuso em que uma agenda NOVA nasce: o da empresa, para a identidade empresarial (`empresas.fuso_horario`,
+ * explícito — o mesmo do horário de funcionamento); o padrão do Jaaa, para a pessoal. Só na criação: a
+ * agenda não acompanha mudanças da empresa, e o horário de funcionamento NUNCA vira horário da agenda.
+ */
+export async function fusoInicialDaIdentidade(banco: Executor, identidadeId: string): Promise<string> {
+  const [linha] = await banco
+    .select({ fusoHorario: empresas.fusoHorario })
+    .from(identidades)
+    .innerJoin(empresas, eq(empresas.id, identidades.empresaId))
+    .where(eq(identidades.id, identidadeId));
+  return linha?.fusoHorario ?? FUSO_HORARIO_PADRAO;
 }
 
 /** A configuração da agenda nos padrões (as colunas), se ainda não houver. */

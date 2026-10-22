@@ -4,14 +4,19 @@ import type { AgendaDaIdentidade } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
+import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { Botao, Cartao, Secao, Selo } from "@/components/ui/primitivos";
-import { ativarAgenda, buscarAgenda } from "../lib/api-agenda";
+import { ativarAgenda, buscarAgenda, desativarAgenda } from "../lib/api-agenda";
+import { TEXTO_DESATIVAR_AGENDA } from "./configuracao-agenda";
 
 /**
  * A AGENDA dentro do Perfil pessoal: só descoberta e acesso (a gestão é a área Agenda). Independe do
  * Perfil Profissional — nada aqui fala de profissão, empresa ou plano.
- * - sem agenda: o que é e "Ativar Agenda" (ativa e já abre a área, pronta para a primeira atividade);
- * - ativa: "Abrir Agenda"; desativada: "Reativar Agenda" (reativa e abre).
+ * UM controle de estado, no MESMO lugar em que se ativou (pessoa, profissional ou empresa):
+ * - sem agenda: "Ativar Agenda" (ativa e já abre a área, pronta para a primeira atividade);
+ * - ativa: "Desativar Agenda" (com confirmação);
+ * - desativada: "Reativar Agenda" (a MESMA agenda volta; o card passa a mostrar "Desativar").
+ * Existindo a agenda, "Abrir Agenda" fica ao lado, como ação secundária.
  * Visitante vê a entrada (para conhecer o recurso); ativar pede "Criar conta / Entrar".
  */
 export function EntradaAgenda({ aoAbrir }: { aoAbrir: (recemAtivada: boolean) => void }) {
@@ -20,6 +25,8 @@ export function EntradaAgenda({ aoAbrir }: { aoAbrir: (recemAtivada: boolean) =>
   const [agenda, setAgenda] = useState<AgendaDaIdentidade | null | undefined>(undefined);
   const [erro, setErro] = useState(false);
   const [ativando, setAtivando] = useState(false);
+  const [confirmandoDesativar, setConfirmandoDesativar] = useState(false);
+  const [desativando, setDesativando] = useState(false);
 
   useEffect(() => {
     if (visitante) return;
@@ -36,22 +43,62 @@ export function EntradaAgenda({ aoAbrir }: { aoAbrir: (recemAtivada: boolean) =>
 
   async function ativar() {
     if (visitante) return exigirConta("Para receber agendamentos, você precisa de uma conta no Jaaa.");
+    const primeiraVez = agenda === null;
     setAtivando(true);
     const resposta = await ativarAgenda();
     setAtivando(false);
     if (!resposta.ok) return avisar.erro(resposta.status === 0 ? "Sem conexão. Tente de novo." : resposta.mensagem);
     setAgenda(resposta.dados.agenda);
-    aoAbrir((resposta.dados.agenda?.atividades.length ?? 0) === 0);
+    // Ativar pela primeira vez já abre a Agenda; REATIVAR fica aqui (o card passa a mostrar "Desativar").
+    if (primeiraVez) aoAbrir((resposta.dados.agenda?.atividades.length ?? 0) === 0);
+    else avisar.sucesso("Agenda reativada");
+  }
+
+  async function desativar() {
+    setDesativando(true);
+    const resposta = await desativarAgenda();
+    setDesativando(false);
+    if (!resposta.ok) return avisar.erro(resposta.status === 0 ? "Sem conexão. Tente de novo." : resposta.mensagem);
+    setConfirmandoDesativar(false);
+    setAgenda(resposta.dados.agenda);
+    avisar.sucesso("Agenda desativada");
   }
 
   const estado: EstadoEntradaAgenda = visitante ? "sem-agenda" : agenda === undefined ? (erro ? "erro" : "carregando") : agenda === null ? "sem-agenda" : agenda.ativa ? "ativa" : "desativada";
-  return <CartaoEntradaAgenda estado={estado} ativando={ativando} aoAtivar={() => void ativar()} aoAbrir={() => aoAbrir(false)} />;
+  return (
+    <>
+      <CartaoEntradaAgenda estado={estado} ativando={ativando} aoAtivar={() => void ativar()} aoAbrir={() => aoAbrir(false)} aoDesativar={() => setConfirmandoDesativar(true)} />
+      {confirmandoDesativar && (
+        <DialogoConfirmacao
+          titulo="Desativar Agenda?"
+          texto={TEXTO_DESATIVAR_AGENDA}
+          rotuloConfirmar="Desativar Agenda"
+          perigosa
+          ocupado={desativando}
+          aoCancelar={() => setConfirmandoDesativar(false)}
+          aoConfirmar={() => void desativar()}
+        />
+      )}
+    </>
+  );
 }
 
 export type EstadoEntradaAgenda = "carregando" | "erro" | "sem-agenda" | "ativa" | "desativada";
 
-/** O card em si, por estado (sem buscar nada): Ativar, Abrir ou Reativar. */
-export function CartaoEntradaAgenda({ estado, ativando = false, aoAtivar, aoAbrir }: { estado: EstadoEntradaAgenda; ativando?: boolean; aoAtivar: () => void; aoAbrir: () => void }) {
+/** O card em si, por estado (sem buscar nada): Ativar · Desativar · Reativar, e "Abrir Agenda" quando existe. */
+export function CartaoEntradaAgenda({
+  estado,
+  ativando = false,
+  aoAtivar,
+  aoAbrir,
+  aoDesativar,
+}: {
+  estado: EstadoEntradaAgenda;
+  ativando?: boolean;
+  aoAtivar: () => void;
+  aoAbrir: () => void;
+  aoDesativar: () => void;
+}) {
   return (
     <Secao titulo="Agenda">
       <Cartao data-entrada-agenda={estado} className="flex flex-col gap-3 p-4">
@@ -69,19 +116,19 @@ export function CartaoEntradaAgenda({ estado, ativando = false, aoAtivar, aoAbri
         </div>
         <div className="flex flex-wrap gap-2">
           {estado === "ativa" && (
-            <Botao data-abrir-agenda aparencia="secundario" onClick={aoAbrir}>
-              Abrir Agenda
+            <Botao data-desativar-agenda aparencia="secundario" onClick={aoDesativar}>
+              Desativar Agenda
             </Botao>
           )}
           {estado === "desativada" && (
-            <>
-              <Botao data-reativar-agenda carregando={ativando} textoCarregando="Reativando…" onClick={aoAtivar}>
-                Reativar Agenda
-              </Botao>
-              <Botao aparencia="discreto" onClick={aoAbrir}>
-                Abrir Agenda
-              </Botao>
-            </>
+            <Botao data-reativar-agenda carregando={ativando} textoCarregando="Reativando…" onClick={aoAtivar}>
+              Reativar Agenda
+            </Botao>
+          )}
+          {(estado === "ativa" || estado === "desativada") && (
+            <Botao data-abrir-agenda aparencia="discreto" onClick={aoAbrir}>
+              Abrir Agenda
+            </Botao>
           )}
           {estado === "sem-agenda" && (
             <Botao data-ativar-agenda carregando={ativando} textoCarregando="Ativando…" onClick={aoAtivar}>

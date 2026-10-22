@@ -117,7 +117,9 @@ describe("Perfil, Empresas e Perfil profissional para o visitante: VER ≠ ALTER
     const app = fonte("./app-jaa.tsx");
     assert.ok(app.includes('areaAtiva === "entregas" && pessoaComConta'));
     assert.ok(app.includes('areaAtiva === "profissional" && pessoaComConta'));
-    assert.ok(app.includes('areaAtiva === "agenda" && pessoaComConta'));
+    // Agenda: pessoa COM CONTA ou empresa operada — o visitante (pessoal, sem conta) nunca.
+    assert.ok(app.includes('areaAtiva === "agenda" && comAgendaPossivel'));
+    assert.ok(app.includes('const comAgendaPossivel = pessoaComConta || (identidades.ativa?.tipo === "empresarial" && !identidades.ativa.oficial);'));
   });
 
   it("Contatos: a área existe e explica que é recurso de conta", () => {

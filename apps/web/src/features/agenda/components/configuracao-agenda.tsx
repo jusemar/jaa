@@ -41,7 +41,7 @@ function DesativarAgenda({ aplicar, pendente }: PropsAgenda) {
   const [confirmando, setConfirmando] = useState(false);
   return (
     <section aria-label="Desativar Agenda" className="flex flex-col items-start gap-2 border-t border-borda pt-4">
-      <p className="text-sm text-conteudo-suave">Pausar a agenda sem perder nada do que já está marcado.</p>
+      <p className="text-sm text-conteudo-suave">Desativar guarda tudo o que já está marcado e configurado; você pode reativar quando quiser.</p>
       <Botao data-desativar-agenda aparencia="discreto" disabled={pendente !== null} onClick={() => setConfirmando(true)}>
         Desativar Agenda
       </Botao>

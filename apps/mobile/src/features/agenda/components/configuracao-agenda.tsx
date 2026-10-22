@@ -29,7 +29,7 @@ export function ConfiguracaoAgenda({
           <SecaoRegrasAgenda {...props} aoIrParaAtividades={aoIrParaAtividades} />
           {props.agenda.ativa && (
             <View style={estilos.desativar}>
-              <Texto cor="conteudoSuave">Pausar a agenda sem perder nada do que já está marcado.</Texto>
+              <Texto cor="conteudoSuave">Desativar guarda tudo o que já está marcado e configurado; você pode reativar quando quiser.</Texto>
               <Botao
                 rotulo="Desativar Agenda"
                 aparencia="discreto"

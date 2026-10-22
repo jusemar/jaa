@@ -121,7 +121,7 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
       {secao !== "agenda" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} aoIrParaAtividades={() => setSecao("atividades")} />}
       {/* Quem tem agenda quer saber de agendamentos com o app fechado: o lugar certo para oferecer. */}
       <CartaoAvisosNoCelular />
-      {agendando && ativa?.tipo === "pessoal" && (
+      {agendando && ativa && (
         <FluxoAgendar
           profissional={{ identidadeId: ativa.identidadeId, nomeExibicao: ativa.nomeExibicao, nomeUsuario: ativa.nomeUsuario }}
           cliente="escolher"

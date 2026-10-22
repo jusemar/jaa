@@ -39,18 +39,20 @@ export default function LayoutAbas() {
   const lidas = contexto ? capacidades : erro ? null : AINDA_LENDO;
   // Sem Perfil Profissional ainda, a área abre quando a pessoa pede ("Ativar" no Perfil): é lá que ele nasce.
   const [profissionalPedido, setProfissionalPedido] = useState(false);
-  // Agenda recém-ativada no Perfil: a aba abre já, antes de o contexto relido chegar.
-  const [agendaPedida, setAgendaPedida] = useState(false);
+  // Agenda recém-ativada no Perfil: a aba abre já, antes de o contexto relido chegar — só para QUEM pediu.
+  const [agendaPedidaPor, setAgendaPedidaPor] = useState<string | null>(null);
   const areas = useMemo(() => {
     const pessoal = ativa?.tipo === "pessoal";
-    // Só a agenda da identidade PESSOAL atuante conta (agindo como empresa, nenhuma).
-    const navegacao = capacidadesDeNavegacao(lidas, pessoal ? ativa.identidadeId : null);
+    // Quem pode ter Agenda: a pessoa ou uma empresa operada (a oficial, como o Suporte, não).
+    const comAgenda = pessoal || (ativa?.tipo === "empresarial" && !ativa.oficial);
+    // Só a agenda DA identidade atuante conta: a de outra identidade da conta nunca abre esta aba.
+    const navegacao = capacidadesDeNavegacao(lidas, comAgenda ? ativa.identidadeId : null);
     return areasDaIdentidade(ativa, {
       ...navegacao,
       profissional: pessoal && (Boolean(navegacao.profissional) || profissionalPedido),
-      agenda: pessoal && (Boolean(navegacao.agenda) || agendaPedida),
+      agenda: comAgenda && (Boolean(navegacao.agenda) || agendaPedidaPor === ativa.identidadeId),
     });
-  }, [ativa, lidas, profissionalPedido, agendaPedida]);
+  }, [ativa, lidas, profissionalPedido, agendaPedidaPor]);
   const { visiveis, excedentes } = useMemo(() => dividirBarraInferior(areas), [areas]);
 
   /*
@@ -71,10 +73,10 @@ export default function LayoutAbas() {
     (area: IdArea, parametros: Record<string, string> = {}) => {
       const destino = destinoDaArea(area, { visiveis, excedentes }, parametros);
       if (destino) return router.navigate(destino);
-      if ((area === "profissional" || area === "agenda") && ativa?.tipo === "pessoal") {
+      if ((area === "profissional" && ativa?.tipo === "pessoal") || (area === "agenda" && ativa && !(ativa.tipo === "empresarial" && ativa.oficial))) {
         aguardando.current = { area, parametros };
         if (area === "profissional") setProfissionalPedido(true);
-        else setAgendaPedida(true);
+        else setAgendaPedidaPor(ativa.identidadeId);
       }
     },
     [visiveis, excedentes, router, ativa],
@@ -145,7 +147,7 @@ export default function LayoutAbas() {
           <NativeTabs.Trigger.Icon sf="briefcase.fill" md="work" />
         </NativeTabs.Trigger>
 
-        {/* Agenda: com a capacidade `agenda` da identidade pessoal atuante (com ou sem Perfil Profissional). */}
+        {/* Agenda: com a capacidade `agenda` da identidade atuante — pessoa (com ou sem Perfil Profissional) ou empresa. */}
         <NativeTabs.Trigger name="agenda" hidden={!naBarra("agenda")}>
           <NativeTabs.Trigger.Label>Agenda</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />

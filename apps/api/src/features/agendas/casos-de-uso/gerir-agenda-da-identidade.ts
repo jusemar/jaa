@@ -16,6 +16,7 @@ import { RESTRICOES_SERVICO_COM_AGENDAMENTO } from "../../profissionais/casos-de
 import {
   ativarAgendaDaIdentidade,
   atualizarAgenda,
+  fusoInicialDaIdentidade,
   buscarAgendaDaIdentidade,
   buscarAtividadeDaAgenda,
   contarAtividadesLivres,
@@ -29,7 +30,8 @@ import {
 import { travarDono, type SemAgenda } from "./dono-da-agenda.js";
 
 /*
- * A AGENDA DA IDENTIDADE (pessoal, nesta fase) — sem exigir Perfil Profissional. Ativar não cria perfil
+ * A AGENDA DA IDENTIDADE (pessoal OU empresarial, cada uma com a sua) — sem exigir Perfil Profissional
+ * (empresa nunca tem um). Ativar não cria perfil
  * nem coloca ninguém na busca; quem já tem Perfil Profissional ativa a MESMA agenda dele. Desativar só
  * desliga novas marcações: nada é apagado e o que já foi marcado continua (cancelar é decisão de cada
  * agendamento). Atividade LIVRE (nome próprio) é daqui; a do catálogo continua no Perfil Profissional.
@@ -76,12 +78,15 @@ export async function lerAgendaDaIdentidade(banco: Banco, identidadeId: string, 
 /**
  * ATIVAR a agenda da identidade: idempotente e numa transação. Já existindo (inclusive a do Perfil
  * Profissional), é ELA que volta ativa; não existindo, nasce — com o id do perfil se houver perfil (a
- * mesma regra da escrita dupla), senão nova no fuso padrão. A configuração nasce nos padrões.
+ * mesma regra da escrita dupla), senão nova no fuso inicial (o da empresa, para identidade empresarial).
+ * A configuração nasce nos padrões — os mesmos para pessoa e empresa.
  */
 export async function ativarAgenda(banco: Banco, identidadeId: string): Promise<{ tipo: "ativada" }> {
   await banco.transaction(async (transacao) => {
     const perfil = await buscarPerfilPorIdentidade(transacao, identidadeId);
-    const agendaId = perfil ? await garantirAgendaDoPerfil(transacao, perfil.id) : await ativarAgendaDaIdentidade(transacao, identidadeId);
+    const agendaId = perfil
+      ? await garantirAgendaDoPerfil(transacao, perfil.id)
+      : await ativarAgendaDaIdentidade(transacao, identidadeId, await fusoInicialDaIdentidade(transacao, identidadeId));
     if (perfil) await atualizarAgenda(transacao, agendaId, { ativa: true });
     await garantirConfiguracaoDaAgenda(transacao, { agendaId, perfilId: perfil?.id ?? null });
   });
