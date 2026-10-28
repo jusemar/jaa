@@ -18,7 +18,9 @@ type ResultadoExcluirMensagem =
   | { tipo: "excluida-para-mim"; conversaId: string; mensagemId: string; ultimaMensagem: MensagemRegistro | null }
   | { tipo: "conversa-nao-encontrada" }
   | { tipo: "mensagem-nao-encontrada" }
-  | { tipo: "de-outra-identidade" };
+  | { tipo: "de-outra-identidade" }
+  // Card de agendamento: o compromisso é das duas partes; só "apagar para mim" (o banco também impõe).
+  | { tipo: "nao-excluivel-para-todos" };
 
 /**
  * Exclusão de mensagem pela identidade da sessão. Nunca apaga a linha (DELETE físico):
@@ -71,6 +73,7 @@ export async function excluirMensagem(
   if (jaOculta) return { tipo: "mensagem-nao-encontrada" };
   if (mensagem.remetenteIdentidadeId !== identidadeId) return { tipo: "de-outra-identidade" };
   if (mensagem.excluidaParaTodosEm) return { tipo: "excluida-para-todos", mensagem };
+  if (mensagem.tipo === "agendamento") return { tipo: "nao-excluivel-para-todos" };
 
   const excluiu = await marcarExcluidaParaTodos(banco, { conversaId, mensagemId, remetenteIdentidadeId: identidadeId, operadorUsuarioId });
   const tombstone = await buscarMensagemNaConversa(banco, conversaId, mensagemId);

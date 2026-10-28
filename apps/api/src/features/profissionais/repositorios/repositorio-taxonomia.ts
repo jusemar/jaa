@@ -4,10 +4,12 @@ import {
   categoriasProfissionais,
   especialidadesServico,
   opcoesAtributo,
+  perfisProfissionais,
+  servicosPerfil,
   servicosProfissionais,
   termosBuscaServico,
 } from "@jaa/banco/schema";
-import type { CatalogoServicos, ServicoEncontradoPorTermo } from "@jaa/contratos";
+import { LIMITE_SUGESTOES_ATIVIDADE, type AtividadeSugerida, type CatalogoServicos, type ServicoEncontradoPorTermo } from "@jaa/contratos";
 import { and, asc, eq, sql } from "drizzle-orm";
 
 /*
@@ -191,6 +193,60 @@ export async function buscarServicosPorTermo(banco: Banco, termo: string, limite
     // Público: mesma grafia compacta também é correspondência EXATA (0); prefixo 1; semelhante 2.
     prioridade: linha.prioridade <= 1 ? 0 : linha.prioridade === 2 ? 1 : 2,
   }));
+}
+
+/**
+ * ATIVIDADES para o profissional escolher a SUA (até 5), pelo mesmo dicionário de termos: nome, feminino,
+ * sinônimos e termos das especialidades levam à atividade ("pedicure" → Manicure e pedicure; "corte
+ * masculino" → Cabeleireiro, Barbeiro). Mesma normalização do banco (sem acento, sem caixa) e mesma ordem
+ * da busca de serviços, com mais um degrau: COMEÇO DE PALAVRA no meio do termo ("pedicure" em
+ * "Manicure e pedicure"). Cada atividade aparece uma vez, pelo termo que melhor correspondeu.
+ *
+ * Só o que pode ser escolhido de fato: atividade e categoria ativas (as do `listarCatalogoServicos`), sem
+ * as que já estão no perfil desta identidade. Termo de especialidade/opção desligada não conta.
+ */
+export async function pesquisarAtividadesDoCatalogo(banco: Banco, termo: string, identidadeId: string): Promise<AtividadeSugerida[]> {
+  if (termo.trim().length < TERMO_BUSCA_TAMANHO_MINIMO) return [];
+  const resultado = await banco.execute<{ id: string; nome: string; categoria_nome: string; termo: string }>(sql`
+    with consulta as (
+      select jaa_normalizar(${termo}) as n,
+             regexp_replace(jaa_normalizar(${termo}), '[^a-z0-9]', '', 'g') as compacto,
+             replace(replace(replace(jaa_normalizar(${termo}), '\\', '\\\\'), '%', '\\%'), '_', '\\_') as padrao
+    ),
+    candidatos as (
+      select t.servico_id, t.termo,
+             case when t.termo_normalizado = c.n then 0
+                  when c.compacto <> '' and t.termo_compacto = c.compacto then 1
+                  when t.termo_normalizado like c.padrao || '%' then 2
+                  when t.termo_normalizado like '% ' || c.padrao || '%' then 3
+                  else 4 end as prioridade,
+             similarity(t.termo_normalizado, c.n) as semelhanca
+        from ${termosBuscaServico} t
+        cross join consulta c
+       where (t.termo_normalizado = c.n
+              or (c.compacto <> '' and t.termo_compacto = c.compacto)
+              or t.termo_normalizado like c.padrao || '%'
+              or t.termo_normalizado like '% ' || c.padrao || '%'
+              or t.termo_normalizado % c.n)
+         and (t.especialidade_id is null or exists (select 1 from ${especialidadesServico} e where e.id = t.especialidade_id and e.ativa))
+         and (t.opcao_id is null or exists (select 1 from ${opcoesAtributo} o where o.id = t.opcao_id and o.ativa))
+    ),
+    melhor as (
+      select distinct on (servico_id) servico_id, termo, prioridade, semelhanca
+        from candidatos
+       order by servico_id, prioridade, semelhanca desc, termo
+    )
+    select s.id, s.nome, cat.nome as categoria_nome, m.termo
+      from melhor m
+      join ${servicosProfissionais} s on s.id = m.servico_id and s.ativo
+      join ${categoriasProfissionais} cat on cat.id = s.categoria_id and cat.ativa
+     where not exists (
+             select 1 from ${servicosPerfil} sp
+               join ${perfisProfissionais} p on p.id = sp.perfil_id
+              where sp.servico_id = s.id and p.identidade_id = ${identidadeId})
+     order by m.prioridade, m.semelhanca desc, s.ordem, s.nome
+     limit ${LIMITE_SUGESTOES_ATIVIDADE}`);
+  return resultado.rows.map((linha) => ({ id: linha.id, nome: linha.nome, categoriaNome: linha.categoria_nome, termoEncontrado: linha.termo }));
 }
 
 export function servicoAtivo(banco: Executor, servicoId: string) {

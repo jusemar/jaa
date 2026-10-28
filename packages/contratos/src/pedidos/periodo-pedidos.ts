@@ -71,9 +71,18 @@ export function dataLocalDoInstante(instante: Date, fuso: string): DataLocal {
  * relógio pula na virada do horário de verão), vale o primeiro instante do dia.
  */
 export function inicioDoDia(data: DataLocal, fuso: string): Date {
+  return instanteDoHorarioLocal(data, 0, fuso);
+}
+
+/**
+ * O instante de um horário de RELÓGIO local ("dia 20, 14:30" = minuto 870) naquele fuso — o que a
+ * grade semanal e a agenda usam. Nunca soma minutos a um instante UTC "no escuro": o deslocamento do
+ * fuso é o daquele momento. Minuto 1440 = meia-noite do dia seguinte.
+ */
+export function instanteDoHorarioLocal(data: DataLocal, minutoDoDia: number, fuso: string): Date {
   const partes = partesDaData(data);
   if (!partes) throw new Error("Data inválida.");
-  const comoUtc = Date.UTC(partes.ano, partes.mes - 1, partes.dia);
+  const comoUtc = Date.UTC(partes.ano, partes.mes - 1, partes.dia, 0, minutoDoDia);
   // Diferença entre o relógio local e o UTC naquele momento; duas passadas cobrem a troca de horário.
   let instante = comoUtc;
   for (let passada = 0; passada < 2; passada += 1) {

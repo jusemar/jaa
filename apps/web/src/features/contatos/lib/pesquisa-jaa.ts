@@ -21,6 +21,8 @@ export function filtrosDaPesquisa(comProfissionais: boolean): FiltroPesquisa[] {
 }
 
 export interface ResultadosOrganizados {
+  // O Suporte oficial (se a busca o encontrou): à parte, nunca entre as Empresas.
+  oficiais: ResultadoBusca[];
   profissionais: IntencaoProfissional[];
   empresas: ResultadoBusca[];
   pessoas: ResultadoBusca[];
@@ -35,13 +37,16 @@ export function organizarResultados(
   resultado: { contatos: ResultadoBusca[]; externos: ResultadoBusca[] } | null,
   intencoes: IntencaoProfissional[],
   filtro: FiltroPesquisa,
+  suporteIdentidadeId: string | null = null,
 ): ResultadosOrganizados {
   const todos = resultado ? [...resultado.contatos, ...resultado.externos] : [];
   const mostra = (grupo: Exclude<FiltroPesquisa, "tudo">) => filtro === "tudo" || filtro === grupo;
+  const ehOficial = (item: ResultadoBusca) => item.identidade.identidadeId === suporteIdentidadeId;
+  const oficiais = filtro === "tudo" ? todos.filter(ehOficial) : [];
   const profissionais = mostra("profissionais") ? intencoes : [];
-  const empresas = mostra("empresas") ? todos.filter((item) => item.identidade.tipo === "empresarial") : [];
+  const empresas = mostra("empresas") ? todos.filter((item) => item.identidade.tipo === "empresarial" && !ehOficial(item)) : [];
   const pessoas = mostra("pessoas") ? todos.filter((item) => item.identidade.tipo === "pessoal") : [];
-  return { profissionais, empresas, pessoas, vazio: profissionais.length + empresas.length + pessoas.length === 0 };
+  return { oficiais, profissionais, empresas, pessoas, vazio: oficiais.length + profissionais.length + empresas.length + pessoas.length === 0 };
 }
 
 /** Texto de "nada encontrado", dizendo ONDE não achou quando há filtro ligado. */

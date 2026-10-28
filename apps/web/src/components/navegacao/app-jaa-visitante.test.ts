@@ -36,7 +36,8 @@ describe("visitante no shell principal do Jaaa", () => {
    * PEÇAS do shell — navegação e mensageiro — renderizam como o visitante as recebe, e a montagem do
    * AppJaa é conferida na fonte.
    */
-  const areas = areasDaIdentidade(identidadeDoVisitante(visitante), { visitante: true });
+  // Visitante não tem capacidades de conta: a navegação é a pessoal sem nenhuma área opcional.
+  const areas = areasDaIdentidade(identidadeDoVisitante(visitante));
   const navegacao = renderToStaticMarkup(createElement(NavegacaoApp, { areas, areaAtiva: "conversas", aoAbrir: () => {} }));
   const mensageiro = comoVisitante(
     createElement(MensageiroTecnico, { identidadeId: visitante.identidadeId, pessoa: { ...identidadeDoVisitante(visitante) } }),
@@ -60,9 +61,9 @@ describe("visitante no shell principal do Jaaa", () => {
     );
     for (const area of areas) assert.ok(navegacao.includes(`data-area="${area.id}"`), area.id);
     assert.ok(!navegacao.includes('data-area="entregas"'));
-    // Quem tem conta continua vendo a navegação pessoal inteira.
-    assert.deepEqual(areasDaIdentidade(identidadeDoVisitante(visitante)), AREAS_PESSOAIS);
-    assert.ok(app.includes("areasDaIdentidade(identidades.ativa, { visitante: visitante !== null })"));
+    assert.deepEqual(areas, AREAS_PESSOAIS);
+    // As capacidades da conta nem são lidas para o visitante (nem Agenda, que exige conta ou empresa).
+    assert.ok(app.includes('const comAgendaPossivel = pessoaComConta || (identidades.ativa?.tipo === "empresarial" && !identidades.ativa.oficial);'));
   });
 
   it("Criar conta / Entrar à vista; 'Sair' encerra a sessão de visitante, com confirmação", () => {
@@ -119,12 +120,20 @@ describe("Perfil, Empresas e Perfil profissional para o visitante: VER ≠ ALTER
   it("Perfil profissional: a entrada aparece; ativar exige conta", () => {
     const entrada = comoVisitante(createElement(EntradaPerfilProfissional, { aoAbrir: () => {} }));
     assert.ok(entrada.includes("data-ativar-perfil-profissional") && texto(entrada).includes("Ativar perfil profissional"));
-    assert.ok(fonte("../../features/profissional/components/entrada-perfil-profissional.tsx").includes("onClick={visitante ? () => exigirConta("));
+    assert.ok(fonte("../../features/profissional/components/entrada-perfil-profissional.tsx").includes("const abrir = visitante ? () => exigirConta("));
   });
 
-  it("Entregas não abre para o visitante; Contatos existe e explica que a agenda é recurso de conta", () => {
+  it("Entregas, Profissional e Agenda são capacidades de conta: o visitante não as tem na navegação", () => {
+    const barra = renderToStaticMarkup(createElement(NavegacaoApp, { areas: areasDaIdentidade(identidadeDoVisitante(visitante)), areaAtiva: "conversas", aoAbrir: () => {} }));
+    for (const id of ["entregas", "profissional", "agenda"]) assert.ok(!barra.includes(`data-area="${id}"`), id);
+    // Nem pedindo pelo endereço: as três só montam para a pessoa com conta (Agenda também para empresa operada).
     const app = fonte("./app-jaa.tsx");
-    assert.ok(app.includes('areaAtiva === "entregas" && !visitante && <AreaMinhasEntregas'));
+    assert.ok(app.includes('areaAtiva === "entregas" && pessoaComConta'));
+    assert.ok(app.includes('areaAtiva === "profissional" && pessoaComConta'));
+    assert.ok(app.includes('areaAtiva === "agenda" && comAgendaPossivel'));
+  });
+
+  it("Contatos existe e explica que a agenda é recurso de conta", () => {
     const contatos = fonte("../../features/contatos/components/area-contatos.tsx");
     assert.ok(contatos.includes('titulo="Sua agenda no Jaaa"') && contatos.includes("if (visitante) return;"));
     // Pesquisar continua; SALVAR contato pede conta.

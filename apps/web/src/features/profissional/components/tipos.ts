@@ -1,4 +1,4 @@
-import type { PerfilProfissionalDoDono, RespostaPerfilProfissional } from "@jaa/contratos";
+import type { AtividadeDoPerfil, CriarServicoOferecidoEntrada, EditarServicoOferecidoEntrada, HorariosAtendimentoEntrada, PerfilProfissionalDoDono, RespostaPerfilProfissional } from "@jaa/contratos";
 import type { ResultadoApi } from "@/lib/api";
 
 export interface OpcoesAplicar {
@@ -21,3 +21,21 @@ export interface PropsEtapa {
   // Chave da ação em andamento (null = nenhuma).
   pendente: string | null;
 }
+
+/*
+ * HORÁRIOS e SERVIÇOS de uma atividade são os MESMOS no Perfil Profissional e na Agenda (é o mesmo
+ * registro): as telas recebem por qual porta gravar (`/profissional/perfil/...` ou `/agenda/...`) e
+ * adotam a resposta daquela porta. `R` = o que a porta devolve (o perfil ou a agenda).
+ */
+export type AplicarMutacao<R> = (requisicao: Promise<ResultadoApi<R>>, opcoes?: OpcoesAplicar) => Promise<unknown>;
+
+export interface OperacoesAtividade<R> {
+  salvarHorarios(atividadeId: string, entrada: HorariosAtendimentoEntrada): Promise<ResultadoApi<R>>;
+  adicionarServico(atividadeId: string, entrada: CriarServicoOferecidoEntrada): Promise<ResultadoApi<R>>;
+  editarServico(atividadeId: string, servicoId: string, entrada: EditarServicoOferecidoEntrada): Promise<ResultadoApi<R>>;
+  excluirServico(atividadeId: string, servicoId: string): Promise<ResultadoApi<R>>;
+  ordenarServicos(atividadeId: string, ids: string[]): Promise<ResultadoApi<R>>;
+}
+
+// O que as telas de horários e serviços leem da atividade (do perfil ou da agenda).
+export type AtividadeOperavel = Pick<AtividadeDoPerfil, "id" | "periodos" | "servicosOferecidos" | "permiteAgendamento">;

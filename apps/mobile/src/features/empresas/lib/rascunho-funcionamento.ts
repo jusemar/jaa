@@ -91,11 +91,14 @@ export function fechaNoDiaSeguinte(periodo: Pick<PeriodoEmRascunho, "inicio" | "
   return periodoAtravessaMeiaNoite({ inicio: periodo.inicio, fim: periodo.fim === "00:00" ? "24:00" : periodo.fim });
 }
 
-export type AbaPerfilEmpresa = "perfil" | "privacidade" | "horarios";
+export type AbaPerfilEmpresa = "perfil" | "privacidade" | "agenda" | "horarios";
 
-export const ROTULO_DA_ABA_DA_EMPRESA: Record<AbaPerfilEmpresa, string> = { perfil: "Perfil", privacidade: "Privacidade", horarios: "Horários" };
+export const ROTULO_DA_ABA_DA_EMPRESA: Record<AbaPerfilEmpresa, string> = { perfil: "Perfil", privacidade: "Privacidade", agenda: "Agenda", horarios: "Horários" };
 
-/** As áreas do Perfil da EMPRESA, na ordem da Web. "Horários" só existe com a empresa conhecida. */
+/**
+ * As áreas do Perfil da EMPRESA, na ordem da Web. "Agenda" é a da EMPRESA (o horário de funcionamento é
+ * outra coisa e nunca vira horário da agenda). "Horários" só existe com a empresa conhecida.
+ */
 export function abasDoPerfilDaEmpresa(temEmpresa: boolean): AbaPerfilEmpresa[] {
-  return ["perfil", "privacidade", ...(temEmpresa ? (["horarios"] as const) : [])];
+  return ["perfil", "privacidade", "agenda", ...(temEmpresa ? (["horarios"] as const) : [])];
 }

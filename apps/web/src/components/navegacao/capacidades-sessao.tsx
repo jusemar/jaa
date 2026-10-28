@@ -21,6 +21,8 @@ export interface CapacidadesSessao {
   exigirConta: (motivo?: string) => void;
   criarConta: () => void;
   entrar: () => void;
+  // A identidade pessoal atuante tem Agenda ATIVA (capacidade `agenda` dela): também agenda os próprios clientes.
+  agendaPropria?: boolean;
 }
 
 const CONTA_COMUM: CapacidadesSessao = {

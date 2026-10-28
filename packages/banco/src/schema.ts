@@ -46,6 +46,7 @@ export * from "./tabelas/identidades/preferencias-identidade.js";
 export * from "./tabelas/identidades/excecoes-privacidade.js";
 export * from "./tabelas/identidades/bloqueios-identidade.js";
 export * from "./tabelas/identidades/identidades-visitantes.js";
+export * from "./tabelas/identidades/identidades-oficiais.js";
 export * from "./tabelas/contatos/contatos.js";
 export * from "./tabelas/contatos/relacoes.js";
 export * from "./tabelas/identidades/relacoes.js";
@@ -60,11 +61,20 @@ export * from "./tabelas/mensagens/recebimentos-mensagem.js";
 export * from "./tabelas/mensagens/mensagens-excluidas-para-identidade.js";
 export * from "./tabelas/mensagens/relacoes.js";
 
+// Agenda: a dona da configuração, bloqueios, atividades com serviços e agendamentos (de uma identidade).
+export * from "./tabelas/agendas/agendas.js";
+
 // Motor Profissional (Camada 1): território, taxonomia, perfil profissional e áreas de atuação.
 export * from "./tabelas/territorio/municipios.js";
 export * from "./tabelas/profissionais/taxonomia.js";
 export * from "./tabelas/profissionais/perfis-profissionais.js";
 export * from "./tabelas/profissionais/areas-atuacao.js";
+export * from "./tabelas/profissionais/servicos-oferecidos.js";
+export * from "./tabelas/profissionais/palavras-chave-perfil.js";
+export * from "./tabelas/profissionais/agenda.js";
 
-// Push no celular: instalações do app que recebem avisos de nova mensagem.
+// Agendamento Jaa (reserva de horário de um serviço oferecido).
+export * from "./tabelas/agendamentos/agendamentos.js";
+export * from "./tabelas/notificacoes/notificacoes.js";
 export * from "./tabelas/notificacoes/dispositivos-push.js";
+export * from "./tabelas/notificacoes/preferencias-push.js";

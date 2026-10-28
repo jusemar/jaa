@@ -19,8 +19,9 @@ import { avisar } from "@/components/ui/avisos";
 import { Aviso, Botao, CampoSelecao, CampoTexto, CampoTextoLongo, Cartao, Carregando, Secao } from "@/components/ui/primitivos";
 import { executarComFeedback } from "@/features/profissional/lib/feedback";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFoto, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
-import { AreaPerfilProfissional } from "@/features/profissional/components/area-perfil-profissional";
 import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
+import { EntradaAgenda } from "@/features/agenda/components/entrada-agenda";
+import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { LinkDoJaa } from "@/features/link/components/link-do-jaa";
 import { ContaESeguranca } from "./conta-e-seguranca";
 
@@ -32,7 +33,9 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  *   Perfil              → quem eu sou (foto, nome, frase, link) e como estou (status);
  *   Privacidade         → quem vê o quê;
  *   Conta e segurança   → como eu entro (telefone, e-mail, senha, PIN) — só da pessoa;
- *   Perfil profissional → o que eu ofereço — só da pessoa;
+ *   Perfil profissional → a ENTRADA da capacidade (ativar, continuar, abrir) — só da pessoa; a gestão
+ *                         completa é a área Profissional;
+ *   Agendamentos        → os horários que EU marquei com profissionais — só da pessoa;
  *   Minhas empresas     → as empresas desta conta — só da pessoa;
  *   Horários            → quando a empresa recebe pedidos — só da empresa.
  * Nenhuma funcionalidade saiu: mudou só onde cada uma fica.
@@ -43,21 +46,24 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  * recusaria com CONTA_NECESSARIA).
  */
 
-type AbaPerfil = "perfil" | "privacidade" | "conta" | "profissional" | "empresas" | "horarios";
+type AbaPerfil = "perfil" | "privacidade" | "conta" | "agenda" | "profissional" | "agendamentos" | "empresas" | "horarios";
 
 const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
   perfil: "Perfil",
   privacidade: "Privacidade",
   conta: "Conta e segurança",
+  agenda: "Agenda",
   profissional: "Perfil profissional",
+  agendamentos: "Agendamentos",
   empresas: "Minhas empresas",
   horarios: "Horários",
 };
 
 /** As abas de cada identidade, na ordem em que aparecem. */
 export function abasDoPerfil(ehEmpresa: boolean, tem: { empresas: boolean; horarios: boolean }): AbaPerfil[] {
-  if (ehEmpresa) return ["perfil", "privacidade", ...(tem.horarios ? (["horarios"] as const) : [])];
-  return ["perfil", "privacidade", "conta", "profissional", ...(tem.empresas ? (["empresas"] as const) : [])];
+  // Agenda é da identidade ATUANTE: a da empresa aqui, a da pessoa no Perfil pessoal — nunca uma pela outra.
+  if (ehEmpresa) return ["perfil", "privacidade", "agenda", ...(tem.horarios ? (["horarios"] as const) : [])];
+  return ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
 }
 
 export function AreaPerfil({
@@ -65,8 +71,14 @@ export function AreaPerfil({
   empresas,
   horarios,
   visitante = null,
+  aoAbrirProfissional,
+  aoAbrirAgenda,
 }: {
   ehEmpresa: boolean;
+  // Leva à área Profissional, onde o Perfil Profissional é criado, configurado e administrado.
+  aoAbrirProfissional?: (() => void) | undefined;
+  // Leva à área Agenda (`recemAtivada`: acabou de ativar aqui, abre pronta para a primeira atividade).
+  aoAbrirAgenda?: ((recemAtivada: boolean) => void) | undefined;
   // Sessão de visitante: o que ele é vem de `/usuarios/eu`; nada de perfil é pedido ao servidor.
   visitante?: VisitanteAtual | null;
   /** "Minhas empresas" da conta (pessoa) e "Horários de funcionamento" (empresa): montados por quem conhece a conta/empresa. */
@@ -85,7 +97,6 @@ export function AreaPerfil({
   const [campos, setCampos] = useState<CamposPerfilEditados | null>(() => (visitante ? camposDe(perfilDoVisitante(visitante)) : null));
   const [salvandoPerfil, setSalvandoPerfil] = useState(false);
   // Perfil profissional abre DENTRO de Perfil (sem item novo no menu); só para a pessoa.
-  const [profissionalAberto, setProfissionalAberto] = useState(false);
 
   const ehVisitante = visitante !== null;
   useEffect(() => {
@@ -147,8 +158,6 @@ export function AreaPerfil({
     void executarComFeedback(salvarPrivacidade({ [campo]: valor } as never), "Preferência salva", avisar)
       .then((resposta) => aplicar(resposta, "Preferência salva."));
   }
-
-  if (profissionalAberto && !ehEmpresa) return <AreaPerfilProfissional aoVoltar={() => setProfissionalAberto(false)} />;
 
   if (!perfil || !campos) return erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />;
   const alterado = perfilFoiAlterado(perfil, campos);
@@ -295,7 +304,17 @@ export function AreaPerfil({
 
       {aba === "conta" && !ehEmpresa && <ContaESeguranca />}
 
-      {aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional aoAbrir={() => setProfissionalAberto(true)} />}
+      {aba === "agenda" && <EntradaAgenda aoAbrir={(recemAtivada) => aoAbrirAgenda?.(recemAtivada)} />}
+
+      {aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional aoAbrir={() => aoAbrirProfissional?.()} />}
+
+      {aba === "agendamentos" &&
+        !ehEmpresa &&
+        (ehVisitante ? (
+          <RecursoComConta titulo="Seus agendamentos" descricao="Marque horários com profissionais e acompanhe, reagende ou cancele por aqui." />
+        ) : (
+          <AreaAgendamentos papel="cliente" titulo="Seus agendamentos" descricao="Horários que você marcou com profissionais." />
+        ))}
 
 
       {aba === "empresas" && !ehEmpresa && empresas}

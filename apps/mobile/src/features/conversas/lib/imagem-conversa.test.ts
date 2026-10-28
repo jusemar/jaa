@@ -46,6 +46,7 @@ function imagem(n: number, extra: Partial<Mensagem> = {}): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: { id: id(n + 500), tipo: "imagem", largura: 1600, altura: 1067 },
     ...extra,
   };

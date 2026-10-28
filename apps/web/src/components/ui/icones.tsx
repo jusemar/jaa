@@ -312,6 +312,20 @@ export const IconeOlho = (props: PropsIcone) => (
   </Icone>
 );
 
+export const IconeAjuda = (props: PropsIcone) => (
+  <Icone {...props}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.4M12 17h.01" />
+  </Icone>
+);
+
+export const IconeSino = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9Z" />
+    <path d="M10.3 20a2 2 0 0 0 3.4 0" />
+  </Icone>
+);
+
 export const IconeCalendario = (props: PropsIcone) => (
   <Icone {...props}>
     <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
@@ -353,5 +367,14 @@ export const IconeEtiqueta = (props: PropsIcone) => (
   <Icone {...props}>
     <path d="M3.5 12.2V5a1.5 1.5 0 0 1 1.5-1.5h7.2a1.5 1.5 0 0 1 1.06.44l6.8 6.8a1.5 1.5 0 0 1 0 2.12l-7.2 7.2a1.5 1.5 0 0 1-2.12 0l-6.8-6.8a1.5 1.5 0 0 1-.44-1.06Z" />
     <path d="M8 8h.01" />
+  </Icone>
+);
+
+// Maleta: a área Profissional (o que a pessoa oferece como profissional).
+export const IconeMaleta = (props: PropsIcone) => (
+  <Icone {...props}>
+    <rect x="3" y="7" width="18" height="13" rx="2" />
+    <path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7" />
+    <path d="M3 12.5h18" />
   </Icone>
 );

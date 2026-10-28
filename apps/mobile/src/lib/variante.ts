@@ -92,3 +92,30 @@ export function validarUrlApi(valor: string | undefined, contexto: { variante: V
   if (TUNEL_TEMPORARIO.test(url.hostname)) return { ok: false, motivo: `"${valor}" é um túnel temporário: o endereço deixa de existir.` };
   return { ok: true, url: limpa };
 }
+
+const PORTA_API_LOCAL = 3333;
+
+/**
+ * Qual API ESTE JavaScript usa. Quem diz se ele veio do Metro é `servidoPeloMetro` (`__DEV__`): só o
+ * Development Client recebe o bundle de desenvolvimento do Metro. A VARIANTE sozinha não basta — o APK
+ * Development gerado pelo EAS (`eas.json`, perfil development) é release, abre sem Metro e roda o JS
+ * embutido, como o de produção.
+ *
+ * - development servido pelo Metro: a variável, se houver; senão o host de onde o Metro serviu o app,
+ *   na porta da API (no aparelho físico, `localhost` seria o próprio celular);
+ * - development distribuído: a URL configurada no build, HTTPS pública — sem palpite local;
+ * - production: sempre a URL pública configurada, com ou sem Metro (não existe produção local).
+ */
+export function resolverUrlApi(contexto: { variante: Variante; servidoPeloMetro: boolean; configurada: string | undefined; hostDoBundler: string | null }): ResultadoUrlApi {
+  const { variante, servidoPeloMetro, configurada, hostDoBundler } = contexto;
+  if (variante === "development" && servidoPeloMetro) {
+    if (configurada) return validarUrlApi(configurada, { variante, local: true });
+    return { ok: true, url: `http://${hostDoBundler ?? "localhost"}:${PORTA_API_LOCAL}` };
+  }
+  const resultado = validarUrlApi(configurada, { variante, local: false });
+  if (resultado.ok || variante !== "development") return resultado;
+  return {
+    ok: false,
+    motivo: `${resultado.motivo} Este é o APK Development distribuído (abre sem Metro). Para desenvolver com o Metro e a API local, instale o Development Client gerado na máquina (expo run:android).`,
+  };
+}

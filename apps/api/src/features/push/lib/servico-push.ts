@@ -1,7 +1,8 @@
 import type { Banco } from "@jaa/banco";
-import { CANAL_PUSH_MENSAGENS, TEXTO_PUSH_NOVA_MENSAGEM, TITULO_PUSH_NOVA_MENSAGEM } from "@jaa/contratos";
-import type { CanalEventosMensagens, NotificacaoNovaMensagem } from "../../mensagens/lib/eventos-mensagens.js";
+import { serializarNotificacao } from "../../notificacoes/casos-de-uso/notificacoes.js";
+import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
 import { buscarAlvosPush, invalidarTokensPush, type AlvoPush } from "../repositorios/repositorio-dispositivos-push.js";
+import { avisoDeNotificacaoJaa, avisoDeNovaMensagem } from "./avisos-push.js";
 import { ERRO_DISPOSITIVO_NAO_REGISTRADO, type MensagemPush, type ProvedorPush } from "./provedor-push.js";
 
 // O Expo recomenda consultar o recibo ~15 min depois do envio (antes disso ele pode não existir).
@@ -11,28 +12,24 @@ const MAXIMO_RECIBOS_PENDENTES = 10_000;
 // Janela da trava contra o mesmo fato chegar duas vezes ao mesmo aparelho (republicação, retry).
 const JANELA_DEDUPLICACAO_MS = 60 * 60_000;
 
-// O que o push diz: nunca o conteúdo nem o autor (passa por Expo e Google). Só o endereço da conversa.
-function avisoDeNovaMensagem(evento: NotificacaoNovaMensagem, alvo: AlvoPush): Omit<MensagemPush, "token"> {
-  return {
-    titulo: TITULO_PUSH_NOVA_MENSAGEM,
-    texto: TEXTO_PUSH_NOVA_MENSAGEM,
-    dados: { v: 1, evento: "nova-mensagem", identidadeId: alvo.identidadeId, conversaId: evento.conversaId },
-    canal: CANAL_PUSH_MENSAGENS,
-  };
+interface Fato {
+  // Identifica o fato: "mensagem:<id>" ou "notificacao:<id>".
+  chave: string;
+  identidadeIds: readonly string[];
+  // Conta que causou o fato: não recebe push dele em aparelho nenhum.
+  autorUsuarioId: string | null;
+  montar: (alvo: AlvoPush) => Omit<MensagemPush, "token">;
 }
 
 /**
- * PUSH — assinante do fato `notificacao-nova-mensagem`, que o notificador já decidiu (destinatários,
- * nunca a identidade remetente). Nenhuma regra nova de quem é avisado aqui, só a ENTREGA:
- * identidade destinatária → contas que podem operá-la → dispositivos válidos; no máximo UM push por
- * dispositivo e nunca para a CONTA que enviou (inclusive a de um visitante).
+ * PUSH — assinante dos fatos que o Jaaa JÁ decidiu avisar (nenhuma regra nova aqui):
+ * - `notificacao-nova-mensagem`: o notificador já tirou o remetente e o card de agendamento;
+ * - `notificacao-jaa`: avisos de agendamento e lembretes, gravados uma vez por ocorrência.
  *
- * Roda depois do commit e fora da transação: falhar aqui só perde o push, nunca desfaz a mensagem.
- * Sem novas tentativas: a mensagem continua na lista e nas não lidas para quando o app abrir.
- *
- * A deduplicação e os recibos ficam em MEMÓRIA desta instância: valem enquanto a API roda em uma só
- * (mesma condição de presença/digitando, CLAUDE.md seção 5). Reiniciar perde só a trava de um fato
- * já entregue, que não volta a ser publicado.
+ * Para cada fato: identidade destinatária → contas que podem operá-la → dispositivos válidos; no
+ * máximo UM push por dispositivo (mesmo que a conta alcance o fato por mais de uma identidade).
+ * Roda depois do commit e fora da transação: falhar aqui só perde o push, nunca desfaz o fato.
+ * Sem novas tentativas: o fato continua no app (lista, não lidas, sino) para quando ele abrir.
  */
 export function criarServicoPush({
   banco,
@@ -64,17 +61,17 @@ export function criarServicoPush({
     return false;
   }
 
-  async function processar(evento: NotificacaoNovaMensagem): Promise<void> {
-    const alvos = await buscarAlvosPush(banco, evento.destinatariosIdentidadeIds);
+  async function processar(fato: Fato): Promise<void> {
+    const alvos = await buscarAlvosPush(banco, fato.identidadeIds);
     const porDispositivo = new Map<string, AlvoPush>();
     for (const alvo of alvos) {
-      if (alvo.usuarioId === evento.operadorUsuarioId || porDispositivo.has(alvo.dispositivoId)) continue;
+      if (alvo.usuarioId === fato.autorUsuarioId || porDispositivo.has(alvo.dispositivoId)) continue;
       porDispositivo.set(alvo.dispositivoId, alvo);
     }
-    const escolhidos = [...porDispositivo.values()].filter((alvo) => !jaEnviado(`mensagem:${evento.mensagemId}:${alvo.dispositivoId}`));
+    const escolhidos = [...porDispositivo.values()].filter((alvo) => !jaEnviado(`${fato.chave}:${alvo.dispositivoId}`));
     if (escolhidos.length === 0) return;
 
-    const mensagens = escolhidos.map((alvo) => ({ token: alvo.token, ...avisoDeNovaMensagem(evento, alvo) }));
+    const mensagens = escolhidos.map((alvo) => ({ token: alvo.token, ...fato.montar(alvo) }));
     const tickets = await provedor.enviar(mensagens);
     const invalidos: string[] = [];
     tickets.forEach((ticket, indice) => {
@@ -87,11 +84,29 @@ export function criarServicoPush({
     await invalidarTokensPush(banco, invalidos);
   }
 
-  const cancelar = eventosMensagens.inscrever((evento) => {
-    if (evento.tipo !== "notificacao-nova-mensagem") return;
-    const execucao = processar(evento).catch(aoFalhar);
+  function executar(fato: Fato) {
+    const execucao = processar(fato).catch(aoFalhar);
     emAndamento.add(execucao);
     void execucao.finally(() => emAndamento.delete(execucao));
+  }
+
+  const cancelar = eventosMensagens.inscrever((evento) => {
+    if (evento.tipo === "notificacao-nova-mensagem") {
+      executar({
+        chave: `mensagem:${evento.mensagemId}`,
+        identidadeIds: evento.destinatariosIdentidadeIds,
+        autorUsuarioId: evento.operadorUsuarioId,
+        montar: (alvo) => avisoDeNovaMensagem(evento, alvo),
+      });
+    } else if (evento.tipo === "notificacao-jaa") {
+      const notificacao = serializarNotificacao(evento.notificacao);
+      executar({
+        chave: `notificacao:${notificacao.id}`,
+        identidadeIds: [evento.notificacao.identidadeId],
+        autorUsuarioId: null,
+        montar: (alvo) => avisoDeNotificacaoJaa(notificacao, alvo),
+      });
+    }
   });
 
   /** Recibos de envios com mais de 15 min: token morto (`DeviceNotRegistered`) deixa de receber. Uma consulta só por envio. */

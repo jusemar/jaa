@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { dispositivosPush, identidades, membrosEmpresa, sessions } from "@jaa/banco/schema";
+import { dispositivosPush, identidades, membrosEmpresa, preferenciasPush, sessions } from "@jaa/banco/schema";
 import type { RegistrarDispositivoPushEntrada } from "@jaa/contratos";
 import { and, eq, exists, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { papeisComPermissao } from "../../empresas/lib/autorizacao-empresas.js";
@@ -47,15 +47,19 @@ export interface AlvoPush {
   usuarioId: string;
   // Identidade destinatária pela qual o dispositivo foi alcançado.
   identidadeId: string;
+  // Escolhas de som da CONTA dona do dispositivo (sem escolha gravada = ligado).
+  somMensagens: boolean;
+  somAgendamentos: boolean;
 }
 
 /**
  * QUEM RECEBE: identidade destinatária → contas que podem OPERÁ-LA → dispositivos válidos dessas contas.
  * - pessoal: a conta dona;
- * - empresarial: membros com papel que permite `operar-identidade-empresarial` — a mesma regra de quem
- *   pode agir como ela;
+ * - empresarial (inclusive a oficial, como o Suporte): membros com papel que permite
+ *   `operar-identidade-empresarial` — a mesma regra de quem pode agir como ela;
  * - só dispositivos não invalidados e cuja sessão ainda vale (logout apaga; vencida não conta).
- * Não depende de qual identidade está selecionada no aparelho. Uma consulta só por fato.
+ * Junto vêm as escolhas de som da conta do dispositivo (para escolher o canal Android).
+ * Não depende de qual identidade está selecionada no aparelho.
  */
 export async function buscarAlvosPush(banco: Banco, identidadeIds: readonly string[]): Promise<AlvoPush[]> {
   if (identidadeIds.length === 0) return [];
@@ -72,6 +76,8 @@ export async function buscarAlvosPush(banco: Banco, identidadeIds: readonly stri
       token: dispositivosPush.token,
       usuarioId: dispositivosPush.usuarioId,
       identidadeId: identidades.id,
+      somMensagens: sql<boolean>`coalesce(${preferenciasPush.somMensagens}, true)`,
+      somAgendamentos: sql<boolean>`coalesce(${preferenciasPush.somAgendamentos}, true)`,
     })
     .from(identidades)
     .innerJoin(
@@ -79,5 +85,6 @@ export async function buscarAlvosPush(banco: Banco, identidadeIds: readonly stri
       or(and(eq(identidades.tipo, "pessoal"), eq(dispositivosPush.usuarioId, identidades.usuarioId)), and(eq(identidades.tipo, "empresarial"), operaEmpresa)),
     )
     .innerJoin(sessions, and(eq(sessions.id, dispositivosPush.sessaoId), gt(sessions.expiresAt, sql`now()`)))
+    .leftJoin(preferenciasPush, eq(preferenciasPush.usuarioId, dispositivosPush.usuarioId))
     .where(and(inArray(identidades.id, [...identidadeIds]), isNull(dispositivosPush.invalidadoEm)));
 }

@@ -1,12 +1,18 @@
 import {
   catalogoServicosSchema,
   listaMunicipiosSchema,
+  respostaPesquisaAtividadesSchema,
   respostaPerfilProfissionalSchema,
   sugestaoLocalizacaoSchema,
   type AreaAtuacaoEntrada,
+  type AtividadeSugerida,
+  type BloqueioAgendaEntrada,
+  type ConfiguracaoAgendaEntrada,
   type CatalogoServicos,
   type Coordenadas,
+  type CriarServicoOferecidoEntrada,
   type EditarAreaAtuacaoEntrada,
+  type EditarServicoOferecidoEntrada,
   type HorariosAtendimentoEntrada,
   type MunicipioCatalogo,
   type RespostaPerfilProfissional,
@@ -14,6 +20,7 @@ import {
   type SugestaoLocalizacao,
 } from "@jaa/contratos";
 import { requisitarApi, type RespostaApi } from "@/lib/api";
+import type { OperacoesAtividade } from "../components/pecas";
 
 /*
  * PERFIL PROFISSIONAL — cliente da API, com as MESMAS rotas da Web. Tudo age sobre o perfil da
@@ -35,6 +42,12 @@ export const buscarPerfilProfissional = (): RespostaPerfil => requisitarApi("/pr
 
 export const buscarCatalogoProfissional = (): Promise<RespostaApi<CatalogoServicos>> => requisitarApi("/profissional/catalogo", catalogoServicosSchema);
 
+// Atividades do catálogo oficial pelo que foi digitado (até 5; o servidor tira as que já estão no perfil).
+export async function pesquisarAtividades(termo: string): Promise<RespostaApi<AtividadeSugerida[]>> {
+  const resposta = await requisitarApi(`/profissional/catalogo/atividades?termo=${encodeURIComponent(termo)}`, respostaPesquisaAtividadesSchema);
+  return resposta.ok ? { ...resposta, dados: resposta.dados.atividades } : resposta;
+}
+
 export async function buscarMunicipios(busca: string): Promise<RespostaApi<MunicipioCatalogo[]>> {
   const resposta = await requisitarApi(`/profissional/municipios?busca=${encodeURIComponent(busca)}`, listaMunicipiosSchema);
   return resposta.ok ? { ...resposta, dados: resposta.dados.municipios } : resposta;
@@ -50,6 +63,31 @@ export const salvarEscolhasAtividade = (id: string, escolhas: { especialidadeIds
 export const removerAtividade = (id: string) => mutar(`/atividades/${id}`, "DELETE");
 export const salvarHorarios = (id: string, entrada: HorariosAtendimentoEntrada) => mutar(`/atividades/${id}/horarios`, "PUT", entrada);
 export const salvarPermiteAgendamento = (id: string, permiteAgendamento: boolean) => mutar(`/atividades/${id}/configuracao`, "PATCH", { permiteAgendamento });
+
+// Serviços oferecidos: sempre DENTRO de uma atividade do perfil.
+export const adicionarServicoOferecido = (atividadeId: string, entrada: CriarServicoOferecidoEntrada) => mutar(`/atividades/${atividadeId}/servicos`, "POST", entrada);
+export const editarServicoOferecido = (atividadeId: string, servicoId: string, entrada: EditarServicoOferecidoEntrada) =>
+  mutar(`/atividades/${atividadeId}/servicos/${servicoId}`, "PATCH", entrada);
+export const excluirServicoOferecido = (atividadeId: string, servicoId: string) => mutar(`/atividades/${atividadeId}/servicos/${servicoId}`, "DELETE");
+export const ordenarServicosOferecidos = (atividadeId: string, ids: string[]) => mutar(`/atividades/${atividadeId}/servicos/ordem`, "PUT", { ids });
+
+/** Horários e serviços de uma atividade pela porta do Perfil Profissional (as mesmas telas da Agenda). */
+export const OPERACOES_DO_PERFIL: OperacoesAtividade<RespostaPerfilProfissional> = {
+  salvarHorarios,
+  adicionarServico: adicionarServicoOferecido,
+  editarServico: editarServicoOferecido,
+  excluirServico: excluirServicoOferecido,
+  ordenarServicos: ordenarServicosOferecidos,
+};
+
+// Agenda: regras (antecedência, dias à frente, intervalo), fuso e bloqueios. Nenhuma reserva ainda.
+export const salvarConfiguracaoAgenda = (entrada: ConfiguracaoAgendaEntrada) => mutar("/agenda", "PATCH", entrada);
+export const salvarFusoHorario = (fusoHorario: string) => mutar("/preferencias", "PATCH", { fusoHorario });
+export const adicionarBloqueioAgenda = (entrada: BloqueioAgendaEntrada) => mutar("/agenda/bloqueios", "POST", entrada);
+export const removerBloqueioAgenda = (id: string) => mutar(`/agenda/bloqueios/${id}`, "DELETE");
+
+// A lista INTEIRA de palavras-chave (substitui a anterior).
+export const salvarPalavrasChave = (palavras: string[]) => mutar("/palavras-chave", "PUT", { palavras });
 
 export const salvarBase = (entrada: SalvarBaseProfissionalEntrada) => mutar("/base", "PUT", entrada);
 // `baseAtualizadaEm`: versão do endereço que a tela mostrava — endereço mudou depois disso = recusa.

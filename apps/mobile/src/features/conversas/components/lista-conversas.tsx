@@ -1,10 +1,11 @@
-import { PREVIA_AUDIO, PREVIA_IMAGEM, type ItemListaConversas } from "@jaa/contratos";
+import { PREVIA_AGENDAMENTO, PREVIA_AUDIO, PREVIA_IMAGEM, type ItemListaConversas } from "@jaa/contratos";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Icone } from "@/components/ui/icone";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
 import { rotuloNaoLidas } from "../lib/lista-conversas";
+import { ehSuporte, useSuporte } from "@/features/suporte/lib/suporte";
 
 /*
  * LISTA DE CONVERSAS no padrão da Web: três colunas — avatar, bloco de texto (nome, tipo e prévia) e,
@@ -50,6 +51,8 @@ export function ListaConversas(props: {
   // Toque longo: o mesmo menu de ações do cabeçalho da conversa.
   aoPedirAcoes?: (item: ItemListaConversas) => void;
 }) {
+  // O Suporte oficial aparece como "Suporte oficial" (nunca como "Empresa").
+  const suporte = useSuporte();
   return (
     <FlatList
       data={props.itens}
@@ -111,11 +114,17 @@ export function ListaConversas(props: {
                 </Texto>
                 {item.comunicacaoBloqueada && <Icone nome="bloqueio" tamanho={14} cor="perigo" />}
               </View>
-              {/* Linha de TIPO: o Jaa só diz o que sabe — "Empresa"; para pessoa, nada. */}
-              {outraIdentidade.tipo === "empresarial" && (
-                <Texto variante="pequenoMedio" cor="aviso" numberOfLines={1}>
-                  Empresa
+              {/* Linha de TIPO: o Jaa só diz o que sabe — "Suporte oficial" ou "Empresa"; para pessoa, nada. */}
+              {ehSuporte(suporte, outraIdentidade.identidadeId) ? (
+                <Texto variante="pequenoMedio" cor="marca" numberOfLines={1}>
+                  Suporte oficial
                 </Texto>
+              ) : (
+                outraIdentidade.tipo === "empresarial" && (
+                  <Texto variante="pequenoMedio" cor="aviso" numberOfLines={1}>
+                    Empresa
+                  </Texto>
+                )
               )}
               {/* Não lida: a prévia sai do tom suave e ganha peso — além do número, não só a cor. */}
               <Texto variante="pequeno" cor={mostrarNaoLidas ? "conteudo" : "conteudoSuave"} numberOfLines={1} style={[estilos.previa, mostrarNaoLidas && estilos.previaNaoLida]}>
@@ -129,6 +138,9 @@ export function ListaConversas(props: {
                   </Texto>
                 ) : ultimaMensagem.tipo === "pedido" ? (
                   `${autor}Pedido`
+                ) : ultimaMensagem.tipo === "agendamento" ? (
+                  // Só o rótulo: o compromisso está no card, dentro da conversa.
+                  `${autor}${PREVIA_AGENDAMENTO}`
                 ) : ultimaMensagem.tipo === "imagem" ? (
                   // Só o rótulo, como na Web: nada de legenda, URL ou miniatura da imagem privada.
                   `${autor}${PREVIA_IMAGEM}`

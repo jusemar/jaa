@@ -34,6 +34,8 @@
   --cor-marca-suave: oklch(0.947 0.055 137);
   --cor-marca-suave-conteudo: oklch(0.265 0.02 160);
   --cor-marca-conteudo: oklch(1 0 0);
+  /* Verde FORTE da marca (#2D6A4F): fundo cheio com texto branco legível (6,4:1), ex.: dia com horário. */
+  --cor-marca-forte: oklch(0.476 0.078 162.2);
   /* Mensagem LIDA (✓✓): azul, o sinal que as pessoas já conhecem dos mensageiros. Só para esse estado. */
   --cor-leitura: oklch(0.68 0.14 237);
   --cor-perigo: oklch(0.577 0.245 27.325);
@@ -91,6 +93,7 @@
   --color-marca-suave: var(--cor-marca-suave);
   --color-marca-suave-conteudo: var(--cor-marca-suave-conteudo);
   --color-marca-conteudo: var(--cor-marca-conteudo);
+  --color-marca-forte: var(--cor-marca-forte);
   --color-leitura: var(--cor-leitura);
   --color-perigo: var(--cor-perigo);
   --color-aviso: var(--cor-aviso);

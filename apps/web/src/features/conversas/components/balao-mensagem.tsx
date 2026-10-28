@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { EstadoMensagem, Mensagem } from "@jaa/contratos";
+import { papelNoCardAgendamento, type EstadoMensagem, type Mensagem } from "@jaa/contratos";
 import {
   IconeCheck,
   IconeCheckDuplo,
@@ -17,6 +17,7 @@ import { rotuloAutorResposta } from "../lib/respostas";
 import type { EstadoImagem } from "../lib/urls-imagens";
 import { ImagemMensagem } from "./imagem-mensagem";
 import { PlayerAudio } from "./player-audio";
+import { AgendamentoNaConversa } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { PedidoNaConversa } from "@/features/pedidos/components/pedido-na-conversa";
 import { MenuMensagem, type AcaoMensagem } from "./menu-mensagem";
 import { ReferenciaResposta } from "./referencia-resposta";
@@ -94,6 +95,8 @@ export function BalaoMensagem({
   // Só o autor edita ou apaga para todos; tombstone só pode ser escondido "para mim" (a API também impõe).
   const acoes: AcaoMensagem[] = [];
   const ehPedido = mensagem.tipo === "pedido" && mensagem.pedido !== null;
+  // Card de agendamento: responde-se e apaga-se só para mim; não se edita, copia nem apaga para todos.
+  const ehAgendamento = mensagem.tipo === "agendamento" && mensagem.agendamento !== null;
   const ehImagem = mensagem.tipo === "imagem";
   const ehAudio = mensagem.tipo === "audio";
   const anexo = ehImagem && !excluida && mensagem.anexo?.tipo === "imagem" ? mensagem.anexo : null;
@@ -103,12 +106,74 @@ export function BalaoMensagem({
   // Card de pedido não se responde (o pedido tem a sua própria tela); mensagem excluída também não.
   if (aoResponder && !excluida && !ehPedido) acoes.push({ id: "responder", rotulo: "Responder", Icone: IconeResponder, executar: () => aoResponder(mensagem) });
   // Copiar não muda nada na mensagem: vale para própria e recebida, sempre que houver texto (ou legenda).
-  const copiavel = ehPedido ? null : textoCopiavel(mensagem);
+  const copiavel = ehPedido || ehAgendamento ? null : textoCopiavel(mensagem);
   if (aoCopiar && copiavel !== null) acoes.push({ id: "copiar", rotulo: "Copiar", Icone: IconeCopiar, executar: () => aoCopiar(copiavel) });
-  if (propria && !excluida && !ehPedido && !ehImagem && !ehAudio && aoEditar) acoes.push({ id: "editar", rotulo: "Editar", Icone: IconeLapis, executar: () => aoEditar(mensagem) });
+  if (propria && !excluida && !ehPedido && !ehAgendamento && !ehImagem && !ehAudio && aoEditar) acoes.push({ id: "editar", rotulo: "Editar", Icone: IconeLapis, executar: () => aoEditar(mensagem) });
   if (aoExcluirParaMim) acoes.push({ id: "apagar-para-mim", rotulo: "Apagar para mim", Icone: IconeLixeira, executar: () => aoExcluirParaMim(mensagem), perigosa: true });
-  if (propria && !excluida && aoExcluirParaTodos) {
+  if (propria && !excluida && !ehAgendamento && aoExcluirParaTodos) {
     acoes.push({ id: "apagar-para-todos", rotulo: "Apagar para todos", Icone: IconeLixeira, executar: () => aoExcluirParaTodos(mensagem), perigosa: true });
+  }
+
+  // Horário e (nas próprias) estado: o mesmo rodapé no balão e no card de agendamento.
+  const rodape = (
+    <span
+      data-rodape
+      className="flex items-center gap-1 self-end text-[10px] leading-none text-conteudo-suave"
+    >
+      {mensagem.editadaEm && !excluida && (
+        <span
+          data-editada
+          title={`Editada em ${formatarDataHoraCompleta(mensagem.editadaEm)}`}
+          className="italic"
+        >
+          editada
+        </span>
+      )}
+      <time
+        dateTime={mensagem.criadoEm}
+        title={formatarDataHoraCompleta(mensagem.criadoEm)}
+      >
+        {formatarHorarioMensagem(mensagem.criadoEm)}
+      </time>
+      {propria && !excluida && (
+        <span
+          data-estado={mensagem.estado}
+          role="img"
+          aria-label={ROTULO_ESTADO[mensagem.estado]}
+          title={ROTULO_ESTADO[mensagem.estado]}
+          // Azul SÓ quando lida; enviada e entregue ficam no tom neutro do rodapé.
+          className={mensagem.estado === "lida" ? "text-leitura" : undefined}
+        >
+          {mensagem.estado === "enviada" ? (
+            <IconeCheck className="h-3 w-3" />
+          ) : (
+            <IconeCheckDuplo className="h-3.5 w-3.5" />
+          )}
+        </span>
+      )}
+    </span>
+  );
+
+  /*
+   * AGENDAMENTO: card no fluxo da conversa, do lado de quem marcou, visto pelo cliente E pelo
+   * profissional. "Ver agendamento" abre o detalhe do lado de quem vê (o cliente vem no próprio resumo).
+   */
+  if (ehAgendamento && mensagem.agendamento && !excluida) {
+    return (
+      <li
+        data-mensagem-id={mensagem.id}
+        data-propria={propria}
+        data-mensagem-de-agendamento
+        data-menu-aberto={menuNoAlto ? "" : undefined}
+        className={`mensagem-entrando flex items-end gap-1 ${propria ? "justify-end" : "justify-start"} ${menuNoAlto ? "relative z-20" : ""}`}
+      >
+        <div className="group relative flex w-[min(86%,22rem)] min-w-0 flex-col">
+          <MenuMensagem acoes={acoes} emBalaoProprio={false} abertoInicialmente={menuAberto} aoMudarAberto={setMenuNoAlto} />
+          <span className="sr-only">{propria ? "Você" : nomeRemetente}: </span>
+          <AgendamentoNaConversa resumo={mensagem.agendamento} papel={papelNoCardAgendamento(mensagem.agendamento, identidadeAtualId)} rodape={rodape} />
+        </div>
+      </li>
+    );
   }
 
   /*
@@ -211,42 +276,7 @@ export function BalaoMensagem({
         )}
 
         {/* Rodapé do balão: horário discreto à direita e, nas próprias, o estado ao lado dele. */}
-        <span
-          data-rodape
-          className="flex items-center gap-1 self-end text-[10px] leading-none text-conteudo-suave"
-        >
-          {mensagem.editadaEm && !excluida && (
-            <span
-              data-editada
-              title={`Editada em ${formatarDataHoraCompleta(mensagem.editadaEm)}`}
-              className="italic"
-            >
-              editada
-            </span>
-          )}
-          <time
-            dateTime={mensagem.criadoEm}
-            title={formatarDataHoraCompleta(mensagem.criadoEm)}
-          >
-            {formatarHorarioMensagem(mensagem.criadoEm)}
-          </time>
-          {propria && !excluida && (
-            <span
-              data-estado={mensagem.estado}
-              role="img"
-              aria-label={ROTULO_ESTADO[mensagem.estado]}
-              title={ROTULO_ESTADO[mensagem.estado]}
-              // Azul SÓ quando lida; enviada e entregue ficam no tom neutro do rodapé.
-              className={mensagem.estado === "lida" ? "text-leitura" : undefined}
-            >
-              {mensagem.estado === "enviada" ? (
-                <IconeCheck className="h-3 w-3" />
-              ) : (
-                <IconeCheckDuplo className="h-3.5 w-3.5" />
-              )}
-            </span>
-          )}
-        </span>
+        {rodape}
       </div>
     </li>
   );

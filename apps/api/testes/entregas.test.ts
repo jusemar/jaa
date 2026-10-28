@@ -592,7 +592,7 @@ describe("convite, aceite e desativação pelo gestor", () => {
     const mensagem = await ctx.enviar(comoPizzaria, conversaId, "Precisamos de entregador das 18h às 23h. Se tiver interesse, me chama.");
     assert.equal(mensagem.tipo, "texto");
     assert.equal(mensagem.pedido, null);
-    assert.deepEqual(Object.keys(mensagem).sort(), ["anexo", "conteudo", "conversaId", "criadoEm", "editadaEm", "estado", "excluidaEm", "id", "mensagemRespondida", "pedido", "remetenteIdentidadeId", "tipo"]);
+    assert.deepEqual(Object.keys(mensagem).sort(), ["agendamento", "anexo", "conteudo", "conversaId", "criadoEm", "editadaEm", "estado", "excluidaEm", "id", "mensagemRespondida", "pedido", "remetenteIdentidadeId", "tipo"]);
     const daRita = (await ctx.lista(R)).conversas.find((item) => item.id === conversaId);
     assert.equal(daRita?.naoLidas, 1);
     assert.equal(daRita?.ultimaMensagem?.tipo, "texto");

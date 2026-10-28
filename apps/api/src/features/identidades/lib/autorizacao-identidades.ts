@@ -30,6 +30,8 @@ export async function listarIdentidadesOperaveis(banco: Banco, usuarioId: string
       nomeExibicao: empresa.nome,
       nomeUsuario: empresa.nomeUsuario,
       empresa: { id: empresa.id, slug: empresa.slug, papel: empresa.papel },
+      // Identidade OFICIAL (ex.: Suporte): a interface tira dela comércio e vitrine (o servidor também).
+      ...(empresa.oficial ? { oficial: empresa.oficial } : {}),
     })),
   ];
 }

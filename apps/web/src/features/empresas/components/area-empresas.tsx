@@ -4,7 +4,6 @@ import { AVISO_LIMITE_DE_EMPRESAS, podeCriarEmpresa, type Empresa } from "@jaa/c
 import { useEffect, useState, type FormEvent } from "react";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { criarEmpresa, listarMinhasEmpresas, obterEmpresa } from "../lib/api-empresas";
-import { sugerirSlug } from "../lib/sugerir-slug";
 import { ListaEmpresas } from "./lista-empresas";
 
 /*
@@ -29,9 +28,8 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
   const [criando, setCriando] = useState(false);
   const [nome, setNome] = useState("");
   const [nomeUsuario, setNomeUsuario] = useState("");
+  // @usuario e endereço da loja são ESCOLHA de quem cria: começam vazios e nada os deriva do nome.
   const [slug, setSlug] = useState("");
-  // Enquanto o usuário não editar o endereço, ele acompanha a sugestão feita a partir do nome.
-  const [slugEditado, setSlugEditado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -79,7 +77,6 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
       setNome("");
       setNomeUsuario("");
       setSlug("");
-      setSlugEditado(false);
       setCriando(false);
       setAberta(resultado.dados);
       await carregar();
@@ -124,16 +121,13 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
               value={nome}
               required
               maxLength={50}
-              onChange={(evento) => {
-                setNome(evento.target.value);
-                if (!slugEditado) setSlug(sugerirSlug(evento.target.value));
-              }}
+              onChange={(evento) => setNome(evento.target.value)}
               className="rounded-jaa border border-borda px-2 py-1.5"
             />
           </label>
           <label className="flex flex-col gap-1">
             @usuario da empresa
-            <input name="nomeUsuarioEmpresa" value={nomeUsuario} required maxLength={31} onChange={(evento) => setNomeUsuario(evento.target.value)} placeholder="pizzariabh" className="rounded-jaa border border-borda px-2 py-1.5" />
+            <input name="nomeUsuarioEmpresa" value={nomeUsuario} required maxLength={31} autoComplete="off" onChange={(evento) => setNomeUsuario(evento.target.value)} placeholder="Usuário da empresa" className="rounded-jaa border border-borda px-2 py-1.5" />
           </label>
           <label className="flex flex-col gap-1">
             Endereço da loja (/loja/…)
@@ -142,11 +136,9 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
               value={slug}
               required
               maxLength={60}
-              onChange={(evento) => {
-                setSlug(evento.target.value);
-                setSlugEditado(true);
-              }}
-              placeholder="pizzaria-bh"
+              autoComplete="off"
+              onChange={(evento) => setSlug(evento.target.value)}
+              placeholder="Endereço da loja"
               className="rounded-jaa border border-borda px-2 py-1.5"
             />
           </label>

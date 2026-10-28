@@ -39,6 +39,7 @@ const SIMBOLOS = {
   responder: { ios: "arrowshape.turn.up.left", android: "reply", web: "reply" },
   maisAcoes: { ios: "ellipsis", android: "more_vert", web: "more_vert" },
   expandir: { ios: "chevron.down", android: "expand_more", web: "expand_more" },
+  recolher: { ios: "chevron.up", android: "expand_less", web: "expand_less" },
   bloqueio: { ios: "nosign", android: "block", web: "block" },
   ferramenta: { ios: "wrench.and.screwdriver.fill", android: "build", web: "build" },
   anexo: { ios: "paperclip", android: "attach_file", web: "attach_file" },
@@ -46,12 +47,16 @@ const SIMBOLOS = {
   olhoFechado: { ios: "eye.slash", android: "visibility_off", web: "visibility_off" },
   etiqueta: { ios: "tag", android: "sell", web: "sell" },
   calendario: { ios: "calendar", android: "calendar_month", web: "calendar_month" },
+  ajuda: { ios: "questionmark.circle", android: "help", web: "help" },
   copiar: { ios: "doc.on.doc", android: "content_copy", web: "content_copy" },
   grade: { ios: "square.grid.2x2", android: "grid_view", web: "grid_view" },
   camadas: { ios: "square.stack.3d.up", android: "layers", web: "layers" },
   informacao: { ios: "info.circle", android: "info", web: "info" },
   sair: { ios: "rectangle.portrait.and.arrow.right", android: "logout", web: "logout" },
   sino: { ios: "bell", android: "notifications", web: "notifications" },
+  // Área Profissional (o que a pessoa oferece) e "Mais" (áreas que não couberam na barra).
+  maleta: { ios: "briefcase.fill", android: "work", web: "work" },
+  maisAreas: { ios: "ellipsis.circle", android: "more_horiz", web: "more_horiz" },
   /*
    * LOGÍSTICA — os três papéis de uma entrega, sempre com o MESMO desenho (mapa, rota, pedido):
    * a BASE de onde a rota sai, o ENTREGADOR (moto) e o CLIENTE (destino).

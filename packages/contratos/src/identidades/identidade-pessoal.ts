@@ -55,6 +55,16 @@ export const nomeUsuarioSchema = z
       .refine((valor) => !valor.startsWith("visitante_"), "Este @usuario não está disponível."),
   );
 
+/*
+ * REFERÊNCIA a um @usuario que já existe (buscar, abrir conversa, página pública): só o FORMATO. Os
+ * reservados (ex.: @suporte, o Suporte oficial) existem e precisam ser encontrados; a reserva vale para
+ * CRIAR ou trocar o @usuario (`nomeUsuarioSchema`), não para procurar.
+ */
+export const referenciaNomeUsuarioSchema = z
+  .string()
+  .transform(normalizarNomeUsuario)
+  .pipe(z.string().regex(NOME_USUARIO_FORMATO, "Use letras sem acento, números ou _, começando com uma letra."));
+
 export const nomeExibicaoSchema = z
   .string()
   .transform(normalizarNomeExibicao)

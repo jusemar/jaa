@@ -1,11 +1,12 @@
 import * as z from "zod";
 import { tipoIdentidadeSchema } from "../identidades/identidade-operavel.ts";
-import { nomeUsuarioSchema } from "../identidades/identidade-pessoal.ts";
+import { referenciaNomeUsuarioSchema } from "../identidades/identidade-pessoal.ts";
 
 // A identidade de ORIGEM nunca vai no corpo: é a identidade atuante autorizada pelo servidor
 // (pessoal por padrão; empresarial via CABECALHO_IDENTIDADE_ATUANTE). O destino pode ser pessoa ou empresa ativa.
 export const abrirConversaDiretaEntradaSchema = z.object({
-  nomeUsuario: nomeUsuarioSchema,
+  // Referência a quem já existe (inclui o @suporte oficial, que é reservado para cadastro).
+  nomeUsuario: referenciaNomeUsuarioSchema,
 });
 
 export type AbrirConversaDiretaEntrada = z.input<typeof abrirConversaDiretaEntradaSchema>;

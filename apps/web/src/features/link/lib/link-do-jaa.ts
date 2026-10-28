@@ -1,4 +1,4 @@
-import { nomeUsuarioSchema } from "@jaa/contratos";
+import { referenciaNomeUsuarioSchema } from "@jaa/contratos";
 
 /*
  * LINK DO JAA de uma identidade: `https://<site do Jaa>/@usuario`.
@@ -28,7 +28,8 @@ export function nomeUsuarioDoSegmento(segmento: string): string | null {
     return null;
   }
   if (!texto.startsWith("@") || texto.slice(1).includes("@")) return null;
-  const nomeUsuario = nomeUsuarioSchema.safeParse(texto.slice(1));
+  // Referência (só formato): @usuario reservados que existem — como o @suporte oficial — também abrem.
+  const nomeUsuario = referenciaNomeUsuarioSchema.safeParse(texto.slice(1));
   return nomeUsuario.success ? nomeUsuario.data : null;
 }
 
@@ -39,4 +40,6 @@ export interface DestinoDoLink {
   nomeExibicao?: string;
   // Empresa com cardápio: a conversa abre já com o cardápio à mostra.
   abrirCardapio: boolean;
+  // Profissional com agenda: abre já o "Agendar" (como o cardápio da empresa). Só dados públicos.
+  abrirAgenda?: { identidadeId: string; nomeExibicao: string; nomeUsuario: string };
 }

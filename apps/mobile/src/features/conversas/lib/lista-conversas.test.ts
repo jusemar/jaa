@@ -33,6 +33,7 @@ function mensagem(conversa: string, n: number, conteudo = `m${n}`): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
   };
 }
@@ -281,5 +282,14 @@ describe("não lidas: lista e indicador global coerentes", () => {
     assert.equal(t.badge, 0);
     assert.equal(t.somaLista, 0);
     assert.deepEqual(t.recargas, []);
+  });
+});
+
+describe("Suporte oficial no filtro 'Empresas'", () => {
+  it("o Suporte (empresarial por baixo) não entra em Empresas", async () => {
+    const { filtrarConversas } = await import("./lista-conversas.ts");
+    const item = (identidadeId: string, tipo: "pessoal" | "empresarial") => ({ id: identidadeId, outraIdentidade: { identidadeId, tipo }, naoLidas: 0 }) as unknown as Parameters<typeof filtrarConversas>[0][number];
+    const itens = [item("suporte-id", "empresarial"), item("loja-id", "empresarial"), item("pessoa-id", "pessoal")];
+    assert.deepEqual(filtrarConversas(itens, "empresas", null, "suporte-id").map((conversa) => conversa.id), ["loja-id"]);
   });
 });

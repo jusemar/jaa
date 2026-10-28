@@ -3,15 +3,16 @@ import { useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Linking } from "react-native";
+import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { listarConversas } from "@/features/conversas/lib/api-conversas";
 import { rotaDaConversa } from "@/features/conversas/lib/abrir-conversa";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
-import { criarRegistradorDoAparelho, lerPermissao, pedirPermissao, prepararCanal, registrarEsteAparelho } from "../lib/registro-push";
+import { criarRegistradorDoAparelho, lerPermissao, pedirPermissao, prepararCanais, registrarEsteAparelho } from "../lib/registro-push";
 import { destinoDoToque, ofertaDeAvisos, type OfertaDeAvisos, type SituacaoPermissao } from "../lib/regras-push";
 
 /*
  * PUSH na sessão: registra o aparelho (quando a pessoa já permitiu), oferece a permissão sem insistir e
- * abre a conversa que o toque pede — trocando antes para a identidade certa (ex.: a empresa), sempre
+ * abre a conversa (ou o agendamento) que o toque pede — trocando antes para a identidade certa (ex.: a empresa), sempre
  * confirmada pelo servidor. Montado dentro da identidade ativa: só existe com sessão de conta completa
  * (sem sessão, a entrada aparece primeiro e o toque guardado é atendido depois de entrar).
  */
@@ -32,6 +33,7 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
   const { operaveis, pessoal, ativa, selecionar } = useIdentidadeAtiva();
   const [permissao, setPermissao] = useState<SituacaoPermissao | null>(null);
   const [dispensado, setDispensado] = useState(true);
+  const [agendamento, setAgendamento] = useState<{ id: string; papel: "cliente" | "profissional" } | null>(null);
   // Toque que chegou antes de as identidades estarem prontas: espera por elas.
   const toquePendente = useRef<unknown>(null);
   // App FECHADO aberto pelo toque: a resposta fica guardada pelo sistema até ser lida.
@@ -56,10 +58,10 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
     if (atual?.status === "granted") await registrar();
   }, [registrar]);
 
-  // Canal primeiro (o Android 13+ exige um para perguntar) e a escolha de "Agora não".
+  // Canais primeiro (o Android 13+ exige um para perguntar) e a escolha de "Agora não".
   useEffect(() => {
     void (async () => {
-      await prepararCanal().catch(() => undefined);
+      await prepararCanais().catch(() => undefined);
       setDispensado((await SecureStore.getItemAsync(CHAVE_DISPENSADO).catch(() => null)) === "1");
     })();
   }, []);
@@ -91,13 +93,18 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
       if (destino.tipo === "ignorar") return;
       // Outra identidade (ex.: a empresa, agindo como pessoa): o servidor confirma ANTES de navegar.
       if (destino.trocarIdentidade && !(await selecionar(destino.dados.identidadeId))) return;
+      const dados = destino.dados;
+      if (dados.evento === "agendamento") {
+        setAgendamento({ id: dados.agendamentoId, papel: dados.papel });
+        return;
+      }
       /*
        * A tela da conversa precisa dos dados públicos de quem está do outro lado (o push não os leva).
        * A conversa que acabou de receber a mensagem está no topo da lista desta identidade; se não estiver
        * (conversa ocultada, lista mudou), abre a lista de Conversas.
        */
       const lista = await listarConversas();
-      const item = lista.ok ? lista.dados.conversas.find((conversa) => conversa.id === destino.dados.conversaId) : undefined;
+      const item = lista.ok ? lista.dados.conversas.find((conversa) => conversa.id === dados.conversaId) : undefined;
       if (item) router.push(rotaDaConversa(item.id, item.outraIdentidade));
       else router.navigate("/");
     },
@@ -144,7 +151,12 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
     [permissao, dispensado, ativar, dispensar],
   );
 
-  return <ContextoPush.Provider value={valor}>{children}</ContextoPush.Provider>;
+  return (
+    <ContextoPush.Provider value={valor}>
+      {children}
+      {agendamento && <ModalAgendamento papel={agendamento.papel} agendamentoId={agendamento.id} aoFechar={() => setAgendamento(null)} />}
+    </ContextoPush.Provider>
+  );
 }
 
 export function usePush(): ValorPush {

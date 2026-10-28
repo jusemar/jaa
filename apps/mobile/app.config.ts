@@ -138,9 +138,9 @@ const config: ExpoConfig = {
     "@rnmapbox/maps",
     ["expo-audio", { microphonePermission: USO_DO_MICROFONE, recordAudioAndroid: true, enableBackgroundRecording: false, enableBackgroundPlayback: false }],
     /*
-     * PUSH de nova mensagem (expo-notifications). Ícone da barra de status: o Android pinta só a silhueta,
-     * então é o balão do Jaaa em branco sobre transparente (derivado do ícone oficial), na cor da marca.
-     * O canal "Mensagens" é criado pelo app em tempo de execução.
+     * PUSH (expo-notifications). Ícone da barra de status: o Android pinta só a silhueta, então é o balão
+     * do Jaaa em branco sobre transparente (derivado do ícone oficial), na cor da marca. Os canais
+     * (Mensagens, Agendamentos) são criados pelo app em tempo de execução.
      */
     ["expo-notifications", { icon: "./assets/images/jaaa-icone-notificacao.png", color: "#009D72" }],
   ],

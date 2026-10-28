@@ -20,6 +20,7 @@ export function serializarMensagem(mensagem: MensagemRegistro): Mensagem {
     conteudo: excluida ? "" : mensagem.conteudo,
     // Tombstone não entrega nem o resumo do pedido.
     pedido: excluida ? null : mensagem.pedido,
+    agendamento: excluida ? null : mensagem.agendamento,
     // Anexo: só metadados (imagem: dimensões; áudio: duração) — nunca a chave do arquivo nem URL. Tombstone: null.
     anexo: excluida || !mensagem.anexo ? null : serializarAnexo(mensagem.anexo),
     criadoEm: mensagem.criadoEm.toISOString(),

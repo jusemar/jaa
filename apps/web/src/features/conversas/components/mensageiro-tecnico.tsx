@@ -12,6 +12,7 @@ import { exigeConta } from "@/lib/conta-necessaria";
 import { IconeConversa } from "@/components/ui/icones";
 import { PesquisaJaa } from "@/features/contatos/components/pesquisa-jaa";
 import { useEffect, useState, type ReactNode } from "react";
+import { useSuporte } from "@/features/suporte/lib/suporte";
 import { BotaoPainelLateral, MestreDetalhe, usePainelRecolhido } from "@/components/navegacao/mestre-detalhe";
 import { AreaContatos } from "@/features/contatos/components/area-contatos";
 import { useConfirmacaoRecebimento } from "../hooks/use-confirmacao-recebimento";
@@ -62,8 +63,11 @@ export function MensageiroTecnico({
   aoAbrirPedidos,
   abrirConversaCom,
   abrirCardapioDaSolicitada = false,
+  rascunhoDaSolicitada = null,
   aoAbrirConversaSolicitada,
 }: {
+  // A conversa pedida já abre com este texto no campo de mensagem (ex.: Suporte pela Atividade). Não envia.
+  rascunhoDaSolicitada?: string | null;
   // A conversa pedida veio do Link do Jaa de uma empresa com cardápio: abre com ele à mostra.
   abrirCardapioDaSolicitada?: boolean;
   identidadeId: string;
@@ -185,10 +189,12 @@ export function MensageiroTecnico({
   const [abrindo, setAbrindo] = useState(false);
   // Recorte de leitura da inbox (Todas / Não lidas / Empresas), derivado da lista que já veio.
   const [filtro, setFiltro] = useState<FiltroConversas>("todas");
+  const suporte = useSuporte();
   const itensVisiveis = filtrarConversas(
     lista.itens,
     filtro,
     conversaEmLeituraId,
+    suporte?.identidadeId ?? null,
   );
   const conversasNaoLidas = contarConversasNaoLidas(
     lista.itens,
@@ -200,13 +206,13 @@ export function MensageiroTecnico({
     // Fora do caminho síncrono do efeito: a abertura atualiza estado.
     void Promise.resolve().then(async () => {
       aoAbrirConversaSolicitada?.();
-      await abrirCom(abrirConversaCom, abrirCardapioDaSolicitada);
+      await abrirCom(abrirConversaCom, abrirCardapioDaSolicitada, rascunhoDaSolicitada);
     });
     // Só reage a um NOVO pedido de conversa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirConversaCom]);
 
-  async function abrirCom(nomeUsuario: string, abrirCardapio = false) {
+  async function abrirCom(nomeUsuario: string, abrirCardapio = false, rascunho: string | null = null) {
     setErro(null);
     setAbrindo(true);
     try {
@@ -219,7 +225,7 @@ export function MensageiroTecnico({
       const outra: IdentidadeVisivel | undefined =
         aberta.dados.participantes.find((p) => p.identidadeId !== identidadeId);
       if (outra)
-        setConversaAberta({ id: aberta.dados.id, outraIdentidade: outra, ...(abrirCardapio ? { abrirCardapio: true } : {}) });
+        setConversaAberta({ id: aberta.dados.id, outraIdentidade: outra, ...(abrirCardapio ? { abrirCardapio: true } : {}), ...(rascunho ? { rascunho } : {}) });
     } finally {
       setAbrindo(false);
     }

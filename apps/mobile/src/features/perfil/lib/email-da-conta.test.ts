@@ -38,7 +38,7 @@ describe("tela do e-mail: mesmas rotas do servidor, sem fluxo paralelo", () => {
   it("está no Perfil, na seção Conta, ao lado da senha, sem tirar nada do que havia", () => {
     assert.ok(perfil.includes("<FormularioEmail />") && perfil.includes("<FormularioSenha />"));
     assert.ok(perfil.indexOf("<FormularioEmail />") < perfil.indexOf("<FormularioSenha />"));
-    for (const secao of ['"Meu perfil"', 'titulo="Seu link público"', 'titulo="Status"', 'titulo="Privacidade"', 'titulo="Perfil profissional"', 'titulo="Conta e segurança"', 'titulo="Minhas empresas"']) assert.ok(perfil.includes(secao), secao);
+    for (const secao of ['"Meu perfil"', 'titulo="Seu link público"', 'titulo="Status"', 'titulo="Privacidade"', '<EntradaPerfilProfissional />', 'titulo="Conta e segurança"', 'titulo="Minhas empresas"']) assert.ok(perfil.includes(secao), secao);
   });
 
   it("lê o e-mail da conta pela API e troca só depois do código enviado ao endereço NOVO", () => {

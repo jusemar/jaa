@@ -19,18 +19,20 @@ export function listarIntencoesProfissionais(termo: string): Promise<ResultadoAp
 }
 
 export function buscarProfissionais(
-  intencao: Pick<IntencaoProfissional, "servicoId" | "especialidadeId" | "opcaoId">,
+  intencao: Pick<IntencaoProfissional, "servicoId" | "especialidadeId" | "opcaoId" | "termoLivre">,
   local: Coordenadas,
   raioKm: number,
   pagina: number,
 ): Promise<ResultadoApi<PaginaProfissionaisEncontrados>> {
   const parametros = new URLSearchParams({
-    servicoId: intencao.servicoId,
     latitude: String(local.latitude),
     longitude: String(local.longitude),
     raioKm: String(raioKm),
     pagina: String(pagina),
   });
+  // Intenção do catálogo (atividade + detalhe) OU texto livre (atividade, especialidade, serviço e palavra-chave juntos).
+  if (intencao.servicoId) parametros.set("servicoId", intencao.servicoId);
+  else if (intencao.termoLivre) parametros.set("termo", intencao.termoLivre);
   if (intencao.especialidadeId) parametros.set("especialidadeId", intencao.especialidadeId);
   if (intencao.opcaoId) parametros.set("opcaoId", intencao.opcaoId);
   return requisitarApi(`/profissionais/busca?${parametros}`, paginaProfissionaisEncontradosSchema, { headers: cabecalhosIdentidadeAtuante() });

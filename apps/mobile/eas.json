@@ -9,6 +9,7 @@
     },
     "development": {
       "extends": "base",
+      "developmentClient": true,
       "environment": "development",
       "channel": "development",
       "distribution": "internal",

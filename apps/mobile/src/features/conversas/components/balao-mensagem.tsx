@@ -1,8 +1,9 @@
-import { PREVIA_AUDIO, PREVIA_IMAGEM, type EstadoMensagem, type Mensagem } from "@jaa/contratos";
+import { PREVIA_AUDIO, PREVIA_IMAGEM, papelNoCardAgendamento, type EstadoMensagem, type Mensagem } from "@jaa/contratos";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Icone } from "@/components/ui/icone";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
+import { AgendamentoNaConversa } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { PedidoNaConversa } from "@/features/pedidos/components/pedido-na-conversa";
 import { formatarHorarioMensagem } from "../lib/horarios";
 import { rotuloAutorResposta } from "../lib/respostas";
@@ -71,6 +72,44 @@ export function BalaoMensagem({
   const ehAudio = mensagem.tipo === "audio" && !excluida;
   const anexoAudio = ehAudio && mensagem.anexo?.tipo === "audio" ? mensagem.anexo : null;
   const { width } = useWindowDimensions();
+
+  // Horário e (nas próprias) estado: o mesmo rodapé no balão e no card de agendamento.
+  const rodape = (
+    <View style={[estilos.rodape, anexo && estilos.dentroDaImagem]}>
+      {mensagem.editadaEm && !excluida && (
+        <Texto variante="miniForte" cor="conteudoSuave" style={estilos.editada}>
+          editada
+        </Texto>
+      )}
+      <Texto variante="miniForte" cor="conteudoSuave" style={estilos.horario}>
+        {formatarHorarioMensagem(mensagem.criadoEm)}
+      </Texto>
+      {propria && !excluida && (
+        <View accessibilityLabel={ROTULO_ESTADO[mensagem.estado]}>
+          <Icone nome={mensagem.estado === "enviada" ? "check" : "checkDuplo"} tamanho={mensagem.estado === "enviada" ? 12 : 14} cor={mensagem.estado === "lida" ? "leitura" : "conteudoSuave"} />
+        </View>
+      )}
+    </View>
+  );
+
+  /*
+   * AGENDAMENTO: card no fluxo da conversa, do lado de quem marcou, visto pelo cliente E pelo
+   * profissional. "Ver agendamento" abre o detalhe do lado de quem vê (o cliente vem no próprio resumo).
+   */
+  if (mensagem.tipo === "agendamento" && mensagem.agendamento && !excluida) {
+    return (
+      <View style={[estilos.linha, propria ? estilos.direita : estilos.esquerda]}>
+        <View style={estilos.agendamento}>
+          <AgendamentoNaConversa
+            resumo={mensagem.agendamento}
+            papel={papelNoCardAgendamento(mensagem.agendamento, identidadeAtualId)}
+            rodape={rodape}
+            aoPedirAcoes={aoPedirAcoes ? () => aoPedirAcoes(mensagem) : undefined}
+          />
+        </View>
+      </View>
+    );
+  }
 
   /*
    * PEDIDO não é balão: a mensagem de pedido É o acompanhamento, na largura da conversa. Só quem fez
@@ -142,21 +181,7 @@ export function BalaoMensagem({
         )}
 
         {/* Rodapé do balão: horário discreto à direita e, nas próprias, o estado ao lado dele. */}
-        <View style={[estilos.rodape, anexo && estilos.dentroDaImagem]}>
-          {mensagem.editadaEm && !excluida && (
-            <Texto variante="miniForte" cor="conteudoSuave" style={estilos.editada}>
-              editada
-            </Texto>
-          )}
-          <Texto variante="miniForte" cor="conteudoSuave" style={estilos.horario}>
-            {formatarHorarioMensagem(mensagem.criadoEm)}
-          </Texto>
-          {propria && !excluida && (
-            <View accessibilityLabel={ROTULO_ESTADO[mensagem.estado]}>
-              <Icone nome={mensagem.estado === "enviada" ? "check" : "checkDuplo"} tamanho={mensagem.estado === "enviada" ? 12 : 14} cor={mensagem.estado === "lida" ? "leitura" : "conteudoSuave"} />
-            </View>
-          )}
-        </View>
+        {rodape}
       </Pressable>
     </View>
   );
@@ -164,6 +189,7 @@ export function BalaoMensagem({
 
 const estilos = StyleSheet.create({
   pedido: { alignSelf: "stretch" },
+  agendamento: { maxWidth: 360, width: "86%" },
   linha: { flexDirection: "row", paddingHorizontal: Espaco.quatro },
   direita: { justifyContent: "flex-end" },
   esquerda: { justifyContent: "flex-start" },

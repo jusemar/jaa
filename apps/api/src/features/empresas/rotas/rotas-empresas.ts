@@ -68,7 +68,8 @@ export function registrarRotasEmpresas(servidor: FastifyInstance, dependencias: 
 
   servidor.get("/empresas", { preHandler }, async (requisicao) => {
     const { usuarioId } = obterIdentidadeExigida(requisicao);
-    const lista: ListaEmpresas = { empresas: (await listarEmpresasDoUsuario(dependencias.banco, usuarioId)).map(serializarEmpresa) };
+    // A empresa técnica de uma identidade OFICIAL (ex.: Suporte) não é negócio da conta: fora de "Minhas empresas".
+    const lista: ListaEmpresas = { empresas: (await listarEmpresasDoUsuario(dependencias.banco, usuarioId)).filter((empresa) => !empresa.oficial).map(serializarEmpresa) };
     return lista;
   });
 
