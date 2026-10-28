@@ -41,6 +41,8 @@ export function FormularioProduto({
   aoCancelar,
   aoEnviarImagem,
   aoRemoverImagem,
+  recursos = { opcoes: true, programacaoSemanal: true },
+  vitrine = "Cardápio",
 }: {
   produto: Produto | null;
   categorias: CategoriaProduto[];
@@ -52,6 +54,10 @@ export function FormularioProduto({
   aoCancelar: () => void;
   aoEnviarImagem?: (arquivo: File) => Promise<void>;
   aoRemoverImagem?: () => Promise<void>;
+  // Capacidades da empresa (navegação): sem `opcoes_produto` não há grupos; sem `programacao_semanal`, nada por dia.
+  recursos?: { opcoes: boolean; programacaoSemanal: boolean };
+  // "Cardápio" (Alimentação) ou "Produtos": só a palavra da trilha.
+  vitrine?: string;
 }) {
   const [nome, setNome] = useState(produto?.nome ?? "");
   const [descricao, setDescricao] = useState(produto?.descricao ?? "");
@@ -87,7 +93,7 @@ export function FormularioProduto({
   return (
     <div data-editar-produto className="flex flex-col gap-6">
       <CabecalhoDaPagina
-        trilha={[{ rotulo: "Cardápio" }, { rotulo: "Produtos", aoIr: aoCancelar }, { rotulo: produto ? "Editar produto" : "Novo produto" }]}
+        trilha={[{ rotulo: vitrine }, { rotulo: "Produtos", aoIr: aoCancelar }, { rotulo: produto ? "Editar produto" : "Novo produto" }]}
         titulo={produto ? "Editar produto" : "Novo produto"}
         subtitulo="Detalhes e opções que fazem parte do seu produto."
         acoes={
@@ -173,11 +179,12 @@ export function FormularioProduto({
             produto, que precisa existir antes. Fica depois das informações porque é uma etapa
             opcional: a maioria dos produtos é vendida como está.
           */}
-          {produto && empresaId ? (
-            <GerenciadorPersonalizacao empresaId={empresaId} produtoId={produto.id} aoMudarGrupos={setGrupos} />
-          ) : (
-            !produto && <Aviso>Os grupos de opções (tamanho, acompanhamentos…) são adicionados logo depois de criar o produto.</Aviso>
-          )}
+          {recursos.opcoes &&
+            (produto && empresaId ? (
+              <GerenciadorPersonalizacao empresaId={empresaId} produtoId={produto.id} aoMudarGrupos={setGrupos} comProgramacaoSemanal={recursos.programacaoSemanal} />
+            ) : (
+              !produto && <Aviso>Os grupos de opções (tamanho, acompanhamentos…) são adicionados logo depois de criar o produto.</Aviso>
+            ))}
         </div>
 
         <aside data-coluna-da-previa className="flex min-w-0 flex-col lg:sticky lg:top-0">
@@ -220,7 +227,7 @@ export function FormularioProduto({
             </div>
           </article>
 
-          {produto && (
+          {produto && recursos.programacaoSemanal && (
             <section data-um-produto-varios-dias className="mt-5 border-t border-borda py-4">
               <h3 className="flex items-center gap-2 text-sm font-medium lg:text-xs">
                 <IconeCalendario className="h-4 w-4 text-marca" />

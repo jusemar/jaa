@@ -1,6 +1,6 @@
 "use client";
 
-import type { CapacidadeConta, ContaAtual } from "@jaa/contratos";
+import { capacidadesDaEmpresaOperavel, segmentoDaEmpresaOperavel, type CapacidadeConta, type ContaAtual } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MensageiroTecnico } from "@/features/conversas/components/mensageiro-tecnico";
 import { useAvisosMensagens } from "@/features/conversas/hooks/use-avisos-mensagens";
@@ -22,6 +22,7 @@ import { BotaoAjuda } from "@/features/suporte/components/ajuda";
 import { buscarSuporte, ouvirFalarComSuporte } from "@/features/suporte/lib/suporte";
 import { useNotificacoes } from "@/features/notificacoes/hooks/use-notificacoes";
 import { HorariosDeFuncionamento } from "@/features/empresas/components/horarios-de-funcionamento";
+import { RecursosDaEmpresa } from "@/features/empresas/components/recursos-da-empresa";
 import { AreaProdutos } from "@/features/produtos/components/area-produtos";
 import { AvisosDeAcao } from "@/components/ui/avisos";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
@@ -186,6 +187,8 @@ export function AppJaa({
   // Só a agenda DA identidade atuante conta: a capacidade de outra identidade da conta nunca abre esta Agenda.
   const navegacao = comAgendaPossivel && capacidadesConta !== undefined ? capacidadesDeNavegacao(capacidadesConta, idAtuante) : {};
   const temAgenda = Boolean(navegacao.agenda);
+  // Capacidades da empresa ATUANTE (só navegação; cada rota da empresa confere de novo no servidor).
+  const capacidadesDaEmpresaAtiva = identidades.ativa?.tipo === "empresarial" ? capacidadesDaEmpresaOperavel(identidades.ativa.empresa) : [];
   const areas = areasDaIdentidade(identidades.ativa, {
     ...navegacao,
     // Sem Perfil Profissional ainda, a área abre quando a pessoa pede (o "Ativar" do Perfil): é lá que ele nasce.
@@ -480,7 +483,12 @@ export function AppJaa({
                     }}
                     visitante={visitante}
                     {...(ativa.tipo === "empresarial"
-                      ? { horarios: <HorariosDeFuncionamento key={ativa.empresa.id} empresaId={ativa.empresa.id} /> }
+                      ? {
+                          recursos: <RecursosDaEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} aoMudar={() => void identidades.recarregar()} />,
+                          comAgenda: capacidadesDaEmpresaAtiva.includes("agenda"),
+                          // Horário de funcionamento = quando a empresa RECEBE PEDIDOS: só com Pedidos.
+                          ...(capacidadesDaEmpresaAtiva.includes("pedidos") ? { horarios: <HorariosDeFuncionamento key={ativa.empresa.id} empresaId={ativa.empresa.id} /> } : {}),
+                        }
                       : {
                           empresas: (
                             <Secao
@@ -508,6 +516,8 @@ export function AppJaa({
                     key={ativa.empresa.id}
                     empresaId={ativa.empresa.id}
                     nomeEmpresa={ativa.nomeExibicao}
+                    segmento={segmentoDaEmpresaOperavel(ativa.empresa)}
+                    recursos={{ opcoes: capacidadesDaEmpresaAtiva.includes("opcoes_produto"), programacaoSemanal: capacidadesDaEmpresaAtiva.includes("programacao_semanal") }}
                   />
                 )}
 

@@ -61,7 +61,7 @@ describe("identidades operáveis no contexto: papel empresarial futuro", () => {
     nomeExibicao: "Pizzaria",
     nomeUsuario: "pizzaria",
     fotoUrl: null,
-    empresa: { id: empresa, slug: "pizzaria", papel },
+    empresa: { id: empresa, slug: "pizzaria", papel, capacidades: ["catalogo", "pedidos", "entrega"], segmento: "alimentacao" },
   });
   const comEmpresa = (papel: string) => ({ ...contexto, identidadesOperaveis: [...contexto.identidadesOperaveis, empresarial(papel)] });
 

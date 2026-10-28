@@ -1,6 +1,6 @@
 "use client";
 
-import { PAGINA_PRODUTOS_TAMANHO_PADRAO, type CategoriaProduto, type Produto } from "@jaa/contratos";
+import { PAGINA_PRODUTOS_TAMANHO_PADRAO, rotuloDoCatalogo, type CategoriaProduto, type Produto, type SegmentoEmpresa } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { IconeBusca, IconeGrade, IconeMais } from "@/components/ui/icones";
@@ -33,7 +33,19 @@ type Tela = { nome: "lista" } | { nome: "formulario"; produto: Produto | null } 
 
 const PAGINACAO_INICIAL: Paginacao = { pagina: 1, limite: PAGINA_PRODUTOS_TAMANHO_PADRAO, total: 0, totalPaginas: 1 };
 
-export function AreaProdutos({ empresaId, nomeEmpresa }: { empresaId: string; nomeEmpresa: string }) {
+export function AreaProdutos({
+  empresaId,
+  nomeEmpresa,
+  segmento = null,
+  recursos = { opcoes: true, programacaoSemanal: true },
+}: {
+  empresaId: string;
+  nomeEmpresa: string;
+  // Vocabulário (Alimentação diz "Cardápio") e capacidades da empresa — só apresentação; a API confere.
+  segmento?: SegmentoEmpresa | null;
+  recursos?: { opcoes: boolean; programacaoSemanal: boolean };
+}) {
+  const vitrine = rotuloDoCatalogo(segmento);
   const [tela, setTela] = useState<Tela>({ nome: "lista" });
   const [produtos, setProdutos] = useState<Produto[] | null>(null);
   const [paginacao, setPaginacao] = useState<Paginacao>(PAGINACAO_INICIAL);
@@ -158,6 +170,8 @@ export function AreaProdutos({ empresaId, nomeEmpresa }: { empresaId: string; no
           categorias={categorias}
           enviando={enviando}
           empresaId={empresaId}
+          recursos={recursos}
+          vitrine={vitrine}
           aoSalvar={(dados) => void salvar(dados)}
           aoCancelar={() => setTela({ nome: "lista" })}
           {...(produto
@@ -178,7 +192,7 @@ export function AreaProdutos({ empresaId, nomeEmpresa }: { empresaId: string; no
     return (
       <section aria-label="Categorias" className="flex flex-col gap-6">
         <CabecalhoDaPagina
-          trilha={[{ rotulo: "Cardápio" }, { rotulo: "Produtos", aoIr: () => setTela({ nome: "lista" }) }, { rotulo: "Categorias" }]}
+          trilha={[{ rotulo: vitrine }, { rotulo: "Produtos", aoIr: () => setTela({ nome: "lista" }) }, { rotulo: "Categorias" }]}
           titulo="Categorias"
           subtitulo={`Seções do catálogo de ${nomeEmpresa}.`}
           acoes={
@@ -209,9 +223,9 @@ export function AreaProdutos({ empresaId, nomeEmpresa }: { empresaId: string; no
       <div className="px-1.5 sm:px-0">
         <CabecalhoDaPagina
           compacto
-          trilha={[{ rotulo: "Cardápio" }, { rotulo: "Produtos" }]}
+          trilha={[{ rotulo: vitrine }, { rotulo: "Produtos" }]}
           titulo="Produtos"
-          subtitulo={`O cardápio de ${nomeEmpresa}, organizado do seu jeito.`}
+          subtitulo={vitrine === "Cardápio" ? `O cardápio de ${nomeEmpresa}, organizado do seu jeito.` : `Os produtos de ${nomeEmpresa}, organizados do seu jeito.`}
           acoes={
             <>
               {/* Só ícones: o nome de cada ação fica no rótulo acessível e na dica. */}

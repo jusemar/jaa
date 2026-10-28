@@ -8,7 +8,9 @@ export * from "./tabelas/autenticacao/better-auth.js";
 // Tabela própria do Jaa (segue as convenções do projeto): dispositivos autorizados a entrar com PIN.
 export * from "./tabelas/autenticacao/dispositivos-autorizados.js";
 
+export * from "./tabelas/empresas/tipos-empresa.js";
 export * from "./tabelas/empresas/empresas.js";
+export * from "./tabelas/empresas/capacidades-empresa.js";
 export * from "./tabelas/empresas/membros-empresa.js";
 export * from "./tabelas/empresas/periodos-funcionamento-empresa.js";
 export * from "./tabelas/empresas/relacoes.js";

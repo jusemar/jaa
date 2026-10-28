@@ -11,6 +11,9 @@ export function serializarEmpresa(empresa: EmpresaDoMembroRegistro): Empresa {
     identidadeId: empresa.identidadeId,
     nomeUsuario: empresa.nomeUsuario,
     papel: empresa.papel,
+    tipo: empresa.tipo,
+    tipoDescricao: empresa.tipoDescricao,
+    capacidades: empresa.capacidades,
     criadoEm: empresa.criadoEm.toISOString(),
     atualizadoEm: empresa.atualizadoEm.toISOString(),
   };

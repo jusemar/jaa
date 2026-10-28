@@ -1,8 +1,12 @@
 import type { Banco } from "@jaa/banco";
 import {
+  alterarCapacidadeEntradaSchema,
   atualizarEmpresaEntradaSchema,
+  catalogoTiposEmpresaSchema,
   criarEmpresaEntradaSchema,
+  definirTipoEmpresaEntradaSchema,
   MENSAGEM_LIMITE_DE_EMPRESAS,
+  parametrosCapacidadeEmpresaSchema,
   type ErroApi,
   type ListaEmpresas,
 } from "@jaa/contratos";
@@ -12,6 +16,7 @@ import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import { atualizarEmpresa } from "../casos-de-uso/atualizar-empresa.js";
 import { criarEmpresa } from "../casos-de-uso/criar-empresa.js";
+import { alterarCapacidade, catalogoDeTipos, definirTipoDaEmpresa } from "../casos-de-uso/tipos-e-capacidades.js";
 import { autorizarEmpresa } from "../lib/autorizacao-empresas.js";
 import { serializarEmpresa } from "../lib/serializar-empresa.js";
 import { buscarEmpresaDoUsuario, listarEmpresasDoUsuario } from "../repositorios/repositorio-empresas.js";
@@ -27,6 +32,15 @@ function responderDadosInvalidos(resposta: FastifyReply, mensagem: string | unde
 function responderEmpresaNaoEncontrada(resposta: FastifyReply) {
   const erro: ErroApi = { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." };
   return resposta.code(404).send(erro);
+}
+
+function responderTipoNaoEncontrado(resposta: FastifyReply) {
+  const erro: ErroApi = { codigo: "TIPO_EMPRESA_NAO_ENCONTRADO", mensagem: "Escolha um tipo de empresa da lista." };
+  return resposta.code(400).send(erro);
+}
+
+function responderDescricaoObrigatoria(resposta: FastifyReply) {
+  return responderDadosInvalidos(resposta, "Descreva a atividade da empresa em poucas palavras.");
 }
 
 function responderSlugIndisponivel(resposta: FastifyReply) {
@@ -63,6 +77,59 @@ export function registrarRotasEmpresas(servidor: FastifyInstance, dependencias: 
         const erro: ErroApi = { codigo: "NOME_USUARIO_INDISPONIVEL", mensagem: "Este @usuario não está disponível." };
         return resposta.code(409).send(erro);
       }
+      case "tipo-nao-encontrado":
+        return responderTipoNaoEncontrado(resposta);
+      case "descricao-obrigatoria":
+        return responderDescricaoObrigatoria(resposta);
+    }
+  });
+
+  // Segmentos e tipos ATIVOS, com as capacidades padrão de cada um (a tela de criação monta tudo daqui).
+  servidor.get("/tipos-empresa", { preHandler }, async () => catalogoTiposEmpresaSchema.parse(await catalogoDeTipos(dependencias.banco)));
+
+  // Trocar (ou escolher, na empresa antiga) o tipo: nunca remove capacidade; acrescenta as padrão do novo.
+  servidor.put("/empresas/:empresaId/tipo", { preHandler }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
+    const entrada = definirTipoEmpresaEntradaSchema.safeParse(requisicao.body);
+    if (!parametros.success) return responderDadosInvalidos(resposta, "Empresa inválida.");
+    if (!entrada.success) return responderDadosInvalidos(resposta, entrada.error.issues[0]?.message);
+
+    const resultado = await definirTipoDaEmpresa(dependencias.banco, usuarioId, parametros.data.empresaId, entrada.data);
+    switch (resultado.tipo) {
+      case "empresa-nao-encontrada":
+        return responderEmpresaNaoEncontrada(resposta);
+      case "tipo-nao-encontrado":
+        return responderTipoNaoEncontrado(resposta);
+      case "descricao-obrigatoria":
+        return responderDescricaoObrigatoria(resposta);
+      case "atualizada":
+        return serializarEmpresa(resultado.empresa);
+    }
+  });
+
+  // Ligar/desligar UMA capacidade (com as dependências; desligar recusa o que está em uso).
+  servidor.put("/empresas/:empresaId/capacidades/:capacidade", { preHandler }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosCapacidadeEmpresaSchema.safeParse(requisicao.params);
+    const entrada = alterarCapacidadeEntradaSchema.safeParse(requisicao.body);
+    if (!parametros.success) return responderDadosInvalidos(resposta, "Recurso inválido.");
+    if (!entrada.success) return responderDadosInvalidos(resposta, entrada.error.issues[0]?.message);
+
+    const resultado = await alterarCapacidade(dependencias.banco, usuarioId, parametros.data.empresaId, parametros.data.capacidade, entrada.data.ativa);
+    switch (resultado.tipo) {
+      case "empresa-nao-encontrada":
+        return responderEmpresaNaoEncontrada(resposta);
+      case "com-dependentes": {
+        const erro: ErroApi = { codigo: "CAPACIDADE_COM_DEPENDENTES", mensagem: resultado.mensagem };
+        return resposta.code(409).send(erro);
+      }
+      case "em-uso": {
+        const erro: ErroApi = { codigo: "CAPACIDADE_EM_USO", mensagem: resultado.mensagem };
+        return resposta.code(409).send(erro);
+      }
+      case "atualizada":
+        return serializarEmpresa(resultado.empresa);
     }
   });
 

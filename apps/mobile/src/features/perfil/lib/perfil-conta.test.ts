@@ -57,7 +57,8 @@ describe("senha da conta", () => {
 
 describe("minhas empresas", () => {
   it("@usuario e endereço da loja começam vazios e nada os deriva do nome (sem exemplo no placeholder)", () => {
-    const tela = ler("../../empresas/components/minhas-empresas.tsx");
+    // O formulário mora no fluxo de criação (segmento → tipo → dados).
+    const tela = ler("../../empresas/components/fluxo-criar-empresa.tsx");
     assert.ok(!/sugerirSlug|slugEditado/.test(tela));
     assert.ok(tela.includes('const [nomeUsuario, setNomeUsuario] = useState("")') && tela.includes('const [slug, setSlug] = useState("")'));
     assert.ok(tela.includes("onChangeText={setNome}"));
@@ -71,10 +72,13 @@ describe("minhas empresas", () => {
   });
 
   it("criar empresa abre em branco: sem valor inicial, sem dado de outra empresa e sem preenchimento automático", () => {
-    const tela = ler("../../empresas/components/minhas-empresas.tsx");
+    const lista = ler("../../empresas/components/minhas-empresas.tsx");
+    // Cada abertura MONTA o fluxo de novo (estado em branco); o fluxo começa com os campos vazios.
+    assert.ok(lista.includes("onPress={abrirFormulario}") && lista.includes("{podeCriar && criando && <FluxoCriarEmpresa"));
+    const tela = ler("../../empresas/components/fluxo-criar-empresa.tsx");
     assert.equal(/pizzaria/i.test(tela.replace(/\/\*[\s\S]*?\*\//g, "")), false);
-    for (const estado of ['useState("")', "onPress={abrirFormulario}", 'setNome("");', 'setSlug("");']) assert.ok(tela.includes(estado), estado);
-    assert.equal((tela.match(/\{\.\.\.SEM_PREENCHIMENTO_AUTOMATICO\}/g) ?? []).length, 3);
+    for (const estado of ['const [nome, setNome] = useState("")', 'const [slug, setSlug] = useState("")']) assert.ok(tela.includes(estado), estado);
+    assert.equal((tela.match(/\{\.\.\.SEM_PREENCHIMENTO_AUTOMATICO\}/g) ?? []).length, 4);
     // Placeholders só descrevem o campo, sem exemplo concreto.
     assert.ok(tela.includes('placeholder="Usuário da empresa"') && tela.includes('placeholder="Endereço da loja"'));
   });
@@ -84,7 +88,7 @@ describe("minhas empresas", () => {
     assert.ok(tela.includes('<Botao rotulo="Criar empresa" aparencia="secundario" disabled={!podeCriar} onPress={abrirFormulario} />'));
     assert.ok(tela.includes("if (!podeCriar) return;"));
     assert.ok(tela.includes("{limiteAtingido && (") && tela.includes("{AVISO_LIMITE_DE_EMPRESAS}"));
-    assert.ok(tela.includes("{podeCriar && criando && ("), "o formulário só existe para quem pode criar");
+    assert.ok(tela.includes("{podeCriar && criando && <FluxoCriarEmpresa"), "o formulário só existe para quem pode criar");
     // A lista e as ações da empresa existente não dependem de poder criar.
     assert.ok(tela.includes("{empresas && empresas.length > 0 && ("));
   });

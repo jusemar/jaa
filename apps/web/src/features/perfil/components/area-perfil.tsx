@@ -37,7 +37,8 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  *                         completa é a área Profissional;
  *   Agendamentos        → os horários que EU marquei com profissionais — só da pessoa;
  *   Minhas empresas     → as empresas desta conta — só da pessoa;
- *   Horários            → quando a empresa recebe pedidos — só da empresa.
+ *   Recursos            → o tipo da empresa e o que ela usa (Produtos, Pedidos, Agenda…) — só da empresa;
+ *   Horários            → quando a empresa recebe pedidos — só da empresa (com Pedidos).
  * Nenhuma funcionalidade saiu: mudou só onde cada uma fica.
  *
  * VISITANTE (Link do Jaa): a MESMA tela e as mesmas abas, para ele conhecer o que o Jaaa oferece. Ele
@@ -46,7 +47,7 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  * recusaria com CONTA_NECESSARIA).
  */
 
-type AbaPerfil = "perfil" | "privacidade" | "conta" | "agenda" | "profissional" | "agendamentos" | "empresas" | "horarios";
+type AbaPerfil = "perfil" | "privacidade" | "conta" | "agenda" | "profissional" | "agendamentos" | "empresas" | "recursos" | "horarios";
 
 const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
   perfil: "Perfil",
@@ -56,13 +57,22 @@ const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
   profissional: "Perfil profissional",
   agendamentos: "Agendamentos",
   empresas: "Minhas empresas",
+  recursos: "Recursos",
   horarios: "Horários",
 };
 
 /** As abas de cada identidade, na ordem em que aparecem. */
-export function abasDoPerfil(ehEmpresa: boolean, tem: { empresas: boolean; horarios: boolean }): AbaPerfil[] {
-  // Agenda é da identidade ATUANTE: a da empresa aqui, a da pessoa no Perfil pessoal — nunca uma pela outra.
-  if (ehEmpresa) return ["perfil", "privacidade", "agenda", ...(tem.horarios ? (["horarios"] as const) : [])];
+export function abasDoPerfil(ehEmpresa: boolean, tem: { empresas: boolean; horarios: boolean; recursos?: boolean; agenda?: boolean }): AbaPerfil[] {
+  // Agenda é da identidade ATUANTE: a da empresa aqui (só com a capacidade `agenda`), a da pessoa no Perfil pessoal.
+  if (ehEmpresa) {
+    return [
+      "perfil",
+      "privacidade",
+      ...(tem.recursos ? (["recursos"] as const) : []),
+      ...(tem.agenda !== false ? (["agenda"] as const) : []),
+      ...(tem.horarios ? (["horarios"] as const) : []),
+    ];
+  }
   return ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
 }
 
@@ -70,6 +80,8 @@ export function AreaPerfil({
   ehEmpresa,
   empresas,
   horarios,
+  recursos,
+  comAgenda = true,
   visitante = null,
   aoAbrirProfissional,
   aoAbrirAgenda,
@@ -84,6 +96,9 @@ export function AreaPerfil({
   /** "Minhas empresas" da conta (pessoa) e "Horários de funcionamento" (empresa): montados por quem conhece a conta/empresa. */
   empresas?: ReactNode;
   horarios?: ReactNode;
+  // Empresa: "Recursos" (tipo e capacidades) e se ela tem a capacidade `agenda` (sem ela, a aba nem aparece).
+  recursos?: ReactNode;
+  comAgenda?: boolean;
 }) {
   const [aba, setAba] = useState<AbaPerfil>("perfil");
   const { exigirConta } = useCapacidadesSessao();
@@ -162,7 +177,7 @@ export function AreaPerfil({
   if (!perfil || !campos) return erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />;
   const alterado = perfilFoiAlterado(perfil, campos);
 
-  const abas = abasDoPerfil(ehEmpresa, { empresas: Boolean(empresas), horarios: Boolean(horarios) });
+  const abas = abasDoPerfil(ehEmpresa, { empresas: Boolean(empresas), horarios: Boolean(horarios), recursos: Boolean(recursos), agenda: comAgenda });
 
   function trocarDeAba(proxima: AbaPerfil) {
     // Mensagens de uma área não acompanham a pessoa para a outra.
@@ -303,6 +318,8 @@ export function AreaPerfil({
       ))}
 
       {aba === "conta" && !ehEmpresa && <ContaESeguranca />}
+
+      {aba === "recursos" && ehEmpresa && recursos}
 
       {aba === "agenda" && <EntradaAgenda aoAbrir={(recemAtivada) => aoAbrirAgenda?.(recemAtivada)} />}
 

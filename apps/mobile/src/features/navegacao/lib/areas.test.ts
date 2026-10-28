@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { CapacidadeConta } from "@jaa/contratos";
-import { MAXIMO_ITENS_BARRA, ROTA_DA_AREA, areasDaIdentidade, capacidadesDeNavegacao, dividirBarraInferior, type IdArea } from "./areas.ts";
+import { MAXIMO_ITENS_BARRA, ROTA_DA_AREA, areasDaIdentidade, capacidadesDeNavegacao, dividirBarraInferior, rotuloDaArea, type IdArea } from "./areas.ts";
 import { destinoDaArea } from "./destino-da-area.ts";
 
 /*
@@ -171,5 +171,25 @@ describe("Fase 1.1 no app — Visão geral sem Agenda, Atividades como no protó
     assert.ok(!fluxo.includes("navegacao.mostrar ?"));
     assert.ok(fluxo.includes('accessibilityLabel="Mês anterior"') && fluxo.includes('accessibilityLabel="Próximo mês"'));
     assert.ok(fluxo.includes("mesesDoCalendario(agenda.primeiraData, agenda.ultimaData)") && fluxo.includes("avisoDiasDepoisDaJanela(mes, ultimaData)"));
+  });
+});
+
+describe("abas da EMPRESA pelas capacidades dela (mesma regra da Web)", () => {
+  const empresa = (capacidades: string[], segmento: string | null = null) => ({ tipo: "empresarial" as const, empresa: { capacidades, segmento } });
+
+  it("Salão: Conversas, Agenda e Perfil", () => {
+    assert.deepEqual(areasDaIdentidade(empresa(["agenda", "equipe"], "servicos"), { agenda: true }), ["conversas", "agenda", "perfil"]);
+  });
+
+  it("Pizzaria: sem Agenda mesmo que exista uma; a aba de produtos se chama Cardápio", () => {
+    const pizzaria = empresa(["catalogo", "pedidos", "opcoes_produto", "entrega"], "alimentacao");
+    assert.deepEqual(areasDaIdentidade(pizzaria, { agenda: true }), ["conversas", "pedidos", "produtos", "logistica", "perfil"]);
+    assert.equal(rotuloDaArea("produtos", pizzaria), "Cardápio");
+    assert.equal(rotuloDaArea("produtos", empresa(["catalogo"], "comercio")), "Produtos");
+  });
+
+  it("capacidade desconhecida é ignorada; sem a lista (API antiga) valem as áreas de sempre", () => {
+    assert.deepEqual(areasDaIdentidade(empresa(["catalogo", "retirada"])), ["conversas", "produtos", "perfil"]);
+    assert.deepEqual(areasDaIdentidade({ tipo: "empresarial" }, { agenda: true }), ["conversas", "pedidos", "produtos", "logistica", "agenda", "perfil"]);
   });
 });

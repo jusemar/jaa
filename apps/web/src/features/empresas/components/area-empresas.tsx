@@ -1,9 +1,10 @@
 "use client";
 
 import { AVISO_LIMITE_DE_EMPRESAS, podeCriarEmpresa, type Empresa } from "@jaa/contratos";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
-import { criarEmpresa, listarMinhasEmpresas, obterEmpresa } from "../lib/api-empresas";
+import { listarMinhasEmpresas, obterEmpresa } from "../lib/api-empresas";
+import { FluxoCriarEmpresa } from "./fluxo-criar-empresa";
 import { ListaEmpresas } from "./lista-empresas";
 
 /*
@@ -26,12 +27,7 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
   const limiteAtingido = empresas !== null && !podeCriar;
   const [aberta, setAberta] = useState<Empresa | null>(null);
   const [criando, setCriando] = useState(false);
-  const [nome, setNome] = useState("");
-  const [nomeUsuario, setNomeUsuario] = useState("");
-  // @usuario e endereço da loja são ESCOLHA de quem cria: começam vazios e nada os deriva do nome.
-  const [slug, setSlug] = useState("");
   const [erro, setErro] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
 
   async function carregar() {
     const resultado = await listarMinhasEmpresas();
@@ -64,26 +60,11 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
     setAberta(resultado.dados);
   }
 
-  async function aoCriar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    setErro(null);
-    setEnviando(true);
-    try {
-      const resultado = await criarEmpresa({ nome, nomeUsuario, slug });
-      if (!resultado.ok) {
-        setErro(resultado.mensagem);
-        return;
-      }
-      setNome("");
-      setNomeUsuario("");
-      setSlug("");
-      setCriando(false);
-      setAberta(resultado.dados);
-      await carregar();
-      aoEmpresaCriada();
-    } finally {
-      setEnviando(false);
-    }
+  async function aoCriada(empresa: Empresa) {
+    setCriando(false);
+    setAberta(empresa);
+    await carregar();
+    aoEmpresaCriada();
   }
 
   return (
@@ -112,41 +93,7 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
         </span>
       </div>
 
-      {podeCriar && criando && (
-        <form aria-label="Criar empresa" onSubmit={(evento) => void aoCriar(evento)} className="grid gap-2 rounded-jaa border border-borda p-3 text-sm sm:grid-cols-3">
-          <label className="flex flex-col gap-1">
-            Nome da empresa
-            <input
-              name="nomeEmpresa"
-              value={nome}
-              required
-              maxLength={50}
-              onChange={(evento) => setNome(evento.target.value)}
-              className="rounded-jaa border border-borda px-2 py-1.5"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            @usuario da empresa
-            <input name="nomeUsuarioEmpresa" value={nomeUsuario} required maxLength={31} autoComplete="off" onChange={(evento) => setNomeUsuario(evento.target.value)} placeholder="Usuário da empresa" className="rounded-jaa border border-borda px-2 py-1.5" />
-          </label>
-          <label className="flex flex-col gap-1">
-            Endereço da loja (/loja/…)
-            <input
-              name="slugEmpresa"
-              value={slug}
-              required
-              maxLength={60}
-              autoComplete="off"
-              onChange={(evento) => setSlug(evento.target.value)}
-              placeholder="Endereço da loja"
-              className="rounded-jaa border border-borda px-2 py-1.5"
-            />
-          </label>
-          <button type="submit" disabled={enviando} className="rounded bg-marca px-3 py-2 text-white disabled:opacity-50 sm:col-span-3">
-            Criar empresa
-          </button>
-        </form>
-      )}
+      {podeCriar && criando && <FluxoCriarEmpresa aoCriada={(empresa) => void aoCriada(empresa)} />}
 
       <ListaEmpresas empresas={empresas ?? []} aoAbrir={(empresa) => void abrir(empresa)} />
 
@@ -154,6 +101,8 @@ export function AreaEmpresas({ aoEmpresaCriada }: { aoEmpresaCriada: () => void 
         <dl aria-label="Empresa aberta" className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-jaa bg-superficie-suave p-3 text-sm">
           <dt className="text-conteudo-suave">Empresa</dt>
           <dd>{aberta.nome}</dd>
+          <dt className="text-conteudo-suave">Tipo</dt>
+          <dd data-tipo-empresa>{aberta.tipo ? (aberta.tipoDescricao ?? aberta.tipo.nome) : "Não escolhido"}</dd>
           <dt className="text-conteudo-suave">@usuario</dt>
           <dd>@{aberta.nomeUsuario}</dd>
           <dt className="text-conteudo-suave">Loja (futura)</dt>

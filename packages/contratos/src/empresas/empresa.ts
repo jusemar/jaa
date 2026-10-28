@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { NOME_EXIBICAO_TAMANHO_MAXIMO, normalizarNomeExibicao, nomeUsuarioSchema } from "../identidades/identidade-pessoal.ts";
+import { capacidadeEmpresaSchema, tipoDaEmpresaSchema, tipoDescricaoSchema } from "./tipos-empresa.ts";
 
 export const SLUG_EMPRESA_TAMANHO_MINIMO = 3;
 export const SLUG_EMPRESA_TAMANHO_MAXIMO = 60;
@@ -61,6 +62,14 @@ export const criarEmpresaEntradaSchema = z.object({
   // @usuario da identidade empresarial: mesmo espaço único dos @usuario pessoais.
   nomeUsuario: nomeUsuarioSchema,
   slug: slugEmpresaSchema,
+  /*
+   * TIPO (opcional só por compatibilidade: o app 0.7.0 cria sem tipo e recebe `CAPACIDADES_SEM_TIPO`).
+   * "Outro" exige `tipoDescricao` (conferido no servidor, que conhece o tipo). `capacidadesExtras` = o
+   * que a pessoa marcou além do padrão (pergunta híbrida); o servidor soma as dependências.
+   */
+  tipoEmpresaId: z.uuid().optional(),
+  tipoDescricao: tipoDescricaoSchema.optional(),
+  capacidadesExtras: z.array(capacidadeEmpresaSchema).max(7).optional(),
 });
 
 export type CriarEmpresaEntrada = z.input<typeof criarEmpresaEntradaSchema>;
@@ -89,6 +98,11 @@ export const empresaSchema = z.object({
   identidadeId: z.uuid(),
   nomeUsuario: z.string(),
   papel: papelMembroEmpresaSchema,
+  // null = empresa anterior aos tipos (ou criada por cliente antigo): o proprietário pode escolher depois.
+  tipo: tipoDaEmpresaSchema.nullable(),
+  tipoDescricao: z.string().nullable(),
+  // Capacidades EFETIVAS (o que a empresa pode usar), em ordem estável.
+  capacidades: z.array(capacidadeEmpresaSchema),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });

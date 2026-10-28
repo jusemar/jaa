@@ -29,7 +29,8 @@ export async function listarIdentidadesOperaveis(banco: Banco, usuarioId: string
       identidadeId: empresa.identidadeId,
       nomeExibicao: empresa.nome,
       nomeUsuario: empresa.nomeUsuario,
-      empresa: { id: empresa.id, slug: empresa.slug, papel: empresa.papel },
+      // Capacidades e segmento: só navegação no cliente (cada rota confere a capacidade de novo).
+      empresa: { id: empresa.id, slug: empresa.slug, papel: empresa.papel, capacidades: empresa.capacidades, segmento: empresa.tipo?.segmento ?? null },
       // Identidade OFICIAL (ex.: Suporte): a interface tira dela comércio e vitrine (o servidor também).
       ...(empresa.oficial ? { oficial: empresa.oficial } : {}),
     })),

@@ -1,4 +1,4 @@
-import type { CapacidadeConta, IdentidadeOperavel } from "@jaa/contratos";
+import { capacidadesDaEmpresaOperavel, rotuloDoCatalogo, segmentoDaEmpresaOperavel, type CapacidadeConta, type CapacidadeEmpresa, type IdentidadeOperavel } from "@jaa/contratos";
 import type { ComponentType, SVGProps } from "react";
 import {
   IconeCaixa,
@@ -87,13 +87,27 @@ export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] |
   return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
 }
 
+/*
+ * Área da empresa → capacidade que ela exige (`capacidades_empresa`). Conversas e Perfil são de toda
+ * empresa. É só o menu: cada rota confere a capacidade de novo no servidor (`autorizarEmpresa`).
+ */
+const CAPACIDADE_DA_AREA: Readonly<Record<string, CapacidadeEmpresa>> = { pedidos: "pedidos", produtos: "catalogo", logistica: "entrega" };
+
 export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacidades: CapacidadesNavegacao = {}): AreaApp[] {
   if (identidade?.tipo === "empresarial") {
     if (identidade.oficial) return AREAS_OFICIAIS;
-    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil.
-    if (!capacidades.agenda) return AREAS_EMPRESARIAIS;
-    const operacao = AREAS_EMPRESARIAIS.filter((area) => area.id !== "perfil");
-    return [...operacao, AREA_AGENDA, ...AREAS_EMPRESARIAIS.filter((area) => area.id === "perfil")];
+    const daEmpresa = capacidadesDaEmpresaOperavel(identidade.empresa);
+    // Mesmo domínio `catalogo`: Alimentação chama de "Cardápio"; o resto, de "Produtos".
+    const rotuloProdutos = rotuloDoCatalogo(segmentoDaEmpresaOperavel(identidade.empresa));
+    const operacao = AREAS_EMPRESARIAIS.filter((area) => area.id !== "perfil")
+      .filter((area) => {
+        const exigida = CAPACIDADE_DA_AREA[area.id];
+        return !exigida || daEmpresa.includes(exigida);
+      })
+      .map((area) => (area.id === "produtos" ? { ...area, rotulo: rotuloProdutos } : area));
+    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade.
+    const agenda = capacidades.agenda && daEmpresa.includes("agenda") ? [AREA_AGENDA] : [];
+    return [...operacao, ...agenda, ...AREAS_EMPRESARIAIS.filter((area) => area.id === "perfil")];
   }
   const [conversas, contatos] = AREAS_PESSOAIS as [AreaApp, AreaApp, AreaApp];
   return [

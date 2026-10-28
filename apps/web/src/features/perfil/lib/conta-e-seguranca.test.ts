@@ -14,6 +14,9 @@ describe("Perfil Web organizado por áreas", () => {
   it("pessoa: Perfil, Privacidade, Conta e segurança, Perfil profissional, Minhas empresas; empresa: Perfil, Privacidade, Horários", () => {
     assert.deepEqual(abasDoPerfil(false, { empresas: true, horarios: false }), ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", "empresas"]);
     assert.deepEqual(abasDoPerfil(true, { empresas: false, horarios: true }), ["perfil", "privacidade", "agenda", "horarios"]);
+    // Empresa com Recursos; sem a capacidade `agenda` nem Pedidos (Horários), as abas somem.
+    assert.deepEqual(abasDoPerfil(true, { empresas: false, horarios: true, recursos: true, agenda: true }), ["perfil", "privacidade", "recursos", "agenda", "horarios"]);
+    assert.deepEqual(abasDoPerfil(true, { empresas: false, horarios: false, recursos: true, agenda: false }), ["perfil", "privacidade", "recursos"]);
     // Empresa não tem conta/senha próprias, nem perfil profissional.
     assert.ok(!abasDoPerfil(true, { empresas: true, horarios: true }).some((aba) => aba === "conta" || aba === "profissional" || aba === "agendamentos" || aba === "empresas"));
     for (const rotulo of ['perfil: "Perfil"', 'privacidade: "Privacidade"', 'conta: "Conta e segurança"', 'profissional: "Perfil profissional"', 'empresas: "Minhas empresas"', 'horarios: "Horários"']) assert.ok(perfil.includes(rotulo), rotulo);

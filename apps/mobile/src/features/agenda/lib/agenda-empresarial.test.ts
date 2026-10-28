@@ -50,7 +50,7 @@ describe("navegação: a Agenda da identidade ATUANTE", () => {
 
 describe("Perfil da empresa: o mesmo card Agenda", () => {
   it("aba Agenda no Perfil da empresa (antes de Horários, que é o horário de funcionamento)", () => {
-    assert.deepEqual(abasDoPerfilDaEmpresa(true), ["perfil", "privacidade", "agenda", "horarios"]);
+    assert.deepEqual(abasDoPerfilDaEmpresa(true), ["perfil", "privacidade", "recursos", "agenda", "horarios"]);
     assert.ok(ler("../../perfil/components/tela-perfil.tsx").includes('{mostra("agenda") && <EntradaAgenda />}'));
   });
 

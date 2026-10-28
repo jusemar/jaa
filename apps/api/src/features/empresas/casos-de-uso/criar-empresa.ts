@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA } from "@jaa/contratos";
+import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA, type CapacidadeEmpresa } from "@jaa/contratos";
 import {
   buscarEmpresaDoUsuario,
   ErroLimiteDeEmpresas,
@@ -8,12 +8,15 @@ import {
   listarEmpresasDoUsuario,
   type EmpresaDoMembroRegistro,
 } from "../repositorios/repositorio-empresas.js";
+import { resolverTipoNaCriacao } from "./tipos-e-capacidades.js";
 
 type ResultadoCriarEmpresa =
   | { tipo: "criada" | "ja-existente"; empresa: EmpresaDoMembroRegistro }
   | { tipo: "slug-indisponivel" }
   | { tipo: "nome-usuario-indisponivel" }
-  | { tipo: "limite-de-empresas" };
+  | { tipo: "limite-de-empresas" }
+  | { tipo: "tipo-nao-encontrado" }
+  | { tipo: "descricao-obrigatoria" };
 
 /**
  * Cria empresa + identidade empresarial + vínculo de PROPRIETÁRIO para a conta da sessão, atomicamente.
@@ -27,12 +30,26 @@ type ResultadoCriarEmpresa =
 export async function criarEmpresa(
   banco: Banco,
   usuarioId: string,
-  entrada: { nome: string; nomeUsuario: string; slug: string },
+  entrada: {
+    nome: string;
+    nomeUsuario: string;
+    slug: string;
+    tipoEmpresaId?: string | undefined;
+    tipoDescricao?: string | undefined;
+    capacidadesExtras?: CapacidadeEmpresa[] | undefined;
+  },
   maximoCriadas: number = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
 ): Promise<ResultadoCriarEmpresa> {
   const repetida = (empresa: EmpresaDoMembroRegistro) => empresa.slug === entrada.slug && empresa.nomeUsuario === entrada.nomeUsuario && empresa.nome === entrada.nome;
+  // Tipo, descrição ("Outro") e capacidades são decididos AQUI, nunca aceitos prontos do cliente.
+  const tipo = await resolverTipoNaCriacao(banco, entrada);
+  if (tipo.tipo !== "ok") return tipo;
   try {
-    const empresaId = await inserirEmpresaComProprietario(banco, { usuarioId, ...entrada }, { maximoCriadas });
+    const empresaId = await inserirEmpresaComProprietario(
+      banco,
+      { usuarioId, nome: entrada.nome, nomeUsuario: entrada.nomeUsuario, slug: entrada.slug, tipoEmpresaId: tipo.tipoEmpresaId, tipoDescricao: tipo.tipoDescricao, capacidades: tipo.capacidades },
+      { maximoCriadas },
+    );
     const empresa = await buscarEmpresaDoUsuario(banco, usuarioId, empresaId);
     if (!empresa) throw new Error("Empresa criada não encontrada para o proprietário.");
     return { tipo: "criada", empresa };

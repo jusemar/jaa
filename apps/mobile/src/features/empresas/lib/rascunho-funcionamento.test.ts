@@ -77,7 +77,10 @@ describe("rascunho dos horários de funcionamento", () => {
   });
 
   it("as áreas do Perfil da empresa são as da Web, na mesma ordem", () => {
-    assert.deepEqual(abasDoPerfilDaEmpresa(true), ["perfil", "privacidade", "agenda", "horarios"]);
+    assert.deepEqual(abasDoPerfilDaEmpresa(true), ["perfil", "privacidade", "recursos", "agenda", "horarios"]);
     assert.deepEqual(abasDoPerfilDaEmpresa(false), ["perfil", "privacidade", "agenda"]);
+    // Pelas capacidades: Salão (agenda, sem pedidos) não tem Horários; Pizzaria (sem agenda) não tem Agenda.
+    assert.deepEqual(abasDoPerfilDaEmpresa(true, ["agenda", "equipe"]), ["perfil", "privacidade", "recursos", "agenda"]);
+    assert.deepEqual(abasDoPerfilDaEmpresa(true, ["catalogo", "pedidos", "opcoes_produto", "entrega"]), ["perfil", "privacidade", "recursos", "horarios"]);
   });
 });

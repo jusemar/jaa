@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAtuante, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
+import { exigirCapacidadeDaIdentidadeAtuante } from "../../empresas/lib/autorizacao-empresas.js";
 import { obterAgendaPublicaDaIdentidade } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
 import { adicionarBloqueioAgenda, definirConfiguracaoAgenda, removerBloqueioAgenda } from "../../profissionais/casos-de-uso/gerir-agenda.js";
 import { adicionarServicoOferecido, editarServicoOferecido, excluirServicoOferecido, ordenarServicosOferecidos } from "../../profissionais/casos-de-uso/gerir-oferta-profissional.js";
@@ -44,6 +45,8 @@ const ERROS: Record<string, { status: number; codigo: CodigoErroApi; mensagem: s
   "limite-bloqueios": { status: 409, codigo: "LIMITE_DE_BLOQUEIOS_ATINGIDO", mensagem: "Máximo de 100 bloqueios a partir de hoje." },
 };
 
+export const MENSAGEM_SEM_AGENDA = "Esta empresa não usa Serviços e agenda. Ative o recurso no Perfil da empresa.";
+
 const parametrosAtividade = z.object({ atividadeId: z.uuid() });
 const parametrosServico = z.object({ atividadeId: z.uuid(), servicoId: z.uuid() });
 const parametrosBloqueio = z.object({ bloqueioId: z.uuid() });
@@ -53,7 +56,8 @@ function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
 }
 
 export function registrarRotasAgenda(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao }) {
-  const preHandler = exigirIdentidadeAtuante(dependencias);
+  // Agindo como EMPRESA, ela precisa da capacidade `agenda` (a pessoa não tem capacidades de empresa).
+  const preHandler = [exigirIdentidadeAtuante(dependencias), exigirCapacidadeDaIdentidadeAtuante(dependencias.banco, "agenda", MENSAGEM_SEM_AGENDA)];
   const { banco } = dependencias;
 
   /*

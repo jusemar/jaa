@@ -11,7 +11,7 @@ import { useAvisoNovaRota } from "@/features/entregas/hooks/use-aviso-nova-rota"
 import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { ContextoAreas, type ValorAreas } from "@/features/navegacao/components/provedor-areas";
-import { areasDaIdentidade, capacidadesDeNavegacao, dividirBarraInferior, type IdArea } from "@/features/navegacao/lib/areas";
+import { areasDaIdentidade, capacidadesDeNavegacao, dividirBarraInferior, rotuloDaArea, type IdArea } from "@/features/navegacao/lib/areas";
 import { destinoDaArea } from "@/features/navegacao/lib/destino-da-area";
 import { usePedidosAguardando } from "@/features/pedidos/hooks/use-pedidos-aguardando";
 
@@ -120,7 +120,7 @@ export default function LayoutAbas() {
 
         {/* Catálogo da empresa: produtos, categorias, grupos de opções e programação semanal. */}
         <NativeTabs.Trigger name="produtos" hidden={!naBarra("produtos")}>
-          <NativeTabs.Trigger.Label>Produtos</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>{rotuloDaArea("produtos", ativa)}</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="shippingbox.fill" md="inventory_2" />
         </NativeTabs.Trigger>
 

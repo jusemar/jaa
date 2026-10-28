@@ -1,0 +1,231 @@
+import * as z from "zod";
+
+/*
+ * TIPO DE EMPRESA × CAPACIDADES.
+ *
+ * O TIPO (Pizzaria, Salão…) só SUGERE capacidades padrão na criação; o que a empresa pode usar é a
+ * lista EFETIVA dela (`capacidades_empresa`), que ela pode ampliar (empresa híbrida: pet shop que também
+ * agenda banho e tosa) sem mudar de tipo. Nenhum código decide recurso por `tipo === "pizzaria"`: quem
+ * pergunta é sempre "esta empresa TEM a capacidade X?", no servidor (`autorizarEmpresa`) e, só para
+ * navegação, nos clientes.
+ */
+
+// Mantido em sincronia com o enum `capacidade_empresa` (migration 0070).
+export const CAPACIDADES_EMPRESA = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda", "equipe"] as const;
+
+export const capacidadeEmpresaSchema = z.enum(CAPACIDADES_EMPRESA);
+
+export type CapacidadeEmpresa = z.infer<typeof capacidadeEmpresaSchema>;
+
+/*
+ * DEPENDÊNCIAS: a capacidade só existe com as que ela exige. Mantido em sincronia com a função
+ * `jaa_capacidades_empresa_coerentes` (migration 0070), que confere o mesmo no COMMIT.
+ *
+ * pedidos ⇄ entrega andam JUNTOS enquanto não existe retirada: hoje todo pedido exige endereço de
+ * entrega confirmado e só sai para entrega com entregador atribuído (área Logística). Pedido sem
+ * entrega ficaria preso em "pronto". Quando a retirada existir, `pedidos` deixa de exigir `entrega`.
+ */
+export const DEPENDENCIAS_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, readonly CapacidadeEmpresa[]>> = {
+  catalogo: [],
+  pedidos: ["catalogo", "entrega"],
+  opcoes_produto: ["catalogo"],
+  programacao_semanal: ["opcoes_produto"],
+  entrega: ["pedidos"],
+  agenda: [],
+  equipe: ["agenda"],
+};
+
+const ORDEM_CAPACIDADE = new Map(CAPACIDADES_EMPRESA.map((capacidade, posicao) => [capacidade, posicao]));
+
+export function ordenarCapacidades(capacidades: Iterable<CapacidadeEmpresa>): CapacidadeEmpresa[] {
+  return [...new Set(capacidades)].sort((a, b) => (ORDEM_CAPACIDADE.get(a) ?? 0) - (ORDEM_CAPACIDADE.get(b) ?? 0));
+}
+
+/** As capacidades pedidas + tudo de que elas dependem (transitivamente). */
+export function comDependencias(capacidades: Iterable<CapacidadeEmpresa>): CapacidadeEmpresa[] {
+  const resultado = new Set<CapacidadeEmpresa>();
+  const pendentes = [...capacidades];
+  while (pendentes.length > 0) {
+    const capacidade = pendentes.pop() as CapacidadeEmpresa;
+    if (resultado.has(capacidade)) continue;
+    resultado.add(capacidade);
+    pendentes.push(...DEPENDENCIAS_CAPACIDADE[capacidade]);
+  }
+  return ordenarCapacidades(resultado);
+}
+
+/** Dependências que faltam no conjunto (vazio = coerente). */
+export function dependenciasFaltando(capacidades: readonly CapacidadeEmpresa[]): CapacidadeEmpresa[] {
+  const tem = new Set(capacidades);
+  return ordenarCapacidades(capacidades.flatMap((capacidade) => DEPENDENCIAS_CAPACIDADE[capacidade].filter((dependencia) => !tem.has(dependencia))));
+}
+
+/** Capacidades que ligam e desligam JUNTO com esta (dependência mútua, como pedidos ⇄ entrega). */
+export function grupoDaCapacidade(capacidade: CapacidadeEmpresa): CapacidadeEmpresa[] {
+  return ordenarCapacidades(comDependencias([capacidade]).filter((outra) => comDependencias([outra]).includes(capacidade)));
+}
+
+/**
+ * DESATIVAR: sai a capacidade com o seu grupo; o que sobrar não pode depender do que saiu. Devolve as
+ * capacidades que ficariam órfãs (vazio = pode desativar) e o que efetivamente sai.
+ */
+export function planejarDesativacao(atuais: readonly CapacidadeEmpresa[], capacidade: CapacidadeEmpresa): { saem: CapacidadeEmpresa[]; bloqueadaPor: CapacidadeEmpresa[] } {
+  const saem = grupoDaCapacidade(capacidade).filter((item) => atuais.includes(item));
+  const ficam = atuais.filter((item) => !saem.includes(item));
+  const bloqueadaPor = ordenarCapacidades(ficam.filter((item) => DEPENDENCIAS_CAPACIDADE[item].some((dependencia) => saem.includes(dependencia))));
+  return { saem, bloqueadaPor };
+}
+
+/*
+ * Empresa criada SEM tipo (cliente antigo, ex.: o APK 0.7.0) e empresas anteriores à 0070: tudo o que
+ * já existia para toda empresa continua existindo. `equipe` não entra: é capacidade nova, sem tela.
+ */
+export const CAPACIDADES_SEM_TIPO: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"];
+
+// Capacidades que já têm tela própria. `equipe` fica só no modelo até a fase do vínculo profissional ↔ empresa.
+export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"];
+
+// Linguagem de quem usa (criação e "Recursos da empresa"); nunca o nome técnico.
+export const ROTULO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
+  catalogo: "Produtos / cardápio",
+  pedidos: "Pedidos",
+  opcoes_produto: "Adicionais e opções",
+  programacao_semanal: "Opções por dia da semana",
+  entrega: "Entrega",
+  agenda: "Serviços e agenda",
+  equipe: "Equipe de profissionais",
+};
+
+export const DESCRICAO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
+  catalogo: "Seus produtos com preço e foto.",
+  pedidos: "O cliente faz o pedido pela conversa.",
+  opcoes_produto: "Tamanhos, sabores, adicionais e “monte o seu”.",
+  programacao_semanal: "Opções diferentes a cada dia, como o prato do dia.",
+  entrega: "Entregadores, saídas e zonas de entrega.",
+  agenda: "Horários marcados para os seus serviços.",
+  equipe: "Profissionais da equipe com agenda própria (em breve).",
+};
+
+/* ---------- Segmentos e tipos ---------- */
+
+// Mantido em sincronia com o enum `segmento_empresa` (migration 0070).
+export const SEGMENTOS_EMPRESA = ["alimentacao", "comercio", "servicos"] as const;
+
+export const segmentoEmpresaSchema = z.enum(SEGMENTOS_EMPRESA);
+
+export type SegmentoEmpresa = z.infer<typeof segmentoEmpresaSchema>;
+
+export const NOME_SEGMENTO: Readonly<Record<SegmentoEmpresa, string>> = {
+  alimentacao: "Alimentação",
+  comercio: "Comércio",
+  servicos: "Serviços",
+};
+
+/*
+ * EMPRESA HÍBRIDA, na criação: uma pergunta só, conforme o segmento. Quem vende pode também agendar;
+ * quem atende pode também vender. Marcar soma as capacidades (com dependências) às padrão do tipo.
+ */
+export const PERGUNTA_HIBRIDA: Readonly<Record<SegmentoEmpresa, { pergunta: string; capacidades: readonly CapacidadeEmpresa[] }>> = {
+  alimentacao: { pergunta: "Seu negócio também oferece serviços com horário marcado?", capacidades: ["agenda"] },
+  comercio: { pergunta: "Seu negócio também oferece serviços com horário marcado (ex.: banho e tosa)?", capacidades: ["agenda"] },
+  servicos: { pergunta: "Seu negócio também vende produtos?", capacidades: ["catalogo", "pedidos", "entrega"] },
+};
+
+// Vocabulário da área de produtos: o backend é o mesmo `catalogo`; muda só a palavra na tela.
+export function rotuloDoCatalogo(segmento: SegmentoEmpresa | null | undefined): string {
+  return segmento === "alimentacao" ? "Cardápio" : "Produtos";
+}
+
+// "Outro": descrição curta da atividade, guardada na empresa (nunca vira tipo novo sozinha).
+export const TIPO_DESCRICAO_TAMANHO_MINIMO = 3;
+export const TIPO_DESCRICAO_TAMANHO_MAXIMO = 60;
+
+export const tipoDescricaoSchema = z
+  .string()
+  .transform((valor) => valor.trim().replace(/\s+/g, " "))
+  .pipe(
+    z
+      .string()
+      .min(TIPO_DESCRICAO_TAMANHO_MINIMO, "Descreva a atividade em poucas palavras (mínimo 3 letras).")
+      .max(TIPO_DESCRICAO_TAMANHO_MAXIMO, "Use no máximo 60 caracteres.")
+      .refine((valor) => !/\p{Cc}/u.test(valor), "A descrição contém caracteres inválidos."),
+  );
+
+export const tipoEmpresaSchema = z.object({
+  id: z.uuid(),
+  segmento: segmentoEmpresaSchema,
+  codigo: z.string(),
+  nome: z.string(),
+  descricao: z.string().nullable(),
+  // "Outro" do segmento: exige `tipoDescricao`.
+  exigeDescricao: z.boolean(),
+  capacidadesPadrao: z.array(capacidadeEmpresaSchema),
+});
+
+export type TipoEmpresa = z.infer<typeof tipoEmpresaSchema>;
+
+export const catalogoTiposEmpresaSchema = z.object({
+  segmentos: z.array(z.object({ segmento: segmentoEmpresaSchema, nome: z.string(), tipos: z.array(tipoEmpresaSchema) })),
+});
+
+export type CatalogoTiposEmpresa = z.infer<typeof catalogoTiposEmpresaSchema>;
+
+// O tipo como a empresa o mostra (sem as capacidades padrão: as EFETIVAS vêm na empresa).
+export const tipoDaEmpresaSchema = z.object({ id: z.uuid(), segmento: segmentoEmpresaSchema, codigo: z.string(), nome: z.string(), exigeDescricao: z.boolean() });
+
+export type TipoDaEmpresa = z.infer<typeof tipoDaEmpresaSchema>;
+
+/*
+ * Capacidades a gravar na CRIAÇÃO: as padrão do tipo + as extras que a pessoa marcou (pergunta
+ * híbrida), fechadas pelas dependências. Sem tipo = `CAPACIDADES_SEM_TIPO`. É a mesma conta no
+ * servidor (que grava) e na tela (que mostra "O que você vai usar").
+ */
+export function capacidadesNaCriacao(padrao: readonly CapacidadeEmpresa[] | null, extras: readonly CapacidadeEmpresa[] = []): CapacidadeEmpresa[] {
+  if (padrao === null) return comDependencias(CAPACIDADES_SEM_TIPO);
+  return comDependencias([...padrao, ...extras]);
+}
+
+// Entrada da troca de tipo: só ACRESCENTA as padrão do novo tipo; nunca remove capacidade.
+export const definirTipoEmpresaEntradaSchema = z.object({
+  tipoEmpresaId: z.uuid(),
+  tipoDescricao: tipoDescricaoSchema.optional(),
+});
+
+export type DefinirTipoEmpresaEntrada = z.input<typeof definirTipoEmpresaEntradaSchema>;
+
+export const alterarCapacidadeEntradaSchema = z.object({ ativa: z.boolean() });
+
+export const parametrosCapacidadeEmpresaSchema = z.object({ empresaId: z.uuid(), capacidade: capacidadeEmpresaSchema });
+
+/* ---------- Seed (mantido em sincronia com a migration 0070) ---------- */
+
+/*
+ * IDs ESTÁVEIS dos tipos semeados: a migration grava estes mesmos ids, e testes/fixtures podem se
+ * referir a eles. Novo tipo = nova linha com id novo (nunca reaproveitar).
+ */
+export const ID_TIPO_EMPRESA = {
+  restaurante: "019a7e00-0000-7000-8000-000000000101",
+  marmitaria: "019a7e00-0000-7000-8000-000000000102",
+  pizzaria: "019a7e00-0000-7000-8000-000000000103",
+  hamburgueria: "019a7e00-0000-7000-8000-000000000104",
+  lanchonete: "019a7e00-0000-7000-8000-000000000105",
+  salgados: "019a7e00-0000-7000-8000-000000000106",
+  "doces-e-bolos": "019a7e00-0000-7000-8000-000000000107",
+  padaria: "019a7e00-0000-7000-8000-000000000108",
+  "distribuidora-de-bebidas": "019a7e00-0000-7000-8000-000000000109",
+  "outro-alimentacao": "019a7e00-0000-7000-8000-000000000199",
+  roupas: "019a7e00-0000-7000-8000-000000000201",
+  agropecuaria: "019a7e00-0000-7000-8000-000000000202",
+  "pet-shop": "019a7e00-0000-7000-8000-000000000203",
+  eletronicos: "019a7e00-0000-7000-8000-000000000204",
+  "material-de-construcao": "019a7e00-0000-7000-8000-000000000205",
+  mercado: "019a7e00-0000-7000-8000-000000000206",
+  "outro-comercio": "019a7e00-0000-7000-8000-000000000299",
+  "salao-de-beleza": "019a7e00-0000-7000-8000-000000000301",
+  barbearia: "019a7e00-0000-7000-8000-000000000302",
+  "clinica-estetica": "019a7e00-0000-7000-8000-000000000303",
+  manicure: "019a7e00-0000-7000-8000-000000000304",
+  oficina: "019a7e00-0000-7000-8000-000000000305",
+  "assistencia-tecnica": "019a7e00-0000-7000-8000-000000000306",
+  "outro-servicos": "019a7e00-0000-7000-8000-000000000399",
+} as const;

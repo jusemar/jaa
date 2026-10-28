@@ -1,7 +1,7 @@
-import { ROTULO_STATUS, ROTULO_VISIBILIDADE, perfilFoiAlterado, statusEscolhidoSchema, visibilidadePerfilSchema, type MeuPerfil, type StatusEscolhido, type VisibilidadePerfil } from "@jaa/contratos";
+import { ROTULO_STATUS, ROTULO_VISIBILIDADE, perfilFoiAlterado, statusEscolhidoSchema, visibilidadePerfilSchema, type CapacidadeEmpresa, type MeuPerfil, type StatusEscolhido, type VisibilidadePerfil } from "@jaa/contratos";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
@@ -15,6 +15,7 @@ import { Cores, Espaco, Raio } from "@/constants/theme";
 import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
 import { SairDaConta } from "@/features/conta/components/sair-da-conta";
 import { HorariosDeFuncionamento } from "@/features/empresas/components/horarios-de-funcionamento";
+import { RecursosDaEmpresa } from "@/features/empresas/components/recursos-da-empresa";
 import { MinhasEmpresas } from "@/features/empresas/components/minhas-empresas";
 import { ROTULO_DA_ABA_DA_EMPRESA, abasDoPerfilDaEmpresa, type AbaPerfilEmpresa } from "@/features/empresas/lib/rascunho-funcionamento";
 import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
@@ -40,7 +41,16 @@ import { SecaoAvisosNoCelular } from "@/features/push/components/avisos-no-celul
  * Agindo como a EMPRESA, a tela é organizada pelas mesmas áreas da Web, uma por vez: Perfil ·
  * Privacidade · Horários (`empresaId` vem da identidade operável que o servidor devolveu).
  */
-export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empresaId?: string | undefined }) {
+export function TelaPerfil({
+  ehEmpresa,
+  empresaId,
+  capacidades,
+}: {
+  ehEmpresa: boolean;
+  empresaId?: string | undefined;
+  // Capacidades da empresa (navegação): decidem as abas Agenda e Horários.
+  capacidades?: readonly CapacidadeEmpresa[] | undefined;
+}) {
   const router = useRouter();
   const [aba, setAba] = useState<AbaPerfilEmpresa>("perfil");
   const [perfil, setPerfil] = useState<MeuPerfil | null>(null);
@@ -209,14 +219,16 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
         : { rotulo: `Remover ${rotuloFoto}`, executar: removerFoto, perigosa: true },
   );
 
-  // A pessoa vê tudo numa coluna, como sempre; a empresa vê uma área por vez.
-  const mostra = (area: AbaPerfilEmpresa) => !ehEmpresa || aba === area;
+  // A pessoa vê tudo numa coluna, como sempre; a empresa vê uma área por vez (só as que ela tem).
+  const abasDaEmpresa = abasDoPerfilDaEmpresa(Boolean(empresaId), capacidades);
+  const mostra = (area: AbaPerfilEmpresa) => !ehEmpresa || (aba === area && abasDaEmpresa.includes(area));
 
   return (
     <Tela>
       {ehEmpresa && (
-        <View accessibilityRole="tablist" accessibilityLabel="Áreas do perfil" style={estilos.abas}>
-          {abasDoPerfilDaEmpresa(Boolean(empresaId)).map((item) => {
+        // Rola na horizontal: com cinco abas, nenhum rótulo fica espremido numa tela de 320 px.
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" accessibilityLabel="Áreas do perfil" style={estilos.abas} contentContainerStyle={estilos.abasConteudo}>
+          {abasDaEmpresa.map((item) => {
             const atual = aba === item;
             return (
               <Pressable
@@ -236,7 +248,7 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       )}
 
       {mostra("perfil") && (
@@ -361,7 +373,9 @@ export function TelaPerfil({ ehEmpresa, empresaId }: { ehEmpresa: boolean; empre
       </Secao>
       )}
 
-      {ehEmpresa && aba === "horarios" && empresaId && <HorariosDeFuncionamento empresaId={empresaId} />}
+      {ehEmpresa && mostra("recursos") && empresaId && <RecursosDaEmpresa empresaId={empresaId} />}
+
+      {ehEmpresa && mostra("horarios") && empresaId && <HorariosDeFuncionamento empresaId={empresaId} />}
 
       {aviso && (
         <Texto cor="marca" accessibilityLiveRegion="polite">
@@ -426,8 +440,9 @@ function SeletorVisibilidade({ rotulo, valor, aoMudar }: { rotulo: string; valor
 const estilos = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   cartao: { gap: Espaco.quatro, padding: Espaco.quatro },
-  abas: { borderBottomColor: Cores.borda, borderBottomWidth: 1, flexDirection: "row" },
-  aba: { alignItems: "center", borderBottomColor: "transparent", borderBottomWidth: 2, flex: 1, justifyContent: "center", marginBottom: -1, minHeight: 44, paddingHorizontal: Espaco.dois },
+  abas: { borderBottomColor: Cores.borda, borderBottomWidth: 1, flexGrow: 0 },
+  abasConteudo: { flexGrow: 1 },
+  aba: { alignItems: "center", borderBottomColor: "transparent", borderBottomWidth: 2, flexGrow: 1, justifyContent: "center", marginBottom: -1, minHeight: 44, paddingHorizontal: Espaco.tres },
   abaAtual: { borderBottomColor: Cores.marca },
   foto: { alignItems: "center", flexDirection: "row", gap: Espaco.quatro },
   avatarTocavel: { borderRadius: 999 },

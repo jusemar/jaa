@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-const tela = readFileSync(new URL("./area-empresas.tsx", import.meta.url), "utf8");
+// O formulário mora no fluxo de criação (segmento → tipo → dados).
+const tela = readFileSync(new URL("./fluxo-criar-empresa.tsx", import.meta.url), "utf8");
 
 describe("criar empresa (Web)", () => {
   it("@usuario e endereço da loja começam vazios: o nome não preenche nenhum dos dois", () => {

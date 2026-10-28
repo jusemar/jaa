@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { MAXIMO_GRUPOS_POR_PRODUTO, MAXIMO_OPCOES_POR_GRUPO, type DiaSemana, type DisponibilidadeOpcao, type ProgramacaoSemanalGrupo } from "@jaa/contratos";
+import { MAXIMO_GRUPOS_POR_PRODUTO, MAXIMO_OPCOES_POR_GRUPO, type CapacidadeEmpresa, type DiaSemana, type DisponibilidadeOpcao, type ProgramacaoSemanalGrupo } from "@jaa/contratos";
 import { autorizarEmpresa, type PermissaoEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import { buscarProdutoDaEmpresa } from "../repositorios/repositorio-produtos.js";
 import {
@@ -41,19 +41,23 @@ type OpcaoAusente = { tipo: "opcao-nao-encontrada" };
 type LimiteGrupos = { tipo: "limite-de-grupos" };
 type LimiteOpcoes = { tipo: "limite-de-opcoes" };
 
-async function temPermissao(banco: Banco, usuarioId: string, empresaId: string, permissao: PermissaoEmpresa) {
-  return (await autorizarEmpresa(banco, usuarioId, empresaId, permissao)) !== null;
+async function temPermissao(banco: Banco, usuarioId: string, empresaId: string, permissao: PermissaoEmpresa, capacidade: CapacidadeEmpresa) {
+  return (await autorizarEmpresa(banco, usuarioId, empresaId, permissao, capacidade)) !== null;
 }
 
-/** Autoriza a empresa e confirma que o produto é dela — base de toda operação de personalização. */
+/**
+ * Autoriza a empresa e confirma que o produto é dela — base de toda operação de personalização. Grupos
+ * e opções exigem a capacidade `opcoes_produto`; a programação semanal, `programacao_semanal`.
+ */
 async function alcancarProduto(
   banco: Banco,
   usuarioId: string,
   empresaId: string,
   produtoId: string,
   permissao: PermissaoEmpresa,
+  capacidade: CapacidadeEmpresa = "opcoes_produto",
 ): Promise<{ tipo: "ok" } | SemAcesso | ProdutoAusente> {
-  if (!(await temPermissao(banco, usuarioId, empresaId, permissao))) return { tipo: "empresa-nao-encontrada" };
+  if (!(await temPermissao(banco, usuarioId, empresaId, permissao, capacidade))) return { tipo: "empresa-nao-encontrada" };
   return (await buscarProdutoDaEmpresa(banco, empresaId, produtoId)) ? { tipo: "ok" } : { tipo: "produto-nao-encontrado" };
 }
 
@@ -191,7 +195,7 @@ async function programacaoDoGrupo(banco: Banco, empresaId: string, grupo: GrupoR
 }
 
 export async function consultarProgramacaoSemanal(banco: Banco, usuarioId: string, empresaId: string, produtoId: string, grupoId: string): Promise<ResultadoProgramacao> {
-  const alcance = await alcancarProduto(banco, usuarioId, empresaId, produtoId, "ver-produtos");
+  const alcance = await alcancarProduto(banco, usuarioId, empresaId, produtoId, "ver-produtos", "programacao_semanal");
   if (alcance.tipo !== "ok") return alcance;
   const grupo = await buscarGrupoDoProduto(banco, empresaId, produtoId, grupoId);
   if (!grupo) return { tipo: "grupo-nao-encontrado" };
@@ -210,7 +214,7 @@ export async function definirProgramacaoSemanal(
   grupoId: string,
   ativa: boolean,
 ): Promise<ResultadoProgramacao> {
-  const alcance = await alcancarProduto(banco, usuarioId, empresaId, produtoId, "gerenciar-produtos");
+  const alcance = await alcancarProduto(banco, usuarioId, empresaId, produtoId, "gerenciar-produtos", "programacao_semanal");
   if (alcance.tipo !== "ok") return alcance;
   if (!(await buscarGrupoDoProduto(banco, empresaId, produtoId, grupoId))) return { tipo: "grupo-nao-encontrado" };
 
@@ -229,7 +233,7 @@ export async function definirOpcoesDoDiaDoGrupo(
   dia: DiaSemana,
   opcaoIds: readonly string[],
 ): Promise<ResultadoProgramacao> {
-  const alcance = await alcancarProduto(banco, usuarioId, empresaId, produtoId, "gerenciar-produtos");
+  const alcance = await alcancarProduto(banco, usuarioId, empresaId, produtoId, "gerenciar-produtos", "programacao_semanal");
   if (alcance.tipo !== "ok") return alcance;
   if (!(await buscarGrupoDoProduto(banco, empresaId, produtoId, grupoId))) return { tipo: "grupo-nao-encontrado" };
 

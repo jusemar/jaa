@@ -5,6 +5,8 @@ import * as z from "zod";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
 import { exigirIdentidadeAtuante, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
+import { MENSAGEM_SEM_AGENDA } from "../../agendas/rotas/rotas-agenda.js";
+import { exigirCapacidadeDaIdentidadeAtuante } from "../../empresas/lib/autorizacao-empresas.js";
 import { agendaDoDia, resumoDoMes } from "../casos-de-uso/agenda-do-profissional.js";
 import { agendarClienteComoProfissional, confirmarAgendamento, type ResultadoConfirmarAgendamento } from "../casos-de-uso/confirmar-agendamento.js";
 import { consultarDiasDisponiveis, consultarDisponibilidade } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
@@ -69,6 +71,9 @@ const PORTAS_DO_DONO: ReadonlyArray<{ agendamentos: string; agenda: string; naoP
 export function registrarRotasAgendamentos(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao; eventosMensagens: CanalEventosMensagens }) {
   const preHandler = exigirIdentidadeAtuante(dependencias);
   const { banco } = dependencias;
+  // Dono pela porta da AGENDA agindo como empresa: a empresa precisa da capacidade `agenda`.
+  const comAgendaHabilitada = [preHandler, exigirCapacidadeDaIdentidadeAtuante(banco, "agenda", MENSAGEM_SEM_AGENDA)];
+  const doDono = (prefixo: string) => (prefixo === "/agenda" || prefixo.startsWith("/agenda/") ? comAgendaHabilitada : preHandler);
   // O card do agendamento na conversa é publicado pelo mesmo canal das mensagens.
   const comCard = { banco, eventosMensagens: dependencias.eventosMensagens };
 
@@ -126,14 +131,14 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
    * o cliente marcar online), com todo o resto.
    */
   for (const porta of PORTAS_DO_DONO) {
-    servidor.post(porta.agendamentos, { preHandler }, async (requisicao, resposta) => {
+    servidor.post(porta.agendamentos, { preHandler: doDono(porta.agenda) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
       if (!quem) return resposta;
       const { usuarioId } = obterIdentidadeExigida(requisicao);
       return responderConfirmacao(resposta, await agendarClienteComoProfissional(comCard, quem.identidadeId, requisicao.body, { operadorUsuarioId: usuarioId }));
     });
 
-    servidor.get(`${porta.agenda}/servicos/:servicoId/disponibilidade`, { preHandler }, async (requisicao, resposta) => {
+    servidor.get(`${porta.agenda}/servicos/:servicoId/disponibilidade`, { preHandler: doDono(porta.agenda) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
       if (!quem) return resposta;
       const servico = z.object({ servicoId: z.uuid() }).safeParse(requisicao.params);
@@ -146,7 +151,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
     });
 
     // Dias do mês com horário, pelas regras do profissional (como os horários acima).
-    servidor.get(`${porta.agenda}/servicos/:servicoId/dias`, { preHandler }, async (requisicao, resposta) => {
+    servidor.get(`${porta.agenda}/servicos/:servicoId/dias`, { preHandler: doDono(porta.agenda) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
       if (!quem) return resposta;
       const servico = z.object({ servicoId: z.uuid() }).safeParse(requisicao.params);
@@ -165,7 +170,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
     ["/agendamentos", "cliente", null],
     ...PORTAS_DO_DONO.map((porta) => [porta.agendamentos, "profissional", porta.naoPessoal] as const),
   ] as const) {
-    servidor.get(prefixo, { preHandler }, async (requisicao, resposta) => {
+    servidor.get(prefixo, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       if (!quem) return resposta;
       const resultado = await listarAgendamentos(banco, quem, requisicao.query);
@@ -174,7 +179,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       return "total" in resultado.lista ? listaAgendamentosPaginadaSchema.parse(resultado.lista) : listaAgendamentosSchema.parse(resultado.lista);
     });
 
-    servidor.get(`${prefixo}/:agendamentoId`, { preHandler }, async (requisicao, resposta) => {
+    servidor.get(`${prefixo}/:agendamentoId`, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
@@ -182,7 +187,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
     });
 
     // Horários para reagendar numa data (?data=AAAA-MM-DD): mesma duração, sem o próprio agendamento.
-    servidor.get(`${prefixo}/:agendamentoId/horarios`, { preHandler }, async (requisicao, resposta) => {
+    servidor.get(`${prefixo}/:agendamentoId/horarios`, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
@@ -193,7 +198,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
     });
 
     // Dias para reagendar num mês (?mes=AAAA-MM): o calendário, com as mesmas regras dos horários acima.
-    servidor.get(`${prefixo}/:agendamentoId/dias`, { preHandler }, async (requisicao, resposta) => {
+    servidor.get(`${prefixo}/:agendamentoId/dias`, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
@@ -203,14 +208,14 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       return diasParaReagendarSchema.parse(resultado.dias);
     });
 
-    servidor.post(`${prefixo}/:agendamentoId/cancelar`, { preHandler }, async (requisicao, resposta) => {
+    servidor.post(`${prefixo}/:agendamentoId/cancelar`, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
       return concluir(resposta, await cancelarAgendamento(comCard, quem, id));
     });
 
-    servidor.post(`${prefixo}/:agendamentoId/reagendar`, { preHandler }, async (requisicao, resposta) => {
+    servidor.post(`${prefixo}/:agendamentoId/reagendar`, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
@@ -226,7 +231,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       [`${porta.agenda}/dia`, agendaDoDia, agendaDoDiaSchema],
       [`${porta.agenda}/mes`, resumoDoMes, resumoMesAgendaSchema],
     ] as const) {
-      servidor.get(caminho, { preHandler }, async (requisicao, resposta) => {
+      servidor.get(caminho, { preHandler: doDono(porta.agenda) }, async (requisicao, resposta) => {
         const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
         if (!quem) return resposta;
         const resultado = await consultar(banco, quem.identidadeId, requisicao.query);
@@ -242,7 +247,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       ["concluir", "concluido"],
       ["nao-compareceu", "nao_compareceu"],
     ] as const) {
-      servidor.post(`${porta.agendamentos}/:agendamentoId/${caminho}`, { preHandler }, async (requisicao, resposta) => {
+      servidor.post(`${porta.agendamentos}/:agendamentoId/${caminho}`, { preHandler: doDono(porta.agenda) }, async (requisicao, resposta) => {
         const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
         const id = quem && idDoAgendamento(requisicao, resposta);
         if (!quem || !id) return resposta;

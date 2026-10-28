@@ -1,4 +1,4 @@
-import type { CapacidadeConta } from "@jaa/contratos";
+import { capacidadesDaEmpresaOperavel, rotuloDoCatalogo, segmentoDaEmpresaOperavel, type CapacidadeConta, type CapacidadeEmpresa } from "@jaa/contratos";
 
 /*
  * ÁREAS DO APP — as mesmas regras da Web (`apps/web/src/components/navegacao/areas.ts`):
@@ -70,14 +70,24 @@ export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] |
   return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
 }
 
-// Só o que decide a navegação: o tipo da identidade atuante e se ela é OFICIAL (vale para a leitura tolerante do contexto).
-type IdentidadeParaAreas = { tipo: "pessoal" } | { tipo: "empresarial"; oficial?: string | undefined };
+// Só o que decide a navegação: o tipo da identidade atuante, se ela é OFICIAL e as capacidades da empresa (leitura tolerante).
+type EmpresaParaAreas = { capacidades?: readonly string[] | undefined; segmento?: string | null | undefined };
+type IdentidadeParaAreas = { tipo: "pessoal" } | { tipo: "empresarial"; oficial?: string | undefined; empresa?: EmpresaParaAreas };
+
+// Área da empresa → capacidade que ela exige (mesma tabela da Web). Conversas e Perfil são de toda empresa.
+const CAPACIDADE_DA_AREA: Partial<Record<IdArea, CapacidadeEmpresa>> = { pedidos: "pedidos", produtos: "catalogo", logistica: "entrega", agenda: "agenda" };
 
 export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capacidades: CapacidadesNavegacao = {}): IdArea[] {
   if (identidade?.tipo === "empresarial") {
     if (identidade.oficial) return ["conversas"];
-    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil.
-    return ["conversas", "pedidos", "produtos", "logistica", ...(capacidades.agenda ? (["agenda"] as const) : []), "perfil"];
+    const daEmpresa = capacidadesDaEmpresaOperavel(identidade.empresa ?? {});
+    const tem = (area: IdArea) => {
+      const exigida = CAPACIDADE_DA_AREA[area];
+      return !exigida || daEmpresa.includes(exigida);
+    };
+    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade.
+    const candidatas: IdArea[] = ["conversas", "pedidos", "produtos", "logistica", ...(capacidades.agenda ? (["agenda"] as const) : []), "perfil"];
+    return candidatas.filter(tem);
   }
   return [
     "conversas",
@@ -111,3 +121,9 @@ export function dividirBarraInferior(areas: readonly IdArea[], maximo = MAXIMO_I
 }
 
 export const ehIdArea = (valor: unknown): valor is IdArea => typeof valor === "string" && valor in ROTA_DA_AREA;
+
+/** O nome da área na barra e no "Mais": a de produtos diz "Cardápio" em Alimentação (mesma capacidade `catalogo`). */
+export function rotuloDaArea(area: IdArea, identidade: IdentidadeParaAreas | null): string {
+  if (area === "produtos" && identidade?.tipo === "empresarial") return rotuloDoCatalogo(segmentoDaEmpresaOperavel(identidade.empresa ?? {}));
+  return ROTULO_DA_AREA[area];
+}

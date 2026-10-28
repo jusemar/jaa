@@ -47,7 +47,7 @@ describe("atualizarEmpresaEntradaSchema", () => {
 
 describe("empresa e identidades operáveis", () => {
   it("empresa não aceita papel desconhecido; identidade operável é discriminada por tipo", () => {
-    const empresa = { id: uuid, nome: "P", slug: "pizzaria-bh", status: "ativa", identidadeId: uuid, nomeUsuario: "pizzariabh", papel: "proprietario", criadoEm: "2026-09-15T12:00:00.000Z", atualizadoEm: "2026-09-15T12:00:00.000Z" };
+    const empresa = { id: uuid, nome: "P", slug: "pizzaria-bh", status: "ativa", identidadeId: uuid, nomeUsuario: "pizzariabh", papel: "proprietario", tipo: null, tipoDescricao: null, capacidades: ["catalogo"], criadoEm: "2026-09-15T12:00:00.000Z", atualizadoEm: "2026-09-15T12:00:00.000Z" };
     assert.equal(empresaSchema.safeParse(empresa).success, true);
     assert.equal(empresaSchema.safeParse({ ...empresa, papel: "dono" }).success, false);
     assert.equal(identidadeOperavelSchema.safeParse({ tipo: "pessoal", identidadeId: uuid, nomeExibicao: "Junior", nomeUsuario: "junior", fotoUrl: null }).success, true);

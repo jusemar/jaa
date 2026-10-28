@@ -10,7 +10,7 @@ const empresa: IdentidadeOperavel = {
   nomeExibicao: "Pizzaria BH",
   nomeUsuario: "pizzariabh",
   fotoUrl: null,
-  empresa: { id: "cccccccc-0000-4000-8000-000000000000", slug: "pizzaria-bh", papel: "proprietario" },
+  empresa: { id: "cccccccc-0000-4000-8000-000000000000", slug: "pizzaria-bh", papel: "proprietario", capacidades: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"], segmento: null },
 };
 
 describe("resolverIdentidadeAtiva", () => {

@@ -13,6 +13,12 @@ export const codigoErroApiSchema = z.enum([
   "IDENTIDADE_NAO_AUTORIZADA",
   "EMPRESA_NAO_ENCONTRADA",
   "SLUG_INDISPONIVEL",
+  // Tipos e capacidades de empresa.
+  "TIPO_EMPRESA_NAO_ENCONTRADO",
+  "CAPACIDADE_COM_DEPENDENTES",
+  "CAPACIDADE_EM_USO",
+  // A empresa não tem o recurso (capacidade) que a ação exige.
+  "RECURSO_NAO_HABILITADO",
   "PRODUTO_NAO_ENCONTRADO",
   "CATEGORIA_NAO_ENCONTRADA",
   "CATEGORIA_NOME_EM_USO",

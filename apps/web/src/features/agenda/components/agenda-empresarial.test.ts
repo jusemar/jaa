@@ -29,7 +29,7 @@ const empresa = (identidadeId: string, nomeUsuario: string): Extract<IdentidadeO
   nomeExibicao: nomeUsuario,
   nomeUsuario,
   fotoUrl: null,
-  empresa: { id: identidadeId.replace("bbbb", "cccc"), slug: nomeUsuario, papel: "proprietario" },
+  empresa: { id: identidadeId.replace("bbbb", "cccc"), slug: nomeUsuario, papel: "proprietario", capacidades: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"], segmento: null },
 });
 const padaria = empresa(A, "padaria");
 const oficina = empresa(B, "oficina");

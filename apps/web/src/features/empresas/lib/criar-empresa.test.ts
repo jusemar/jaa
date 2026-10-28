@@ -11,7 +11,7 @@ describe("criar empresa: uma por conta", () => {
     // Visitante recebe "Criar conta / Entrar"; com conta, só abre o formulário quem pode criar.
     assert.ok(tela.includes("else if (podeCriar) setCriando((atual) => !atual);"));
     assert.ok(tela.includes("{limiteAtingido && (") && tela.includes("{AVISO_LIMITE_DE_EMPRESAS}"));
-    assert.ok(tela.includes("{podeCriar && criando && ("), "o formulário só existe para quem pode criar");
+    assert.ok(tela.includes("{podeCriar && criando && <FluxoCriarEmpresa"), "o formulário só existe para quem pode criar");
     // A lista das empresas existentes continua sendo mostrada sempre.
     assert.ok(tela.includes("<ListaEmpresas empresas={empresas ?? []}"));
   });

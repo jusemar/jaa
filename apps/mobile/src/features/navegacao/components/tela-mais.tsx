@@ -4,7 +4,8 @@ import { Cartao, EstadoVazio } from "@/components/ui/superficies";
 import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco } from "@/constants/theme";
-import { DESCRICAO_DA_AREA, ROTULO_DA_AREA, type IdArea } from "../lib/areas";
+import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
+import { DESCRICAO_DA_AREA, rotuloDaArea, type IdArea } from "../lib/areas";
 import { useAreas } from "./provedor-areas";
 
 export const ICONE_DA_AREA: Record<IdArea, NomeIcone> = {
@@ -22,6 +23,7 @@ export const ICONE_DA_AREA: Record<IdArea, NomeIcone> = {
 /** "MAIS": as áreas que não couberam na barra inferior. Nenhuma some — só muda de lugar. */
 export function TelaMais() {
   const { excedentes, abrirArea } = useAreas();
+  const { ativa } = useIdentidadeAtiva();
   return (
     <Tela>
       <Texto variante="titulo" accessibilityRole="header">
@@ -35,12 +37,12 @@ export function TelaMais() {
             <Pressable
               key={area}
               accessibilityRole="button"
-              accessibilityLabel={`${ROTULO_DA_AREA[area]}. ${DESCRICAO_DA_AREA[area]}`}
+              accessibilityLabel={`${rotuloDaArea(area, ativa)}. ${DESCRICAO_DA_AREA[area]}`}
               onPress={() => abrirArea(area)}
               style={({ pressed }) => [estilos.item, indice > 0 && estilos.separador, pressed && estilos.pressionado]}>
               <Icone nome={ICONE_DA_AREA[area]} tamanho={22} cor="marca" />
               <View style={estilos.flex}>
-                <Texto variante="corpoForte">{ROTULO_DA_AREA[area]}</Texto>
+                <Texto variante="corpoForte">{rotuloDaArea(area, ativa)}</Texto>
                 <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={2}>
                   {DESCRICAO_DA_AREA[area]}
                 </Texto>

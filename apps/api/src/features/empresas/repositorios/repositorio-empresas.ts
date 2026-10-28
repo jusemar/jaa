@@ -1,8 +1,9 @@
 import type { Banco } from "@jaa/banco";
-import { empresas, identidades, identidadesOficiais, membrosEmpresa } from "@jaa/banco/schema";
-import type { PapelIdentidadeOficial, PapelMembroEmpresa } from "@jaa/contratos";
+import { empresas, identidades, identidadesOficiais, membrosEmpresa, tiposEmpresa } from "@jaa/banco/schema";
+import { CAPACIDADES_SEM_TIPO, type CapacidadeEmpresa, type PapelIdentidadeOficial, type PapelMembroEmpresa, type SegmentoEmpresa } from "@jaa/contratos";
 import { and, asc, count, eq, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
+import { capacidadesDaEmpresaSql, inserirCapacidades } from "./repositorio-tipos-empresa.js";
 
 // A empresa NÃO é a empresa técnica de uma identidade oficial (ex.: Suporte).
 const naoEhEmpresaOficial = (empresaId: PgColumn): SQL =>
@@ -21,6 +22,10 @@ export interface EmpresaDoMembroRegistro {
   papel: PapelMembroEmpresa;
   // Identidade OFICIAL do Jaaa (ex.: "suporte"): a empresa é só técnica. null = empresa comum.
   oficial: PapelIdentidadeOficial | null;
+  // Tipo principal (null = anterior aos tipos) e as capacidades EFETIVAS.
+  tipo: { id: string; segmento: SegmentoEmpresa; codigo: string; nome: string; exigeDescricao: boolean } | null;
+  tipoDescricao: string | null;
+  capacidades: CapacidadeEmpresa[];
 }
 
 export type ViolacaoUnicaEmpresa = "slug" | "nomeUsuario";
@@ -56,7 +61,22 @@ const colunasEmpresaDoMembro = {
   nomeUsuario: identidades.nomeUsuario,
   papel: membrosEmpresa.papel,
   oficial: identidadesOficiais.papel,
+  tipoId: tiposEmpresa.id,
+  tipoSegmento: tiposEmpresa.segmento,
+  tipoCodigo: tiposEmpresa.codigo,
+  tipoNome: tiposEmpresa.nome,
+  tipoExigeDescricao: tiposEmpresa.exigeDescricao,
+  tipoDescricao: empresas.tipoDescricao,
+  capacidades: capacidadesDaEmpresaSql(empresas.id),
 };
+
+function paraRegistro(linha: Omit<EmpresaDoMembroRegistro, "tipo"> & { tipoId: string | null; tipoSegmento: SegmentoEmpresa | null; tipoCodigo: string | null; tipoNome: string | null; tipoExigeDescricao: boolean | null }): EmpresaDoMembroRegistro {
+  const { tipoId, tipoSegmento, tipoCodigo, tipoNome, tipoExigeDescricao, ...resto } = linha;
+  return {
+    ...resto,
+    tipo: tipoId && tipoSegmento && tipoCodigo && tipoNome ? { id: tipoId, segmento: tipoSegmento, codigo: tipoCodigo, nome: tipoNome, exigeDescricao: tipoExigeDescricao ?? false } : null,
+  };
+}
 
 /**
  * Fundação da empresa numa ÚNICA transação: empresa → identidade empresarial → vínculo de proprietário.
@@ -73,7 +93,24 @@ export class ErroLimiteDeEmpresas extends Error {}
  */
 export async function inserirEmpresaComProprietario(
   banco: Banco,
-  { usuarioId, nome, nomeUsuario, slug }: { usuarioId: string; nome: string; nomeUsuario: string; slug: string },
+  {
+    usuarioId,
+    nome,
+    nomeUsuario,
+    slug,
+    tipoEmpresaId = null,
+    tipoDescricao = null,
+    // Sem lista explícita: o que toda empresa sempre teve (cliente antigo, testes, infraestrutura).
+    capacidades = CAPACIDADES_SEM_TIPO.map((capacidade) => ({ capacidade, origem: "padrao" as const })),
+  }: {
+    usuarioId: string;
+    nome: string;
+    nomeUsuario: string;
+    slug: string;
+    tipoEmpresaId?: string | null;
+    tipoDescricao?: string | null;
+    capacidades?: readonly { capacidade: CapacidadeEmpresa; origem: "padrao" | "manual" }[];
+  },
   { maximoCriadas }: { maximoCriadas?: number } = {},
 ): Promise<string> {
   try {
@@ -87,10 +124,12 @@ export async function inserirEmpresaComProprietario(
           .where(and(eq(membrosEmpresa.usuarioId, usuarioId), eq(membrosEmpresa.papel, "proprietario"), naoEhEmpresaOficial(membrosEmpresa.empresaId)));
         if ((criadas?.total ?? 0) >= maximoCriadas) throw new ErroLimiteDeEmpresas();
       }
-      const [empresa] = await transacao.insert(empresas).values({ slug }).returning({ id: empresas.id });
+      const [empresa] = await transacao.insert(empresas).values({ slug, tipoEmpresaId, tipoDescricao }).returning({ id: empresas.id });
       if (!empresa) throw new Error("Inserção de empresa não retornou registro.");
       await transacao.insert(identidades).values({ tipo: "empresarial", empresaId: empresa.id, nomeExibicao: nome, nomeUsuario });
       await transacao.insert(membrosEmpresa).values({ empresaId: empresa.id, usuarioId, papel: "proprietario" });
+      // Na MESMA transação: a empresa já nasce com as capacidades coerentes (o banco confere no commit).
+      await inserirCapacidades(transacao, empresa.id, capacidades);
       return empresa.id;
     });
   } catch (erro) {
@@ -102,14 +141,16 @@ export async function inserirEmpresaComProprietario(
 
 // Empresas que a conta pode operar (qualquer papel), da mais antiga para a mais nova.
 export async function listarEmpresasDoUsuario(banco: Banco, usuarioId: string): Promise<EmpresaDoMembroRegistro[]> {
-  return banco
+  const linhas = await banco
     .select(colunasEmpresaDoMembro)
     .from(membrosEmpresa)
     .innerJoin(empresas, eq(empresas.id, membrosEmpresa.empresaId))
     .innerJoin(identidades, eq(identidades.empresaId, empresas.id))
     .leftJoin(identidadesOficiais, eq(identidadesOficiais.identidadeId, identidades.id))
+    .leftJoin(tiposEmpresa, eq(tiposEmpresa.id, empresas.tipoEmpresaId))
     .where(eq(membrosEmpresa.usuarioId, usuarioId))
     .orderBy(asc(empresas.criadoEm), asc(empresas.id));
+  return linhas.map(paraRegistro);
 }
 
 // Só devolve a empresa se a conta for membro dela; caso contrário null (sem revelar existência).
@@ -120,9 +161,10 @@ export async function buscarEmpresaDoUsuario(banco: Banco, usuarioId: string, em
     .innerJoin(empresas, eq(empresas.id, membrosEmpresa.empresaId))
     .innerJoin(identidades, eq(identidades.empresaId, empresas.id))
     .leftJoin(identidadesOficiais, eq(identidadesOficiais.identidadeId, identidades.id))
+    .leftJoin(tiposEmpresa, eq(tiposEmpresa.id, empresas.tipoEmpresaId))
     .where(and(eq(membrosEmpresa.usuarioId, usuarioId), eq(membrosEmpresa.empresaId, empresaId)))
     .limit(1);
-  return empresa ?? null;
+  return empresa ? paraRegistro(empresa) : null;
 }
 
 export async function buscarPapelDoUsuarioNaEmpresa(banco: Banco, usuarioId: string, empresaId: string): Promise<PapelMembroEmpresa | null> {

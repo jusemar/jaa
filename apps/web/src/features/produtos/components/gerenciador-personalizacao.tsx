@@ -29,9 +29,11 @@ export function GerenciadorPersonalizacao({
   empresaId,
   produtoId,
   aoMudarGrupos,
+  comProgramacaoSemanal = true,
 }: {
   empresaId: string;
   produtoId: string;
+  comProgramacaoSemanal?: boolean;
   // A página do produto mostra os grupos também na prévia do cliente.
   aoMudarGrupos?: (grupos: GrupoOpcoesProduto[]) => void;
 }) {
@@ -114,6 +116,7 @@ export function GerenciadorPersonalizacao({
           empresaId={empresaId}
           produtoId={produtoId}
           grupo={grupoAberto}
+          comProgramacaoSemanal={comProgramacaoSemanal}
           idsDosGrupos={lista.map((grupo) => grupo.id)}
           aoFechar={() => setAberto(null)}
           aoGrupos={adotar}

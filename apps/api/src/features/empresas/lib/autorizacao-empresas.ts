@@ -1,7 +1,10 @@
 import type { Banco } from "@jaa/banco";
-import { papelMembroEmpresaSchema, type PapelMembroEmpresa } from "@jaa/contratos";
+import { papelMembroEmpresaSchema, type CapacidadeEmpresa, type ErroApi, type PapelMembroEmpresa } from "@jaa/contratos";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import { empresaEhOficial } from "../../oficiais/repositorios/repositorio-identidades-oficiais.js";
 import { buscarEmpresaDaIdentidade, buscarPapelDoUsuarioNaEmpresa } from "../repositorios/repositorio-empresas.js";
+import { empresaTemCapacidade } from "../repositorios/repositorio-tipos-empresa.js";
 
 /**
  * Ponto ÚNICO de autorização empresarial: "esta conta pode fazer X nesta empresa?".
@@ -54,6 +57,30 @@ export function papeisComPermissao(permissao: PermissaoEmpresa): PapelMembroEmpr
   return papelMembroEmpresaSchema.options.filter((papel) => papelPermite(papel, permissao));
 }
 
+/*
+ * PERMISSÃO × CAPACIDADE — duas perguntas diferentes, respondidas AQUI, juntas:
+ * - permissão: o PAPEL deste membro pode fazer a ação? (tabela acima);
+ * - capacidade: a EMPRESA tem o recurso? (`capacidades_empresa`).
+ * Proprietário de empresa sem `catalogo` não gerencia produtos; sem `entrega`, não mexe em
+ * entregadores, zonas nem saídas. Nada de `tipo === "restaurante"` espalhado: o tipo só sugere
+ * capacidades na criação. Permissão sem capacidade associada (ver/editar a empresa, operar a
+ * identidade) vale para qualquer empresa.
+ */
+const CAPACIDADE_DA_PERMISSAO: Partial<Record<PermissaoEmpresa, CapacidadeEmpresa>> = {
+  "ver-produtos": "catalogo",
+  "gerenciar-produtos": "catalogo",
+  "alterar-disponibilidade-produto": "catalogo",
+  "ver-pedidos": "pedidos",
+  "gerenciar-pedidos": "pedidos",
+  "gerenciar-entregadores": "entrega",
+  "ver-logistica": "entrega",
+  "gerenciar-logistica": "entrega",
+};
+
+export function capacidadeExigidaPor(permissao: PermissaoEmpresa): CapacidadeEmpresa | null {
+  return CAPACIDADE_DA_PERMISSAO[permissao] ?? null;
+}
+
 export type AcessoEmpresa = { empresaId: string; papel: PapelMembroEmpresa };
 
 /*
@@ -63,17 +90,41 @@ export type AcessoEmpresa = { empresaId: string; papel: PapelMembroEmpresa };
  */
 const PERMISSOES_EM_EMPRESA_OFICIAL: ReadonlySet<PermissaoEmpresa> = new Set(["ver-empresa", "operar-identidade-empresarial"]);
 
-// null = sem acesso OU empresa inexistente (quem chama responde 404, sem revelar a diferença).
+/*
+ * null = sem acesso, empresa inexistente OU empresa sem a capacidade (quem chama responde 404, sem
+ * revelar a diferença — a interface nem oferece a área). `capacidadeAdicional`: recurso mais específico
+ * que a permissão (ex.: grupos de opções = `opcoes_produto`, além do `catalogo` de "gerenciar-produtos").
+ */
 export async function autorizarEmpresa(
   banco: Banco,
   usuarioId: string,
   empresaId: string,
   permissao: PermissaoEmpresa,
+  capacidadeAdicional?: CapacidadeEmpresa,
 ): Promise<AcessoEmpresa | null> {
   const papel = await buscarPapelDoUsuarioNaEmpresa(banco, usuarioId, empresaId);
   if (!papel || !papelPermite(papel, permissao)) return null;
   if (!PERMISSOES_EM_EMPRESA_OFICIAL.has(permissao) && (await empresaEhOficial(banco, empresaId))) return null;
+  for (const capacidade of [capacidadeExigidaPor(permissao), capacidadeAdicional]) {
+    if (capacidade && !(await empresaTemCapacidade(banco, empresaId, capacidade))) return null;
+  }
   return { empresaId, papel };
+}
+
+/*
+ * Rotas que agem pela IDENTIDADE ATUANTE (ex.: `/agenda/...`): agindo como EMPRESA, ela precisa ter a
+ * capacidade; a identidade pessoal não tem capacidades de empresa e passa direto. Vem DEPOIS do
+ * preHandler de identidade (`exigirIdentidadeAtuante`).
+ */
+export function exigirCapacidadeDaIdentidadeAtuante(banco: Banco, capacidade: CapacidadeEmpresa, mensagem: string) {
+  return async (requisicao: FastifyRequest, resposta: FastifyReply) => {
+    const { tipoIdentidade, identidadeId } = obterIdentidadeExigida(requisicao);
+    if (tipoIdentidade !== "empresarial") return;
+    const empresaId = await buscarEmpresaDaIdentidade(banco, identidadeId);
+    if (empresaId && (await empresaTemCapacidade(banco, empresaId, capacidade))) return;
+    const erro: ErroApi = { codigo: "RECURSO_NAO_HABILITADO", mensagem };
+    return resposta.code(403).send(erro);
+  };
 }
 
 // A conta pode agir como esta identidade EMPRESARIAL? (identidade pessoal: ver autorizacao-identidades)

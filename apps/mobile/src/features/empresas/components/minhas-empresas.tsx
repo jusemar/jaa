@@ -2,37 +2,28 @@ import { AVISO_LIMITE_DE_EMPRESAS, podeCriarEmpresa, type Empresa } from "@jaa/c
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
-import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
 import { Aviso, Carregando, Cartao, EstadoVazio } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco } from "@/constants/theme";
 import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
-import { criarEmpresa, listarMinhasEmpresas, obterEmpresa } from "../lib/api-empresas";
-import { ROTULO_PAPEL, ROTULO_STATUS_EMPRESA, formularioEmpresaPronto } from "../lib/minhas-empresas";
+import { listarMinhasEmpresas, obterEmpresa } from "../lib/api-empresas";
+import { ROTULO_PAPEL, ROTULO_STATUS_EMPRESA } from "../lib/minhas-empresas";
+import { FluxoCriarEmpresa } from "./fluxo-criar-empresa";
 
 /*
  * "MINHAS EMPRESAS" — criar e abrir as empresas desta CONTA, como na Web. A administração de cada
  * empresa acontece quando a pessoa passa a AGIR COMO ela (seletor do topo; aqui há o atalho). Nada de
  * autorização no app: a lista, o papel e o que se pode abrir vêm do servidor.
  */
-// Placeholders são modelos fictícios, nunca dado de empresa; e o preenchimento automático do aparelho
-// não pode trazer para cá o que foi digitado em outro lugar.
-const SEM_PREENCHIMENTO_AUTOMATICO = { autoComplete: "off", importantForAutofill: "no" } as const;
-
 export function MinhasEmpresas() {
   const { recarregar: recarregarContexto } = useContextoConta();
   const { operaveis, selecionar } = useIdentidadeAtiva();
   const [empresas, setEmpresas] = useState<Empresa[] | null>(null);
   const [aberta, setAberta] = useState<Empresa | null>(null);
   const [criando, setCriando] = useState(false);
-  const [nome, setNome] = useState("");
-  const [nomeUsuario, setNomeUsuario] = useState("");
-  const [slug, setSlug] = useState("");
-  // @usuario e endereço da loja são ESCOLHA de quem cria: começam vazios e nada os deriva do nome.
   const [erro, setErro] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
   // Só depois de a lista chegar: antes disso não se sabe se a conta já criou a dela.
   const podeCriar = empresas !== null && podeCriarEmpresa(empresas);
   // Já criou a dela: o botão continua à vista, DESATIVADO, com o motivo ao lado (a API recusaria).
@@ -72,37 +63,19 @@ export function MinhasEmpresas() {
     setAberta(resultado.dados);
   }
 
-  // Empresa NOVA começa em branco: nada do que foi digitado antes (nem de outra empresa) volta ao abrir.
+  // Empresa NOVA começa em branco (o fluxo é montado de novo): nada do que foi digitado antes volta.
   function abrirFormulario() {
     if (!podeCriar) return;
-    setNome("");
-    setNomeUsuario("");
-    setSlug("");
     setErro(null);
     setCriando(true);
   }
 
-  async function criar() {
-    if (enviando || !formularioEmpresaPronto({ nome, nomeUsuario, slug })) return;
-    setErro(null);
-    setEnviando(true);
-    try {
-      const resultado = await criarEmpresa({ nome, nomeUsuario, slug });
-      if (!resultado.ok) {
-        setErro(resultado.status === 0 ? "Sem conexão. Tente de novo." : resultado.mensagem);
-        return;
-      }
-      setNome("");
-      setNomeUsuario("");
-      setSlug("");
-      setCriando(false);
-      setAberta(resultado.dados);
-      await carregar();
-      // A empresa nova passa a aparecer no seletor "Agindo como".
-      await recarregarContexto();
-    } finally {
-      setEnviando(false);
-    }
+  async function aoCriada(empresa: Empresa) {
+    setCriando(false);
+    setAberta(empresa);
+    await carregar();
+    // A empresa nova passa a aparecer no seletor "Agindo como".
+    await recarregarContexto();
   }
 
   return (
@@ -114,34 +87,7 @@ export function MinhasEmpresas() {
         </Texto>
       )}
 
-      {podeCriar && criando && (
-        <Cartao style={estilos.cartao}>
-          <CampoTexto
-            rotulo="Nome da empresa"
-            value={nome}
-            maxLength={50}
-            placeholder="Nome do seu negócio"
-            {...SEM_PREENCHIMENTO_AUTOMATICO}
-            onChangeText={setNome}
-          />
-          <CampoTexto rotulo="@usuario da empresa" value={nomeUsuario} maxLength={31} autoCapitalize="none" autoCorrect={false} placeholder="Usuário da empresa" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setNomeUsuario} dica="É o endereço público da empresa no Jaaa." />
-          <CampoTexto
-            rotulo="Endereço da loja"
-            value={slug}
-            maxLength={60}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="Endereço da loja"
-            {...SEM_PREENCHIMENTO_AUTOMATICO}
-            onChangeText={setSlug}
-            dica="Só letras minúsculas, números e hífen."
-          />
-          <View style={estilos.acoes}>
-            <Botao rotulo="Criar empresa" carregando={enviando} textoCarregando="Criando…" disabled={enviando || !formularioEmpresaPronto({ nome, nomeUsuario, slug })} onPress={() => void criar()} />
-            <Botao rotulo="Cancelar" aparencia="discreto" disabled={enviando} onPress={() => setCriando(false)} />
-          </View>
-        </Cartao>
-      )}
+      {podeCriar && criando && <FluxoCriarEmpresa aoCriada={(empresa) => void aoCriada(empresa)} aoCancelar={() => setCriando(false)} />}
 
       {empresas === null && !erro && <Carregando />}
       {empresas?.length === 0 && !criando && <EstadoVazio titulo="Nenhuma empresa" descricao="Crie uma empresa para vender pelo Jaaa." />}
@@ -168,6 +114,7 @@ export function MinhasEmpresas() {
                 </Pressable>
                 {detalhe && (
                   <View accessibilityLabel="Empresa aberta" style={estilos.detalhe}>
+                    <Linha rotulo="Tipo" valor={detalhe.tipo ? (detalhe.tipoDescricao ?? detalhe.tipo.nome) : "Não escolhido"} />
                     <Linha rotulo="Seu papel" valor={ROTULO_PAPEL[detalhe.papel] ?? detalhe.papel} />
                     <Linha rotulo="Status" valor={ROTULO_STATUS_EMPRESA[detalhe.status] ?? detalhe.status} />
                     <Linha rotulo="Loja (futura)" valor={`/loja/${detalhe.slug}`} />
@@ -204,8 +151,6 @@ const estilos = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   apagado: { opacity: 0.6 },
   bloco: { gap: Espaco.tres },
-  cartao: { gap: Espaco.tres, padding: Espaco.quatro },
-  acoes: { flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },
   separada: { borderTopColor: Cores.borda, borderTopWidth: StyleSheet.hairlineWidth },
   item: { alignItems: "center", flexDirection: "row", gap: Espaco.tres, minHeight: ALTURA_TOQUE + 12, paddingHorizontal: Espaco.quatro },
   detalhe: { backgroundColor: Cores.superficieSuave, gap: Espaco.dois, padding: Espaco.quatro },

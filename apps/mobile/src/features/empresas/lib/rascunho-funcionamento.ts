@@ -1,4 +1,4 @@
-import { DIAS_SEMANA, MAXIMO_PERIODOS_POR_DIA, definirFuncionamentoEntradaSchema, horaParaExibir, periodoAtravessaMeiaNoite, periodosDoDia, type DiaSemana, type PeriodoFuncionamento } from "@jaa/contratos";
+import { DIAS_SEMANA, MAXIMO_PERIODOS_POR_DIA, definirFuncionamentoEntradaSchema, horaParaExibir, periodoAtravessaMeiaNoite, periodosDoDia, type CapacidadeEmpresa, type DiaSemana, type PeriodoFuncionamento } from "@jaa/contratos";
 
 /*
  * RASCUNHO da tela "Horários de funcionamento": o gestor mexe na semana à vontade e só "Salvar
@@ -91,14 +91,23 @@ export function fechaNoDiaSeguinte(periodo: Pick<PeriodoEmRascunho, "inicio" | "
   return periodoAtravessaMeiaNoite({ inicio: periodo.inicio, fim: periodo.fim === "00:00" ? "24:00" : periodo.fim });
 }
 
-export type AbaPerfilEmpresa = "perfil" | "privacidade" | "agenda" | "horarios";
+export type AbaPerfilEmpresa = "perfil" | "privacidade" | "recursos" | "agenda" | "horarios";
 
-export const ROTULO_DA_ABA_DA_EMPRESA: Record<AbaPerfilEmpresa, string> = { perfil: "Perfil", privacidade: "Privacidade", agenda: "Agenda", horarios: "Horários" };
+export const ROTULO_DA_ABA_DA_EMPRESA: Record<AbaPerfilEmpresa, string> = { perfil: "Perfil", privacidade: "Privacidade", recursos: "Recursos", agenda: "Agenda", horarios: "Horários" };
 
 /**
- * As áreas do Perfil da EMPRESA, na ordem da Web. "Agenda" é a da EMPRESA (o horário de funcionamento é
- * outra coisa e nunca vira horário da agenda). "Horários" só existe com a empresa conhecida.
+ * As áreas do Perfil da EMPRESA, na ordem da Web. "Recursos" (tipo e capacidades) e "Horários" só
+ * existem com a empresa conhecida; "Agenda" (a da EMPRESA) só com a capacidade `agenda`; "Horários"
+ * (quando ela recebe PEDIDOS — nunca horário da agenda) só com a capacidade `pedidos`. Sem a lista de
+ * capacidades (API antiga), vale o que sempre existiu.
  */
-export function abasDoPerfilDaEmpresa(temEmpresa: boolean): AbaPerfilEmpresa[] {
-  return ["perfil", "privacidade", "agenda", ...(temEmpresa ? (["horarios"] as const) : [])];
+export function abasDoPerfilDaEmpresa(temEmpresa: boolean, capacidades?: readonly CapacidadeEmpresa[]): AbaPerfilEmpresa[] {
+  const tem = (capacidade: CapacidadeEmpresa) => !capacidades || capacidades.includes(capacidade);
+  return [
+    "perfil",
+    "privacidade",
+    ...(temEmpresa ? (["recursos"] as const) : []),
+    ...(tem("agenda") ? (["agenda"] as const) : []),
+    ...(temEmpresa && tem("pedidos") ? (["horarios"] as const) : []),
+  ];
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { CapacidadeConta, IdentidadeOperavel } from "@jaa/contratos";
+import type { CapacidadeConta, CapacidadeEmpresa, IdentidadeOperavel, SegmentoEmpresa } from "@jaa/contratos";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AREAS_EMPRESARIAIS, AREAS_OFICIAIS, AREAS_PESSOAIS, MAXIMO_ITENS_BARRA, areaValida, areasDaIdentidade, capacidadesDeNavegacao, dividirBarraInferior } from "./areas.ts";
@@ -15,7 +15,7 @@ const empresarial: IdentidadeOperavel = {
   nomeExibicao: "Pizzaria BH",
   nomeUsuario: "pizzariabh",
   fotoUrl: null,
-  empresa: { id: "cccccccc-0000-4000-8000-000000000000", slug: "pizzaria-bh", papel: "proprietario" },
+  empresa: { id: "cccccccc-0000-4000-8000-000000000000", slug: "pizzaria-bh", papel: "proprietario", capacidades: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"], segmento: null },
 };
 void empresarial;
 const oficial: IdentidadeOperavel = { ...empresarial, nomeUsuario: "suporte", oficial: "suporte" };
@@ -167,5 +167,36 @@ describe("NavegacaoApp", () => {
     assert.ok(barra.includes("hidden") && !barra.includes("flex fixed"), "a barra do celular fica escondida");
     // No desktop nada muda: a coluna continua lá.
     assert.ok(comConversa.includes("md:flex"));
+  });
+});
+
+describe("áreas da EMPRESA pelas capacidades dela", () => {
+  const comCapacidades = (capacidades: CapacidadeEmpresa[], segmento: SegmentoEmpresa | null = null): IdentidadeOperavel => ({
+    ...empresarial,
+    empresa: { id: "cccccccc-0000-4000-8000-000000000000", slug: "x", papel: "proprietario", capacidades, segmento },
+  });
+  const agendaDaEmpresa = (identidade: IdentidadeOperavel) => capacidadesDeNavegacao([agenda("ativa", identidade.identidadeId)], identidade.identidadeId);
+
+  it("Salão (agenda + equipe): Conversas, Agenda e Perfil — sem Pedidos, Produtos nem Logística", () => {
+    const salao = comCapacidades(["agenda", "equipe"], "servicos");
+    assert.deepEqual(areasDaIdentidade(salao, agendaDaEmpresa(salao)).map((area) => area.id), ["conversas", "agenda", "perfil"]);
+  });
+
+  it("Pizzaria: Pedidos, Cardápio (a área Produtos) e Logística; sem Agenda mesmo que exista uma", () => {
+    const pizzaria = comCapacidades(["catalogo", "pedidos", "opcoes_produto", "entrega"], "alimentacao");
+    const areas = areasDaIdentidade(pizzaria, agendaDaEmpresa(pizzaria));
+    assert.deepEqual(areas.map((area) => area.id), ["conversas", "pedidos", "produtos", "logistica", "perfil"]);
+    assert.equal(areas.find((area) => area.id === "produtos")?.rotulo, "Cardápio");
+  });
+
+  it("Comércio diz Produtos; Pet shop híbrido tem comércio + Agenda", () => {
+    const pet = comCapacidades(["catalogo", "pedidos", "entrega", "agenda"], "comercio");
+    const areas = areasDaIdentidade(pet, agendaDaEmpresa(pet));
+    assert.deepEqual(areas.map((area) => area.id), ["conversas", "pedidos", "produtos", "logistica", "agenda", "perfil"]);
+    assert.equal(areas.find((area) => area.id === "produtos")?.rotulo, "Produtos");
+  });
+
+  it("vitrine (só catálogo): Produtos sem Pedidos nem Logística", () => {
+    assert.deepEqual(areasDaIdentidade(comCapacidades(["catalogo"])).map((area) => area.id), ["conversas", "produtos", "perfil"]);
   });
 });

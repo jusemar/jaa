@@ -40,7 +40,16 @@ const PAGINACAO_INICIAL: Paginacao = { pagina: 1, limite: PAGINA_PRODUTOS_TAMANH
 const TODAS = "";
 const SEM_CATEGORIA = "sem-categoria";
 
-export function TelaProdutosEmpresa({ empresaId, nomeEmpresa }: { empresaId: string; nomeEmpresa: string }) {
+export function TelaProdutosEmpresa({
+  empresaId,
+  nomeEmpresa,
+  recursos = { opcoes: true, programacaoSemanal: true },
+}: {
+  empresaId: string;
+  nomeEmpresa: string;
+  // Capacidades da empresa (só apresentação; a API confere em cada rota).
+  recursos?: { opcoes: boolean; programacaoSemanal: boolean };
+}) {
   const [camada, setCamada] = useState<Camada>({ nome: "lista" });
   const [produtos, setProdutos] = useState<Produto[] | null>(null);
   const [paginacao, setPaginacao] = useState<Paginacao>(PAGINACAO_INICIAL);
@@ -294,6 +303,7 @@ export function TelaProdutosEmpresa({ empresaId, nomeEmpresa }: { empresaId: str
           categorias={categorias}
           enviando={enviando}
           empresaId={empresaId}
+          recursos={recursos}
           erro={erro}
           recado={recado}
           aoSalvar={(dados) => void salvar(dados)}

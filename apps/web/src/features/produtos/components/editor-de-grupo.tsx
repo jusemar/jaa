@@ -61,6 +61,7 @@ export function EditorDeGrupo({
   aoCriado,
   aoMudarAtivacao,
   aoPedirExcluir,
+  comProgramacaoSemanal = true,
 }: {
   empresaId: string;
   produtoId: string;
@@ -75,6 +76,8 @@ export function EditorDeGrupo({
   // Só a chave da programação semanal mudou (o resto da lista continua como estava).
   aoMudarAtivacao: (grupoId: string, ativa: boolean) => void;
   aoPedirExcluir: (grupo: GrupoOpcoesProduto) => void;
+  // A empresa tem a capacidade `programacao_semanal`? Sem ela, a aba nem aparece (o servidor recusaria).
+  comProgramacaoSemanal?: boolean;
 }) {
   const [aba, setAba] = useState<Aba>("opcoes");
   const [rascunho, setRascunho] = useState<RascunhoDoGrupo>(() => rascunhoInicial(grupo));
@@ -302,6 +305,7 @@ export function EditorDeGrupo({
         subtitulo={grupo?.nome ?? "Personalização do produto"}
         aoFechar={fechar}
         abas={
+          comProgramacaoSemanal && (
           <AbasDaJanela<Aba>
             atual={aba}
             aoEscolher={(nova) => {
@@ -330,6 +334,7 @@ export function EditorDeGrupo({
               },
             ]}
           />
+          )
         }
         rodape={
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">

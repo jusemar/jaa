@@ -1,3 +1,4 @@
+import { capacidadesDaEmpresaOperavel } from "@jaa/contratos";
 import { TelaAgenda, type SecaoAgenda } from "@/features/agenda/components/tela-agenda";
 import { TelaContatos } from "@/features/contatos/components/tela-contatos";
 import { useAbrirConversa } from "@/features/conversas/hooks/use-abrir-conversa";
@@ -36,12 +37,26 @@ export function TelaDaArea({ area, secao }: { area: IdArea; secao?: string | und
     case "pedidos":
       return pessoa ? null : <TelaPedidosEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} nomeEmpresa={ativa.nomeExibicao} aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />;
     case "produtos":
-      return pessoa ? null : <TelaProdutosEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} nomeEmpresa={ativa.nomeExibicao} />;
+      return pessoa ? null : (
+        <TelaProdutosEmpresa
+          key={ativa.empresa.id}
+          empresaId={ativa.empresa.id}
+          nomeEmpresa={ativa.nomeExibicao}
+          recursos={{ opcoes: capacidadesDaEmpresaOperavel(ativa.empresa).includes("opcoes_produto"), programacaoSemanal: capacidadesDaEmpresaOperavel(ativa.empresa).includes("programacao_semanal") }}
+        />
+      );
     case "logistica":
       return pessoa ? null : <TelaLogisticaEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} nomeEmpresa={ativa.nomeExibicao} aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />;
     case "perfil":
       // `key`: agindo como a empresa, "meu perfil" é o perfil DA EMPRESA.
-      return <TelaPerfil key={ativa.identidadeId} ehEmpresa={ativa.tipo === "empresarial"} empresaId={ativa.tipo === "empresarial" ? ativa.empresa.id : undefined} />;
+      return (
+        <TelaPerfil
+          key={ativa.identidadeId}
+          ehEmpresa={ativa.tipo === "empresarial"}
+          empresaId={ativa.tipo === "empresarial" ? ativa.empresa.id : undefined}
+          capacidades={ativa.tipo === "empresarial" ? capacidadesDaEmpresaOperavel(ativa.empresa) : undefined}
+        />
+      );
     default:
       return null;
   }

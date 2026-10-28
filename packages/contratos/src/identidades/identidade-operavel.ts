@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { papelIdentidadeOficialSchema } from "./identidade-oficial.ts";
 import { papelMembroEmpresaSchema, type PapelMembroEmpresa } from "../empresas/empresa.ts";
+import { CAPACIDADES_SEM_TIPO, capacidadeEmpresaSchema, segmentoEmpresaSchema, type CapacidadeEmpresa, type SegmentoEmpresa } from "../empresas/tipos-empresa.ts";
 
 export const tipoIdentidadeSchema = z.enum(["pessoal", "empresarial"]);
 
@@ -36,7 +37,11 @@ const identidadeOperavelEmpresarialSchema = z.object({
   nomeExibicao: z.string(),
   nomeUsuario: z.string(),
   fotoUrl: fotoUrlSchema,
-  empresa: z.object({ id: z.uuid(), slug: z.string(), papel: papelMembroEmpresaSchema }),
+  /*
+   * `capacidades` e `segmento` são só NAVEGAÇÃO (quais áreas mostrar, "Cardápio" × "Produtos"): cada
+   * rota da empresa confere a capacidade de novo no servidor.
+   */
+  empresa: z.object({ id: z.uuid(), slug: z.string(), papel: papelMembroEmpresaSchema, capacidades: z.array(capacidadeEmpresaSchema), segmento: segmentoEmpresaSchema.nullable() }),
   // Identidade OFICIAL do Jaaa (ex.: "suporte"): empresarial por baixo, sem comércio nem vitrine.
   oficial: papelIdentidadeOficialSchema.optional(),
 });
@@ -63,7 +68,12 @@ export const identidadeOperavelRecebidaSchema = z.discriminatedUnion("tipo", [
   identidadeOperavelPessoalSchema.extend({ fotoUrl: fotoUrlRecebidaSchema }),
   identidadeOperavelEmpresarialSchema.extend({
     fotoUrl: fotoUrlRecebidaSchema,
-    empresa: identidadeOperavelEmpresarialSchema.shape.empresa.extend({ papel: z.string() }),
+    // Capacidade/segmento que este cliente não conhece (API mais nova) é ignorado, nunca derruba o contexto.
+    empresa: identidadeOperavelEmpresarialSchema.shape.empresa.extend({
+      papel: z.string(),
+      capacidades: z.array(z.string()).optional(),
+      segmento: z.string().nullable().optional(),
+    }),
   }),
 ]);
 
@@ -81,3 +91,20 @@ export const listaIdentidadesOperaveisSchema = z.object({
 });
 
 export type ListaIdentidadesOperaveis = z.infer<typeof listaIdentidadesOperaveisSchema>;
+
+/*
+ * Capacidades da empresa para NAVEGAÇÃO, lidas de forma tolerante: as desconhecidas são ignoradas e,
+ * sem a lista (API anterior aos tipos), vale o que toda empresa sempre teve.
+ */
+export function capacidadesDaEmpresaOperavel(empresa: { capacidades?: readonly string[] | undefined }): CapacidadeEmpresa[] {
+  if (!empresa.capacidades) return [...CAPACIDADES_SEM_TIPO];
+  return empresa.capacidades.flatMap((capacidade) => {
+    const lida = capacidadeEmpresaSchema.safeParse(capacidade);
+    return lida.success ? [lida.data] : [];
+  });
+}
+
+export function segmentoDaEmpresaOperavel(empresa: { segmento?: string | null | undefined }): SegmentoEmpresa | null {
+  const lido = segmentoEmpresaSchema.safeParse(empresa.segmento);
+  return lido.success ? lido.data : null;
+}

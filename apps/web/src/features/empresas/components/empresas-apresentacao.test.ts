@@ -16,11 +16,14 @@ const pizzaria: Empresa = {
   identidadeId: "bbbbbbbb-0000-4000-8000-000000000000",
   nomeUsuario: "pizzariabh",
   papel: "proprietario",
+  tipo: null,
+  tipoDescricao: null,
+  capacidades: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"],
   criadoEm: "2026-09-15T12:00:00.000Z",
   atualizadoEm: "2026-09-15T12:00:00.000Z",
 };
 const pessoal: IdentidadeOperavel = { tipo: "pessoal", identidadeId: "aaaaaaaa-0000-4000-8000-000000000000", nomeExibicao: "Junior Rocha", nomeUsuario: "junior", fotoUrl: null };
-const empresarial: IdentidadeOperavel = { tipo: "empresarial", identidadeId: pizzaria.identidadeId, nomeExibicao: "Pizzaria BH", nomeUsuario: "pizzariabh", fotoUrl: null, empresa: { id: pizzaria.id, slug: pizzaria.slug, papel: "proprietario" } };
+const empresarial: IdentidadeOperavel = { tipo: "empresarial", identidadeId: pizzaria.identidadeId, nomeExibicao: "Pizzaria BH", nomeUsuario: "pizzariabh", fotoUrl: null, empresa: { id: pizzaria.id, slug: pizzaria.slug, papel: "proprietario", capacidades: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"], segmento: null } };
 
 describe("ListaEmpresas", () => {
   it("mostra nome, @usuario, endereço futuro da loja, papel e Abrir", () => {

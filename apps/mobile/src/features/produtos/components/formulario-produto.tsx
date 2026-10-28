@@ -65,6 +65,7 @@ export function FormularioProduto({
   aoCancelar,
   aoEnviarImagem,
   aoRemoverImagem,
+  recursos = { opcoes: true, programacaoSemanal: true },
 }: {
   produto: Produto | null;
   categorias: CategoriaProduto[];
@@ -79,6 +80,8 @@ export function FormularioProduto({
   aoCancelar: () => void;
   aoEnviarImagem: (origem: OrigemImagem) => Promise<void>;
   aoRemoverImagem: () => Promise<void>;
+  // Capacidades da empresa (navegação): sem `opcoes_produto` não há grupos; sem `programacao_semanal`, nada por dia.
+  recursos?: { opcoes: boolean; programacaoSemanal: boolean };
 }) {
   const [nome, setNome] = useState(produto?.nome ?? "");
   const [descricao, setDescricao] = useState(produto?.descricao ?? "");
@@ -101,8 +104,9 @@ export function FormularioProduto({
   const [aberto, setAberto] = useState<{ abertura: number; grupoId: string | null } | null>(null);
   const [menuDoGrupo, setMenuDoGrupo] = useState<GrupoOpcoesProduto | null>(null);
 
+  const comOpcoes = recursos.opcoes;
   useEffect(() => {
-    if (!produtoId) return;
+    if (!produtoId || !comOpcoes) return;
     let ativo = true;
     void listarGruposOpcoes(empresaId, produtoId).then((resultado) => {
       if (!ativo) return;
@@ -112,7 +116,7 @@ export function FormularioProduto({
     return () => {
       ativo = false;
     };
-  }, [empresaId, produtoId]);
+  }, [empresaId, produtoId, comOpcoes]);
 
   const lista = grupos ?? [];
   const grupoAberto = aberto?.grupoId ? (lista.find((grupo) => grupo.id === aberto.grupoId) ?? null) : null;
@@ -249,7 +253,7 @@ export function FormularioProduto({
           </Secao>
 
           {/* Grupos de opções: como a imagem, só para produto JÁ SALVO — o grupo pertence a um produto. */}
-          {produto ? (
+          {!recursos.opcoes ? null : produto ? (
             <Secao
               titulo="Grupos de opções"
               descricao={`Personalizações que o cliente pode escolher ao pedir.${grupos !== null && lista.length === 0 ? " Sem nenhum grupo, o produto é adicionado direto ao pedido." : ""}`}
@@ -319,7 +323,7 @@ export function FormularioProduto({
             </Cartao>
           </View>
 
-          {produto && (
+          {produto && recursos.programacaoSemanal && (
             <View style={estilos.grupo}>
               <View style={estilos.recado}>
                 <Icone nome="calendario" tamanho={16} cor="marca" />
@@ -356,6 +360,7 @@ export function FormularioProduto({
           aoMudarAtivacao={(grupoId, ativa) => setGrupos((atuais) => atuais?.map((item) => (item.id === grupoId ? { ...item, programacaoSemanal: ativa } : item)) ?? null)}
           aoPedirExcluir={pedirParaExcluir}
           aoAvisar={setRecadoGrupos}
+          comProgramacaoSemanal={recursos.programacaoSemanal}
         />
       )}
 

@@ -33,7 +33,7 @@ describe("Suporte oficial na interface", () => {
   });
 
   it("agindo como Suporte, só Conversas; empresa comum continua com Pedidos, Produtos, Logística e Perfil", () => {
-    const empresarial = (oficial?: "suporte"): IdentidadeOperavel => ({ tipo: "empresarial", identidadeId: loja.identidadeId, nomeExibicao: "x", nomeUsuario: "x", fotoUrl: null, empresa: { id: loja.identidadeId, slug: "x", papel: "proprietario" }, ...(oficial ? { oficial } : {}) });
+    const empresarial = (oficial?: "suporte"): IdentidadeOperavel => ({ tipo: "empresarial", identidadeId: loja.identidadeId, nomeExibicao: "x", nomeUsuario: "x", fotoUrl: null, empresa: { id: loja.identidadeId, slug: "x", papel: "proprietario", capacidades: ["catalogo", "pedidos", "entrega"], segmento: null }, ...(oficial ? { oficial } : {}) });
     assert.deepEqual(areasDaIdentidade(empresarial("suporte")).map((area) => area.id), ["conversas"]);
     assert.deepEqual(areasDaIdentidade(empresarial()).map((area) => area.id), ["conversas", "pedidos", "produtos", "logistica", "perfil"]);
   });

@@ -28,6 +28,7 @@ import {
   inserirPedidoComItens,
   type PedidoComItensRegistro,
 } from "../repositorios/repositorio-pedidos.js";
+import { empresaTemCapacidade } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 
 type ResultadoCriarPedido =
   | {
@@ -39,6 +40,8 @@ type ResultadoCriarPedido =
   | { tipo: "conversa-nao-encontrada" }
   // Fora do horário de funcionamento. `mensagem` já diz quando a empresa volta a receber pedidos.
   | { tipo: "empresa-fechada"; mensagem: string }
+  // A empresa não tem a capacidade `pedidos` (só vitrine, ou desligou os pedidos).
+  | { tipo: "pedidos-desabilitados" }
   | { tipo: "itens-invalidos" }
   | { tipo: "escolhas-invalidas"; mensagem: string }
   | { tipo: "endereco-nao-encontrado" }
@@ -90,6 +93,8 @@ export async function criarPedido(
     entrada.empresaIdentidadeId,
   );
   if (!empresa) return { tipo: "empresa-nao-encontrada" };
+  // Capacidade da EMPRESA, conferida aqui (esconder "Adicionar" na tela não basta).
+  if (!(await empresaTemCapacidade(banco, empresa.empresaId, "pedidos"))) return { tipo: "pedidos-desabilitados" };
 
   // A conversa precisa ser destes dois: o cliente e a empresa do pedido (não uma conversa qualquer).
   const participantes = await listarIdsParticipantesDaConversa(

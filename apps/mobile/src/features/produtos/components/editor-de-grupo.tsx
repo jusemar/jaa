@@ -60,6 +60,7 @@ export function EditorDeGrupo({
   aoMudarAtivacao,
   aoPedirExcluir,
   aoAvisar,
+  comProgramacaoSemanal = true,
 }: {
   empresaId: string;
   produtoId: string;
@@ -76,6 +77,8 @@ export function EditorDeGrupo({
   aoPedirExcluir: (grupo: GrupoOpcoesProduto) => void;
   // "Grupo criado" / "Grupo atualizado", dito na tela do produto depois que o editor fecha.
   aoAvisar: (texto: string) => void;
+  // A empresa tem a capacidade `programacao_semanal`? Sem ela, a aba nem aparece.
+  comProgramacaoSemanal?: boolean;
 }) {
   const [aba, setAba] = useState<Aba>("opcoes");
   const [rascunho, setRascunho] = useState<RascunhoDoGrupo>(() => rascunhoInicial(grupo));
@@ -336,18 +339,21 @@ export function EditorDeGrupo({
       <TopoComVoltar rotulo="Voltar para o produto" aoVoltar={fechar} />
 
       <Secao titulo={grupo ? "Editar grupo de opções" : "Novo grupo de opções"} descricao={grupo?.nome ?? "Personalização do produto"}>
-        <View accessibilityRole="tablist" style={estilos.abas}>
-          <AbaDoEditor rotulo={`Opções e regras (${rascunho.opcoes.length})`} marcada={!naSemana} pendente={regrasAlteradas && naSemana} aoEscolher={() => setAba("opcoes")} />
-          <AbaDoEditor
-            rotulo="Programação semanal"
-            marcada={naSemana}
-            pendente={diaAlterado && !naSemana}
-            aoEscolher={() => {
-              setErro(null);
-              setAba("semana");
-            }}
-          />
-        </View>
+        {/* Sem a capacidade `programacao_semanal` só existem as opções: nada de abas (o servidor recusaria). */}
+        {comProgramacaoSemanal && (
+          <View accessibilityRole="tablist" style={estilos.abas}>
+            <AbaDoEditor rotulo={`Opções e regras (${rascunho.opcoes.length})`} marcada={!naSemana} pendente={regrasAlteradas && naSemana} aoEscolher={() => setAba("opcoes")} />
+            <AbaDoEditor
+              rotulo="Programação semanal"
+              marcada={naSemana}
+              pendente={diaAlterado && !naSemana}
+              aoEscolher={() => {
+                setErro(null);
+                setAba("semana");
+              }}
+            />
+          </View>
+        )}
 
         {naSemana ? (
           <AbaProgramacaoSemanal

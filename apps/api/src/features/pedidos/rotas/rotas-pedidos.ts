@@ -94,6 +94,11 @@ export function registrarRotasPedidos(
           codigo: "EMPRESA_FECHADA",
           mensagem: resultado.mensagem,
         });
+      case "pedidos-desabilitados":
+        return responder(resposta, 409, {
+          codigo: "RECURSO_NAO_HABILITADO",
+          mensagem: "Esta empresa não recebe pedidos pelo Jaaa.",
+        });
       case "endereco-nao-encontrado":
         return responder(resposta, 404, {
           codigo: "ENDERECO_NAO_ENCONTRADO",

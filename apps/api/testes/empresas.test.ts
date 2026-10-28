@@ -51,7 +51,7 @@ describe("criar empresa", () => {
     assert.equal(pizzaria.status, "ativa");
     assert.equal(pizzaria.papel, "proprietario");
     assert.notEqual(pizzaria.identidadeId, identidadePessoalA);
-    assert.deepEqual(Object.keys(pizzaria).sort(), ["atualizadoEm", "criadoEm", "id", "identidadeId", "nome", "nomeUsuario", "papel", "slug", "status"]);
+    assert.deepEqual(Object.keys(pizzaria).sort(), ["atualizadoEm", "capacidades", "criadoEm", "id", "identidadeId", "nome", "nomeUsuario", "papel", "slug", "status", "tipo", "tipoDescricao"]);
 
     const [identidade] = await ctx.banco.select().from(identidades).where(eq(identidades.id, pizzaria.identidadeId));
     assert.equal(identidade?.tipo, "empresarial");
