@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { ModalidadePedido } from "../empresas/tipos-empresa.ts";
 
 /*
  * MÁQUINA DE ESTADOS do Pedido Jaa, compartilhada por API e clientes.
@@ -59,9 +60,58 @@ export const ROTULO_ACAO_AVANCAR: Record<StatusPedido, string | null> = {
   cancelado: null,
 };
 
-export function proximoStatusPedido(status: StatusPedido): StatusPedido | null {
-  return PROXIMO_STATUS[status];
+/*
+ * RETIRADA usa os MESMOS status, sem as etapas de rua: recebido → em_preparacao → pronto → entregue.
+ * "entregue" é o fim normal das duas modalidades (o pedido chegou às mãos do cliente); na retirada ele
+ * é exibido como "Retirado". Modalidade ≠ status: a modalidade não muda, o status anda.
+ */
+export const FLUXO_STATUS_RETIRADA = ["recebido", "em_preparacao", "pronto", "entregue"] as const satisfies readonly StatusPedido[];
+
+export function fluxoStatusPedido(modalidade: ModalidadePedido = "entrega"): readonly StatusPedido[] {
+  return modalidade === "retirada" ? FLUXO_STATUS_RETIRADA : FLUXO_STATUS_PEDIDO;
 }
+
+const PROXIMO_STATUS_RETIRADA: Record<StatusPedido, StatusPedido | null> = {
+  ...PROXIMO_STATUS,
+  pronto: "entregue",
+  // Etapas de rua não existem na retirada: um pedido de retirada nunca chega a elas.
+  saiu_para_entrega: null,
+  em_rota: null,
+};
+
+export function proximoStatusPedido(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): StatusPedido | null {
+  return (modalidade === "retirada" ? PROXIMO_STATUS_RETIRADA : PROXIMO_STATUS)[status];
+}
+
+// A ação de avanço de cada estado, conforme a modalidade (na retirada, a EMPRESA marca a retirada).
+export function rotuloAcaoAvancar(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): string | null {
+  if (modalidade === "retirada") return status === "pronto" ? "Marcar como retirado" : status === "saiu_para_entrega" || status === "em_rota" ? null : ROTULO_ACAO_AVANCAR[status];
+  return ROTULO_ACAO_AVANCAR[status];
+}
+
+const ROTULOS_RETIRADA: Partial<Record<StatusPedido, string>> = { pronto: "Pronto para retirada", entregue: "Retirado" };
+
+// Rótulo do status para a EMPRESA, conforme a modalidade.
+export function rotuloStatusPedido(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): string {
+  return (modalidade === "retirada" ? ROTULOS_RETIRADA[status] : undefined) ?? ROTULO_STATUS_PEDIDO[status];
+}
+
+// Rótulo do status para o CLIENTE, conforme a modalidade.
+export function rotuloStatusPedidoCliente(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): string {
+  return (modalidade === "retirada" ? ROTULOS_RETIRADA[status] : undefined) ?? ROTULO_STATUS_PEDIDO_CLIENTE[status];
+}
+
+const EXPLICACAO_RETIRADA: Partial<Record<StatusPedido, string>> = {
+  pronto: "Seu pedido está pronto. Você já pode retirar no local.",
+  entregue: "Pedido retirado. Bom proveito!",
+};
+
+export function explicacaoStatusPedidoCliente(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): string {
+  return (modalidade === "retirada" ? EXPLICACAO_RETIRADA[status] : undefined) ?? EXPLICACAO_STATUS_PEDIDO_CLIENTE[status];
+}
+
+// Nome da modalidade como as pessoas leem (cartão, lista e detalhe do pedido).
+export const ROTULO_MODALIDADE_PEDIDO: Record<ModalidadePedido, string> = { entrega: "Entrega", retirada: "Retirada no local" };
 
 // Na visão do cliente, PRONTO significa que o pedido já espera a retirada física pelo entregador.
 export const ROTULO_STATUS_PEDIDO_CLIENTE: Record<StatusPedido, string> = {
@@ -124,7 +174,8 @@ export type EtapaTimelinePedido = { status: StatusPedido; situacao: "concluida" 
  * (derivadas da máquina de estados só para visualização — não existem como registro).
  * Pedido cancelado não segue desenhando o fluxo: mostra o que aconteceu e encerra em "Pedido cancelado".
  */
-export function montarTimelinePedido(status: StatusPedido, historico: EventoStatusPedido[]): EtapaTimelinePedido[] {
+export function montarTimelinePedido(status: StatusPedido, historico: EventoStatusPedido[], modalidade: ModalidadePedido = "entrega"): EtapaTimelinePedido[] {
+  const fluxo = fluxoStatusPedido(modalidade);
   const statusVisual = status === "confirmado" ? "recebido" : status === "em_rota" ? "saiu_para_entrega" : status;
   const ocorridoPorStatus = new Map<StatusPedido, string>();
   for (const evento of historico) {
@@ -132,7 +183,7 @@ export function montarTimelinePedido(status: StatusPedido, historico: EventoStat
     const etapa = evento.status === "confirmado" ? "recebido" : evento.status === "em_rota" ? "saiu_para_entrega" : evento.status;
     ocorridoPorStatus.set(etapa, evento.ocorridoEm);
   }
-  const concluidas = FLUXO_STATUS_PEDIDO.filter((etapa) => ocorridoPorStatus.has(etapa)).map(
+  const concluidas = fluxo.filter((etapa) => ocorridoPorStatus.has(etapa)).map(
     (etapa): EtapaTimelinePedido => ({ status: etapa, situacao: etapa === statusVisual ? "atual" : "concluida", ocorridoEm: ocorridoPorStatus.get(etapa) ?? null }),
   );
 
@@ -140,8 +191,8 @@ export function montarTimelinePedido(status: StatusPedido, historico: EventoStat
     return [...concluidas, { status: "cancelado", situacao: "atual", ocorridoEm: ocorridoPorStatus.get("cancelado") ?? null }];
   }
 
-  const posicaoAtual = FLUXO_STATUS_PEDIDO.indexOf(statusVisual as (typeof FLUXO_STATUS_PEDIDO)[number]);
-  const futuras = FLUXO_STATUS_PEDIDO.slice(posicaoAtual + 1).map((etapa): EtapaTimelinePedido => ({ status: etapa, situacao: "futura", ocorridoEm: null }));
+  const posicaoAtual = fluxo.indexOf(statusVisual);
+  const futuras = fluxo.slice(posicaoAtual + 1).map((etapa): EtapaTimelinePedido => ({ status: etapa, situacao: "futura", ocorridoEm: null }));
   return [...concluidas, ...futuras];
 }
 
@@ -150,13 +201,14 @@ export function montarTimelinePedido(status: StatusPedido, historico: EventoStat
  * enquanto o histórico ainda não chegou (o resumo do pedido já diz o status, o detalhe ainda está
  * sendo lido): as etapas são derivadas do status atual, SEM horário — nenhum horário é inventado.
  */
-export function montarTimelineAcompanhamento(status: StatusPedido, historico: EventoStatusPedido[]): EtapaTimelinePedido[] {
-  const etapas = montarTimelinePedido(status, historico);
+export function montarTimelineAcompanhamento(status: StatusPedido, historico: EventoStatusPedido[], modalidade: ModalidadePedido = "entrega"): EtapaTimelinePedido[] {
+  const fluxo = fluxoStatusPedido(modalidade);
+  const etapas = montarTimelinePedido(status, historico, modalidade);
   if (status === "cancelado" || etapas.some((etapa) => etapa.situacao === "atual")) return etapas;
   const statusVisual = status === "confirmado" ? "recebido" : status === "em_rota" ? "saiu_para_entrega" : status;
-  const posicaoAtual = FLUXO_STATUS_PEDIDO.indexOf(statusVisual as (typeof FLUXO_STATUS_PEDIDO)[number]);
+  const posicaoAtual = fluxo.indexOf(statusVisual);
   const ocorrido = new Map(etapas.map((etapa) => [etapa.status, etapa.ocorridoEm]));
-  return FLUXO_STATUS_PEDIDO.map((etapa, indice): EtapaTimelinePedido => ({
+  return fluxo.map((etapa, indice): EtapaTimelinePedido => ({
     status: etapa,
     situacao: indice < posicaoAtual ? "concluida" : indice === posicaoAtual ? "atual" : "futura",
     ocorridoEm: indice <= posicaoAtual ? (ocorrido.get(etapa) ?? null) : null,

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { NOME_EXIBICAO_TAMANHO_MAXIMO, normalizarNomeExibicao, nomeUsuarioSchema } from "../identidades/identidade-pessoal.ts";
-import { capacidadeEmpresaSchema, tipoDaEmpresaSchema, tipoDescricaoSchema } from "./tipos-empresa.ts";
+import { capacidadeEmpresaSchema, modalidadePedidoSchema, tipoDaEmpresaSchema, tipoDescricaoSchema } from "./tipos-empresa.ts";
 
 export const SLUG_EMPRESA_TAMANHO_MINIMO = 3;
 export const SLUG_EMPRESA_TAMANHO_MAXIMO = 60;
@@ -69,7 +69,9 @@ export const criarEmpresaEntradaSchema = z.object({
    */
   tipoEmpresaId: z.uuid().optional(),
   tipoDescricao: tipoDescricaoSchema.optional(),
-  capacidadesExtras: z.array(capacidadeEmpresaSchema).max(7).optional(),
+  capacidadesExtras: z.array(capacidadeEmpresaSchema).max(8).optional(),
+  // "Como o cliente recebe o pedido?" (só vale se a empresa terá pedidos). Ausente = entrega, como sempre.
+  modalidades: z.array(modalidadePedidoSchema).min(1, "Escolha como o cliente recebe o pedido.").max(2).optional(),
 });
 
 export type CriarEmpresaEntrada = z.input<typeof criarEmpresaEntradaSchema>;

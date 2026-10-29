@@ -98,6 +98,7 @@ describe("pendências fora das zonas", () => {
               id: uuid(9),
               numero: 9,
               status: "pronto",
+              modalidade: "entrega",
               cliente: { identidadeId: uuid(8), tipo: "pessoal", nomeExibicao: "Bruna Cliente", nomeUsuario: "bruna" },
               conversaId: uuid(7),
               quantidadeItens: 2,

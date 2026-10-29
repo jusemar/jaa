@@ -41,6 +41,7 @@ import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-em
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
 import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
+import { useModalidadePedido } from "@/features/carrinho/hooks/use-modalidade-pedido";
 import { ehEmpresaFechada, motivoDoBloqueio } from "@/features/catalogo/lib/funcionamento";
 import { EtapaEnderecoEntrega } from "@/features/enderecos/components/etapa-endereco-entrega";
 import { useStatusPedido } from "@/features/pedidos/hooks/use-status-pedido";
@@ -626,6 +627,8 @@ function Conversa({
    */
   const { funcionamento: funcionamentoDaEmpresa, atualizar: atualizarFuncionamento } = useFuncionamento(carrinho ? conversa.outraIdentidade.identidadeId : null);
   const motivoFechada = motivoDoBloqueio(funcionamentoDaEmpresa);
+  // Entrega, retirada ou as duas (do servidor) e a escolha da pessoa — antes de endereço e taxa.
+  const { modalidades, modalidade, escolher: escolherModalidade, atualizar: atualizarModalidades } = useModalidadePedido(carrinho ? conversa.outraIdentidade.identidadeId : null);
   const bloqueioDoPedido = motivoFechada
     ? {
         motivo: motivoFechada,
@@ -637,16 +640,17 @@ function Conversa({
     : undefined;
 
   async function confirmarPedido(confirmacao: ConfirmacaoPedido) {
-    if (!carrinho) return;
-    // Pedido de entrega não é criado sem destino; o servidor confere de novo.
-    if (!enderecoEntrega) {
+    if (!carrinho || !modalidade) return;
+    // Pedido de ENTREGA não é criado sem destino; o servidor confere de novo. Retirada não tem destino.
+    if (modalidade === "entrega" && !enderecoEntrega) {
       setEscolhendoEndereco(true);
       return;
     }
-    // Sem taxa informada pelo servidor (consultando ou fora da área), não há o que confirmar.
-    if (freteEntrega.estado !== "atendido") return;
+    // Entrega sem taxa informada pelo servidor (consultando ou fora da área): não há o que confirmar.
+    if (modalidade === "entrega" && freteEntrega.estado !== "atendido") return;
+    const destino = modalidade === "entrega" && enderecoEntrega ? ({ modalidade: "entrega", enderecoId: enderecoEntrega.id } as const) : ({ modalidade: "retirada" } as const);
     const itens = itensParaPedido(carrinho);
-    const assinatura = JSON.stringify({ itens, confirmacao, enderecoId: enderecoEntrega.id });
+    const assinatura = JSON.stringify({ itens, confirmacao, destino });
     // Mesmo conteúdo = mesma tentativa: um reenvio após falha de rede não cria um segundo pedido.
     const tentativa = tentativaPedido && tentativaPedido.assinatura === assinatura ? tentativaPedido : { idCliente: gerarIdCliente(), assinatura };
     setTentativaPedido(tentativa);
@@ -657,7 +661,7 @@ function Conversa({
         idCliente: tentativa.idCliente,
         empresaIdentidadeId: conversa.outraIdentidade.identidadeId,
         conversaId: conversa.id,
-        enderecoId: enderecoEntrega.id,
+        ...destino,
         itens,
         pagamento:
           confirmacao.forma === "dinheiro"
@@ -667,6 +671,8 @@ function Conversa({
       if (!resultado.ok) {
         // A empresa fechou entre montar e confirmar: nada foi criado e o carrinho fica como está.
         if (ehEmpresaFechada(resultado)) atualizarFuncionamento();
+        // A empresa mudou o que oferece (ex.: parou de entregar): a escolha é refeita com o que vale agora.
+        if (resultado.codigo === "MODALIDADE_INDISPONIVEL") atualizarModalidades();
         // Falha de rede/servidor: mantém a tentativa para reenviar com o mesmo idCliente.
         setErroPedido(resultado.status === 0 || resultado.status >= 500 ? "Falha ao enviar o pedido. Confirme de novo para tentar sem duplicar." : resultado.mensagem);
         return;
@@ -808,6 +814,9 @@ function Conversa({
               enviando={enviandoPedido}
               erro={erroPedido}
               bloqueio={bloqueioDoPedido}
+              {...(modalidades ? { modalidades } : {})}
+              modalidade={modalidade}
+              aoEscolherModalidade={escolherModalidade}
               aoAlterarQuantidade={alterarQuantidade}
               aoRemover={remover}
               aoTrocarEndereco={() => setEscolhendoEndereco(true)}

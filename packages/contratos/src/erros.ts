@@ -19,6 +19,8 @@ export const codigoErroApiSchema = z.enum([
   "CAPACIDADE_EM_USO",
   // A empresa não tem o recurso (capacidade) que a ação exige.
   "RECURSO_NAO_HABILITADO",
+  // A empresa não oferece a modalidade pedida (entrega ou retirada), ou a operação é de outra modalidade.
+  "MODALIDADE_INDISPONIVEL",
   "PRODUTO_NAO_ENCONTRADO",
   "CATEGORIA_NAO_ENCONTRADA",
   "CATEGORIA_NOME_EM_USO",

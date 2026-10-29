@@ -1,4 +1,4 @@
-import { NOME_SEGMENTO, type CatalogoTiposEmpresa, type Empresa, type SegmentoEmpresa, type TipoEmpresa } from "@jaa/contratos";
+import { NOME_SEGMENTO, ROTULO_CAPACIDADE, type CatalogoTiposEmpresa, type Empresa, type ModalidadePedido, type SegmentoEmpresa, type TipoEmpresa } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
@@ -8,7 +8,17 @@ import { Aviso, Carregando, Cartao } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { criarEmpresa, listarTiposEmpresa } from "../lib/api-empresas";
-import { capacidadesDaEscolha, entradaDeCriacao, erroDaDescricao, itensDoQueVaiUsar, perguntaHibrida, type PassoCriacao } from "../lib/criacao-empresa";
+import {
+  alternarModalidade,
+  capacidadesDaEscolha,
+  entradaDeCriacao,
+  erroDaDescricao,
+  itensDoQueVaiUsar,
+  MODALIDADES_INICIAIS,
+  perguntaHibrida,
+  perguntaModalidades,
+  type PassoCriacao,
+} from "../lib/criacao-empresa";
 import { formularioEmpresaPronto } from "../lib/minhas-empresas";
 
 /*
@@ -33,6 +43,7 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
   const [tipo, setTipo] = useState<TipoEmpresa | null>(null);
   const [descricao, setDescricao] = useState("");
   const [hibrido, setHibrido] = useState(false);
+  const [modalidades, setModalidades] = useState<readonly ModalidadePedido[]>(MODALIDADES_INICIAIS);
   const [nome, setNome] = useState("");
   const [nomeUsuario, setNomeUsuario] = useState("");
   const [slug, setSlug] = useState("");
@@ -62,7 +73,7 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
     setErro(null);
     setEnviando(true);
     try {
-      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario, slug }, { tipo, descricao, hibrido }));
+      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario, slug }, { tipo, descricao, hibrido, modalidades }));
       if (resultado.ok) aoCriada(resultado.dados);
       else setErro(resultado.status === 0 ? "Sem conexão. Tente de novo." : resultado.mensagem);
     } finally {
@@ -120,6 +131,7 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
                   onPress={() => {
                     setTipo(item);
                     setHibrido(false);
+                    setModalidades(MODALIDADES_INICIAIS);
                     setDescricao("");
                   }}
                   style={({ pressed }) => [estilos.tipo, escolhido && estilos.tipoEscolhido, pressed && estilos.pressionada]}>
@@ -138,7 +150,7 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
               )}
               <View accessibilityLabel="O que você vai usar" style={estilos.usar}>
                 <Texto variante="corpoForte">O que você vai usar</Texto>
-                {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido)).map((item) => (
+                {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido, modalidades)).map((item) => (
                   <View key={item.capacidade} style={estilos.item}>
                     <Icone nome="check" tamanho={18} cor="marca" />
                     <Texto style={estilos.flex}>
@@ -147,6 +159,24 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
                     </Texto>
                   </View>
                 ))}
+                {perguntaModalidades(tipo, hibrido) && (
+                  <View accessibilityLabel="Como o cliente recebe o pedido?" style={[estilos.hibrida, estilos.modalidades]}>
+                    <Texto variante="corpoMedio">Como o cliente recebe o pedido?</Texto>
+                    {(["entrega", "retirada"] as const).map((modalidade) => (
+                      <View key={modalidade} style={estilos.item}>
+                        <Texto style={estilos.flex}>{ROTULO_CAPACIDADE[modalidade]}</Texto>
+                        {/* A última ligada não desliga: pedido precisa de ao menos uma forma de chegar ao cliente. */}
+                        <Switch
+                          value={modalidades.includes(modalidade)}
+                          onValueChange={() => setModalidades((atuais) => alternarModalidade(atuais, modalidade))}
+                          trackColor={{ true: Cores.marca, false: Cores.borda }}
+                          thumbColor={Cores.superficie}
+                          accessibilityLabel={ROTULO_CAPACIDADE[modalidade]}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                )}
                 {hibrida && (
                   <View style={[estilos.item, estilos.hibrida]}>
                     <Texto style={estilos.flex}>{hibrida.pergunta}</Texto>
@@ -199,5 +229,6 @@ const estilos = StyleSheet.create({
   usar: { backgroundColor: Cores.superficieSuave, borderRadius: Raio.bloco, gap: Espaco.dois, padding: Espaco.tres },
   item: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
   hibrida: { borderTopColor: Cores.borda, borderTopWidth: StyleSheet.hairlineWidth, minHeight: ALTURA_TOQUE, paddingTop: Espaco.dois },
+  modalidades: { gap: Espaco.um },
   resumo: { backgroundColor: Cores.superficieSuave, borderRadius: Raio.bloco, paddingHorizontal: Espaco.tres },
 });

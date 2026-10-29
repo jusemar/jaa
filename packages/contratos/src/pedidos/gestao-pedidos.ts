@@ -5,6 +5,7 @@ import { entregadorAtribuidoSchema, eventoAtribuicaoSchema } from "../entregas/e
 import { dataLocalSchema, periodoPedidosSchema, problemaDoPeriodoPersonalizado } from "./periodo-pedidos.ts";
 import type { SaidaEntrega } from "../entregas/saida.ts";
 import { motivoCancelamentoSchema, statusPedidoSchema, type StatusPedido } from "./status-pedido.ts";
+import { modalidadePedidoSchema } from "../empresas/tipos-empresa.ts";
 
 /*
  * GESTÃO DO PEDIDO PELA EMPRESA. Mesmo domínio Pedido: a empresa opera, o cliente acompanha.
@@ -94,6 +95,8 @@ export const pedidoDaEmpresaSchema = z.object({
   id: z.uuid(),
   numero: z.number().int().positive(),
   status: statusPedidoSchema,
+  // A lista mostra de cara se o cliente vem buscar (retirada) ou se é entrega.
+  modalidade: modalidadePedidoSchema,
   cliente: participanteConversaSchema,
   conversaId: z.uuid().nullable(),
   quantidadeItens: z.number().int().min(1),

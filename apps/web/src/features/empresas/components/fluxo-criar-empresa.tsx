@@ -1,11 +1,21 @@
 "use client";
 
-import { NOME_SEGMENTO, type CatalogoTiposEmpresa, type Empresa, type SegmentoEmpresa, type TipoEmpresa } from "@jaa/contratos";
+import { NOME_SEGMENTO, ROTULO_CAPACIDADE, type CatalogoTiposEmpresa, type Empresa, type ModalidadePedido, type SegmentoEmpresa, type TipoEmpresa } from "@jaa/contratos";
 import { useEffect, useState, type FormEvent } from "react";
 import { Botao, Carregando, CampoTexto } from "@/components/ui/primitivos";
 import { IconeCheck, IconeVoltar } from "@/components/ui/icones";
 import { criarEmpresa, listarTiposEmpresa } from "../lib/api-empresas";
-import { capacidadesDaEscolha, entradaDeCriacao, erroDaDescricao, itensDoQueVaiUsar, perguntaHibrida, type PassoCriacao } from "../lib/criacao-empresa";
+import {
+  alternarModalidade,
+  capacidadesDaEscolha,
+  entradaDeCriacao,
+  erroDaDescricao,
+  itensDoQueVaiUsar,
+  MODALIDADES_INICIAIS,
+  perguntaHibrida,
+  perguntaModalidades,
+  type PassoCriacao,
+} from "../lib/criacao-empresa";
 
 /*
  * CRIAR EMPRESA: segmento → tipo (com "O que você vai usar" e a pergunta híbrida) → nome, @usuario e
@@ -26,6 +36,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
   const [tipo, setTipo] = useState<TipoEmpresa | null>(null);
   const [descricao, setDescricao] = useState("");
   const [hibrido, setHibrido] = useState(false);
+  const [modalidades, setModalidades] = useState<readonly ModalidadePedido[]>(MODALIDADES_INICIAIS);
   const [nome, setNome] = useState("");
   const [nomeUsuario, setNomeUsuario] = useState("");
   // @usuario e endereço da loja são ESCOLHA de quem cria: começam vazios e nada os deriva do nome.
@@ -53,6 +64,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
   function escolherTipo(novo: TipoEmpresa) {
     setTipo(novo);
     setHibrido(false);
+    setModalidades(MODALIDADES_INICIAIS);
     setDescricao("");
   }
 
@@ -62,7 +74,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
     setErro(null);
     setEnviando(true);
     try {
-      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario, slug }, { tipo, descricao, hibrido }));
+      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario, slug }, { tipo, descricao, hibrido, modalidades }));
       if (resultado.ok) aoCriada(resultado.dados);
       else setErro(resultado.mensagem);
     } finally {
@@ -145,7 +157,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
               <section aria-label="O que você vai usar" data-o-que-vai-usar className="rounded-jaa bg-superficie-suave p-3">
                 <h3 className="mb-2 font-semibold">O que você vai usar</h3>
                 <ul className="flex flex-col gap-1.5">
-                  {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido)).map((item) => (
+                  {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido, modalidades)).map((item) => (
                     <li key={item.capacidade} data-capacidade={item.capacidade} className="flex items-center gap-2">
                       <IconeCheck className="h-4 w-4 shrink-0 text-marca" />
                       <span>
@@ -155,6 +167,24 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
                     </li>
                   ))}
                 </ul>
+                {perguntaModalidades(tipo, hibrido) && (
+                  <fieldset data-modalidades-criacao className="mt-3 flex flex-col gap-1 border-t border-borda pt-3">
+                    <legend className="mb-1 font-medium">Como o cliente recebe o pedido?</legend>
+                    {(["entrega", "retirada"] as const).map((modalidade) => (
+                      <label key={modalidade} className="flex min-h-11 items-center gap-2">
+                        <input
+                          type="checkbox"
+                          data-modalidade-criacao={modalidade}
+                          checked={modalidades.includes(modalidade)}
+                          // A última marcada não desmarca: pedido precisa de ao menos uma forma de chegar ao cliente.
+                          onChange={() => setModalidades((atuais) => alternarModalidade(atuais, modalidade))}
+                          className="h-5 w-5 accent-marca"
+                        />
+                        <span>{ROTULO_CAPACIDADE[modalidade]}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
                 {hibrida && (
                   <label className="mt-3 flex min-h-11 items-center gap-2 border-t border-borda pt-3">
                     <input type="checkbox" data-pergunta-hibrida checked={hibrido} onChange={(evento) => setHibrido(evento.target.checked)} className="h-5 w-5 accent-marca" />

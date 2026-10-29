@@ -22,6 +22,14 @@ export const statusPedido = pgEnum("status_pedido", [
 // Canal de origem do MESMO domínio Pedido (loja pública e app entram como novos valores).
 export const origemPedido = pgEnum("origem_pedido", ["conversa"]);
 
+/*
+ * MODALIDADE: como o pedido chega ao cliente. ENTREGA = destino (`destinos_pedido`), zona, frete e
+ * logística; RETIRADA = o cliente busca na empresa: sem destino, sem frete, sem entregador. Gravada na
+ * criação e nunca alterada (mudar as capacidades da empresa depois não reescreve pedido nenhum).
+ * Pedidos anteriores à coluna são entregas (o padrão garante isso).
+ */
+export const modalidadePedido = pgEnum("modalidade_pedido", ["entrega", "retirada"]);
+
 // O Jaa NÃO processa pagamento: o cliente informa como pretende pagar NA ENTREGA.
 export const formaPagamentoEntrega = pgEnum("forma_pagamento_entrega", ["dinheiro", "cartao"]);
 
@@ -47,6 +55,7 @@ export const pedidos = pgTable(
     // Conversa em que o pedido nasceu (null quando vier de outro canal no futuro).
     conversaId: uuid().references(() => conversas.id, { onDelete: "restrict" }),
     status: statusPedido().notNull().default("recebido"),
+    modalidade: modalidadePedido().notNull().default("entrega"),
     // Só existe no cancelamento (texto curto informado pela empresa); o cliente vê o motivo.
     motivoCancelamento: text(),
     formaPagamentoNaEntrega: formaPagamentoEntrega().notNull(),
@@ -113,6 +122,11 @@ export const pedidos = pgTable(
     check(
       "pedidos_motivo_por_status",
       sql`(${tabela.status}::text = 'cancelado') = (${tabela.motivoCancelamento} is not null) and (${tabela.motivoCancelamento} is null or char_length(${tabela.motivoCancelamento}) between 3 and 200)`,
+    ),
+    // Retirada não tem frete nem zona: o banco recusa "frete" em pedido que ninguém leva.
+    check(
+      "pedidos_retirada_sem_frete",
+      sql`${tabela.modalidade}::text <> 'retirada' or (${tabela.freteOriginalCentavos} = 0 and ${tabela.descontoFreteCentavos} = 0 and ${tabela.freteFinalCentavos} = 0 and ${tabela.zonaEntregaId} is null and ${tabela.zonaEntregaNome} is null)`,
     ),
     check("pedidos_conversa_por_origem", sql`${tabela.origem}::text <> 'conversa' or ${tabela.conversaId} is not null`),
   ],

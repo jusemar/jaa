@@ -498,6 +498,13 @@
       "when": 1793225833154,
       "tag": "0070_tipos_e_capacidades_empresa",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1793233853007,
+      "tag": "0071_modalidade_do_pedido",
+      "breakpoints": true
     }
   ]
 }

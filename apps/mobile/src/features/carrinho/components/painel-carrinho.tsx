@@ -1,14 +1,15 @@
-import { ROTULO_PAGAMENTO_ENTREGA, enderecoTemLocalizacaoConfirmada, formatarEnderecoResumido, type EnderecoCliente, type FormaPagamentoEntrega } from "@jaa/contratos";
+import { rotuloPagamento, enderecoTemLocalizacaoConfirmada, formatarEnderecoResumido, type EnderecoCliente, type FormaPagamentoEntrega, type ModalidadePedido } from "@jaa/contratos";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icone, type NomeIcone } from "@/components/ui/icone";
 import { Texto } from "@/components/ui/texto";
-import { Cores, Espaco, Raio } from "@/constants/theme";
+import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { ImagemProduto } from "@/features/catalogo/components/catalogo-apresentacao";
 import { formatarPrecoCentavos, interpretarPrecoDigitado } from "@/features/produtos/lib/precos";
 import { quantidadeTotal, totalCentavos, type Carrinho, type ItemCarrinho } from "../lib/carrinho";
 import { rotuloTaxaEntrega, type FreteEntrega } from "../lib/frete-entrega";
+import { fechamentoDoPedido, tituloDoPagamento, OPCOES_MODALIDADE, perguntarModalidade, rotuloAbaRecebimento } from "../lib/modalidade-checkout";
 
 /*
  * "SEU PEDIDO" — o painel da Web no formato de celular, onde ele ocupa a TELA (a conversa some e a seta
@@ -56,8 +57,15 @@ export function PainelCarrinho({
   aoConfirmar,
   aoFechar,
   aoLimpar,
+  modalidades = ["entrega"],
+  modalidade = "entrega",
+  aoEscolherModalidade,
 }: {
   carrinho: Carrinho;
+  // Como a empresa entrega (do servidor) e a escolha valendo — as mesmas regras da Web.
+  modalidades?: readonly ModalidadePedido[] | undefined;
+  modalidade?: ModalidadePedido | null | undefined;
+  aoEscolherModalidade?: ((modalidade: ModalidadePedido) => void) | undefined;
   endereco: EnderecoCliente | null;
   frete: FreteEntrega;
   enviando: boolean;
@@ -81,10 +89,12 @@ export function PainelCarrinho({
   const [trocoDigitado, setTrocoDigitado] = useState("");
   const [erroTroco, setErroTroco] = useState<string | null>(null);
   const subtotal = totalCentavos(carrinho);
-  // O total só existe com a taxa informada pelo servidor: sem ela não se soma nem se confirma.
-  const total = frete.estado === "atendido" ? subtotal + frete.freteCentavos : null;
+  // Entrega: o total só existe com a taxa informada pelo servidor. Retirada: não há taxa (total = subtotal).
+  const fechamento = fechamentoDoPedido(modalidade, subtotal, frete);
+  const total = fechamento.totalCentavos;
+  const destinoPronto = modalidade === "retirada" || (modalidade === "entrega" && endereco !== null && enderecoTemLocalizacaoConfirmada(endereco));
   const itens = quantidadeTotal(carrinho);
-  const podeConfirmar = !enviando && carrinho.itens.length > 0 && endereco !== null && enderecoTemLocalizacaoConfirmada(endereco) && total !== null;
+  const podeConfirmar = !enviando && carrinho.itens.length > 0 && destinoPronto && total !== null;
 
   function confirmar() {
     if (forma === "cartao" || !precisaTroco) {
@@ -110,7 +120,7 @@ export function PainelCarrinho({
         {(
           [
             ["itens", "Itens"],
-            ["entrega-pagamento", "Entrega e pagamento"],
+            ["entrega-pagamento", rotuloAbaRecebimento(modalidade)],
           ] as const
         ).map(([id, rotulo]) => {
           const ativa = aba === id;
@@ -146,7 +156,52 @@ export function PainelCarrinho({
 
         {aba === "entrega-pagamento" && (
           <>
+            {modalidades.length === 0 && (
+              <View style={estilos.secao}>
+                <Texto variante="pequeno" cor="aviso" accessibilityRole="alert">
+                  Esta empresa não recebe pedidos pelo Jaaa no momento.
+                </Texto>
+              </View>
+            )}
+            {/* COMO RECEBER antes de tudo: com duas modalidades a pessoa escolhe; com uma, ela já vale. */}
+            {perguntarModalidade(modalidades) && (
+              <View accessibilityRole="radiogroup" accessibilityLabel="Como você quer receber?" style={estilos.secao}>
+                <Texto variante="corpoForte">Como você quer receber?</Texto>
+                <View style={estilos.modalidades}>
+                  {OPCOES_MODALIDADE.filter((opcao) => modalidades.includes(opcao.modalidade)).map((opcao) => {
+                    const marcada = modalidade === opcao.modalidade;
+                    return (
+                      <Pressable
+                        key={opcao.modalidade}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: marcada }}
+                        onPress={() => aoEscolherModalidade?.(opcao.modalidade)}
+                        style={({ pressed }) => [estilos.modalidade, marcada && estilos.modalidadeMarcada, pressed && estilos.pressionado]}>
+                        <Texto variante="corpoForte">{opcao.titulo}</Texto>
+                        <Texto variante="mini" cor="conteudoSuave">
+                          {opcao.descricao}
+                        </Texto>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
+            {modalidade === "retirada" && (
+              <View accessibilityLabel="Retirada no local" style={estilos.secao}>
+                <Texto variante="corpoForte">Retirada no local</Texto>
+                <View style={estilos.endereco}>
+                  <Icone nome="loja" tamanho={16} cor="marca" />
+                  <Texto variante="pequeno" style={estilos.flex}>
+                    Você busca o pedido em {carrinho.empresa.nome}. Acompanhe aqui na conversa: quando ficar pronto, é só ir buscar.
+                  </Texto>
+                </View>
+              </View>
+            )}
+
             {/* ENTREGA antes do pagamento: pedido de entrega não existe sem endereço confirmado. */}
+            {modalidade === "entrega" && (
             <View accessibilityLabel="Entrega" style={estilos.secao}>
               <View style={estilos.tituloSecao}>
                 <Texto variante="corpoForte">Entrega</Texto>
@@ -188,9 +243,10 @@ export function PainelCarrinho({
                 </Texto>
               )}
             </View>
+            )}
 
-            <View accessibilityLabel="Pagamento na entrega" style={estilos.secao}>
-              <Texto variante="corpoForte">Pagamento na entrega</Texto>
+            <View accessibilityLabel={tituloDoPagamento(modalidade)} style={estilos.secao}>
+              <Texto variante="corpoForte">{tituloDoPagamento(modalidade)}</Texto>
               <View style={estilos.formas}>
                 {(["dinheiro", "cartao"] as const).map((opcao) => {
                   const marcada = forma === opcao;
@@ -206,7 +262,7 @@ export function PainelCarrinho({
                       style={[estilos.forma, marcada && estilos.formaMarcada]}>
                       <Radio marcado={marcada} />
                       <Icone nome={ICONE_PAGAMENTO[opcao]} tamanho={16} />
-                      <Texto variante={marcada ? "corpoMedio" : "corpo"}>{ROTULO_PAGAMENTO_ENTREGA[opcao]}</Texto>
+                      <Texto variante={marcada ? "corpoMedio" : "corpo"}>{rotuloPagamento(opcao, modalidade ?? "entrega")}</Texto>
                     </Pressable>
                   );
                 })}
@@ -287,14 +343,28 @@ export function PainelCarrinho({
                 {formatarPrecoCentavos(subtotal)}
               </Texto>
             </View>
-            <View style={estilos.linhaTotal}>
-              <Texto variante="pequeno" cor="conteudoSuave">
-                Taxa de entrega
-              </Texto>
-              <Texto variante={frete.estado === "atendido" && frete.freteCentavos === 0 ? "pequenoMedio" : "pequeno"} cor={frete.estado === "atendido" && frete.freteCentavos === 0 ? "marca" : "conteudoSuave"}>
-                {rotuloTaxaEntrega(frete)}
-              </Texto>
-            </View>
+            {fechamento.valorLinha === "frete" ? (
+              <View style={estilos.linhaTotal}>
+                <Texto variante="pequeno" cor="conteudoSuave">
+                  Taxa de entrega
+                </Texto>
+                <Texto variante={frete.estado === "atendido" && frete.freteCentavos === 0 ? "pequenoMedio" : "pequeno"} cor={frete.estado === "atendido" && frete.freteCentavos === 0 ? "marca" : "conteudoSuave"}>
+                  {rotuloTaxaEntrega(frete)}
+                </Texto>
+              </View>
+            ) : (
+              // Retirada: não há entrega, logo não há taxa — nem "grátis".
+              <View style={estilos.linhaTotal}>
+                <Texto variante="pequeno" cor="conteudoSuave">
+                  {fechamento.rotuloLinha}
+                </Texto>
+                {modalidade === null && (
+                  <Texto variante="pequeno" cor="conteudoSuave">
+                    Escolha como receber
+                  </Texto>
+                )}
+              </View>
+            )}
             <View style={[estilos.linhaTotal, estilos.total]}>
               <Texto variante="subtitulo">Total</Texto>
               <Texto variante="titulo" cor="marca" style={estilos.valorTotal}>
@@ -415,6 +485,9 @@ const estilos = StyleSheet.create({
   aba: { alignItems: "center", borderBottomColor: "transparent", borderBottomWidth: 2, flex: 1, justifyContent: "center", minHeight: 40, paddingHorizontal: Espaco.dois },
   abaAtiva: { borderBottomColor: Cores.marca },
   secao: { borderBottomColor: Cores.borda, borderBottomWidth: 1, gap: Espaco.tres, padding: Espaco.quatro },
+  modalidades: { flexDirection: "row", gap: Espaco.dois },
+  modalidade: { borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, flex: 1, gap: Espaco.meio, minHeight: ALTURA_TOQUE + 12, justifyContent: "center", paddingHorizontal: Espaco.tres, paddingVertical: Espaco.dois },
+  modalidadeMarcada: { backgroundColor: Cores.marcaSuave, borderColor: Cores.marca },
   semBorda: { borderBottomWidth: 0, gap: Espaco.dois },
   tituloSecao: { alignItems: "center", flexDirection: "row", gap: Espaco.dois, justifyContent: "space-between" },
   semi: { fontWeight: "600" },

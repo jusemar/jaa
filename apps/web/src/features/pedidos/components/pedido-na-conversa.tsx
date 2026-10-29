@@ -1,11 +1,12 @@
 "use client";
 
 import {
-  EXPLICACAO_STATUS_PEDIDO_CLIENTE,
-  ROTULO_PAGAMENTO_ENTREGA,
-  ROTULO_STATUS_PEDIDO_CLIENTE,
+  ROTULO_MODALIDADE_PEDIDO,
+  rotuloPagamento,
+  explicacaoStatusPedidoCliente,
   formatarCep,
   formatarEnderecoResumido,
+  rotuloStatusPedidoCliente,
   statusPedidoTerminal,
   trocoEsperadoCentavos,
   type Pedido,
@@ -72,7 +73,12 @@ function ResumoDoPedido({ resumo }: { resumo: ResumoPedido }) {
       </p>
       <dl className="flex flex-col gap-1.5 border-t border-borda pt-3">
         <Linha rotulo="Subtotal" valor={formatarPrecoCentavos(resumo.subtotalCentavos)} />
-        <Linha rotulo="Taxa de entrega" valor={resumo.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(resumo.freteFinalCentavos)} />
+        {resumo.modalidade === "retirada" ? (
+          // Retirada não tem entrega: nada de taxa nem de "grátis".
+          <Linha rotulo="Recebimento" valor={ROTULO_MODALIDADE_PEDIDO.retirada} />
+        ) : (
+          <Linha rotulo="Taxa de entrega" valor={resumo.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(resumo.freteFinalCentavos)} />
+        )}
         <div data-total-pedido className="mt-1 border-t border-borda pt-2.5">
           <Linha rotulo="Total" valor={formatarPrecoCentavos(resumo.totalCentavos)} forte />
         </div>
@@ -83,7 +89,7 @@ function ResumoDoPedido({ resumo }: { resumo: ResumoPedido }) {
               Pagamento
             </span>
           }
-          valor={ROTULO_PAGAMENTO_ENTREGA[resumo.formaPagamentoNaEntrega]}
+          valor={rotuloPagamento(resumo.formaPagamentoNaEntrega, resumo.modalidade)}
         />
         {resumo.trocoParaCentavos !== null && (
           <Linha rotulo="Troco para" valor={`${formatarPrecoCentavos(resumo.trocoParaCentavos)}${troco !== null && troco > 0 ? ` (levar ${formatarPrecoCentavos(troco)})` : ""}`} />
@@ -168,7 +174,7 @@ export function PedidoNaConversaApresentacao({
 }) {
   const terminal = statusPedidoTerminal(resumo.status);
   const cancelado = resumo.status === "cancelado";
-  const rotulo = ROTULO_STATUS_PEDIDO_CLIENTE[resumo.status];
+  const rotulo = rotuloStatusPedidoCliente(resumo.status, resumo.modalidade);
   // Na linha compacta, "Pedido #19 · Cancelado" (o rótulo completo repetiria a palavra "pedido").
   const rotuloCurto = cancelado ? "Cancelado" : rotulo;
 
@@ -239,7 +245,7 @@ export function PedidoNaConversaApresentacao({
             </div>
           </div>
           <p data-explicacao-status className="text-sm text-conteudo [overflow-wrap:anywhere]">
-            {EXPLICACAO_STATUS_PEDIDO_CLIENTE[resumo.status]}
+            {explicacaoStatusPedidoCliente(resumo.status, resumo.modalidade)}
           </p>
           {pedido?.motivoCancelamento && (
             <p data-motivo-cancelamento className="text-[13px] text-perigo [overflow-wrap:anywhere]">
@@ -252,9 +258,10 @@ export function PedidoNaConversaApresentacao({
           <div className="flex min-w-0 flex-col gap-3 @[30rem]:gap-4">
             <Cartao titulo="Acompanhamento" Icone={IconeRelogio}>
               {/* Os horários vêm do histórico real; enquanto o pedido completo carrega, as etapas já aparecem. */}
-              <TimelinePedido pedido={{ status: resumo.status, historico: pedido?.historico ?? [] }} visaoCliente />
+              <TimelinePedido pedido={{ status: resumo.status, historico: pedido?.historico ?? [], modalidade: resumo.modalidade }} visaoCliente />
             </Cartao>
-            {!terminal && entrega}
+            {/* Fila, entregador e mapa só existem na ENTREGA: na retirada o cliente é quem vai buscar. */}
+            {!terminal && resumo.modalidade === "entrega" && entrega}
           </div>
           <div className="flex min-w-0 flex-col gap-3 @[30rem]:gap-4">
             <ResumoDoPedido resumo={resumo} />

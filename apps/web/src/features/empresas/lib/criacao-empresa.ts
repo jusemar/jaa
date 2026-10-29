@@ -6,6 +6,7 @@ import {
   tipoDescricaoSchema,
   type CapacidadeEmpresa,
   type CriarEmpresaEntrada,
+  type ModalidadePedido,
   type TipoEmpresa,
 } from "@jaa/contratos";
 
@@ -25,9 +26,26 @@ export function perguntaHibrida(tipo: TipoEmpresa): { pergunta: string; capacida
   return acrescenta ? hibrida : null;
 }
 
-export function capacidadesDaEscolha(tipo: TipoEmpresa, hibrido: boolean): CapacidadeEmpresa[] {
+export function capacidadesDaEscolha(tipo: TipoEmpresa, hibrido: boolean, modalidades: readonly ModalidadePedido[] = ["entrega"]): CapacidadeEmpresa[] {
   const extras = hibrido ? (perguntaHibrida(tipo)?.capacidades ?? []) : [];
-  return capacidadesNaCriacao(tipo.capacidadesPadrao, extras);
+  return capacidadesNaCriacao(tipo.capacidadesPadrao, extras, modalidades);
+}
+
+/*
+ * "Como o cliente recebe o pedido?" só existe quando a empresa vai receber pedidos. A entrega vem
+ * marcada (o de sempre); a retirada é escolha explícita — os tipos não a trazem sozinhos.
+ */
+export function perguntaModalidades(tipo: TipoEmpresa, hibrido: boolean): boolean {
+  return capacidadesDaEscolha(tipo, hibrido).includes("pedidos");
+}
+
+export const MODALIDADES_INICIAIS: readonly ModalidadePedido[] = ["entrega"];
+
+/** Marca/desmarca uma modalidade sem deixar nenhuma (pedido precisa de ao menos uma). */
+export function alternarModalidade(atuais: readonly ModalidadePedido[], modalidade: ModalidadePedido): ModalidadePedido[] {
+  if (!atuais.includes(modalidade)) return [...atuais, modalidade].sort();
+  const restantes = atuais.filter((item) => item !== modalidade);
+  return restantes.length > 0 ? restantes : [...atuais];
 }
 
 /** "O que você vai usar", em linguagem de quem usa; o que ainda não tem tela aparece como "em breve". */
@@ -44,13 +62,17 @@ export function erroDaDescricao(tipo: TipoEmpresa, descricao: string): string | 
 
 export function entradaDeCriacao(
   dados: { nome: string; nomeUsuario: string; slug: string },
-  escolha: { tipo: TipoEmpresa; descricao: string; hibrido: boolean },
+  escolha: { tipo: TipoEmpresa; descricao: string; hibrido: boolean; modalidades?: readonly ModalidadePedido[] },
 ): CriarEmpresaEntrada {
   const extras = escolha.hibrido ? [...(perguntaHibrida(escolha.tipo)?.capacidades ?? [])] : [];
+  const modalidades = escolha.modalidades ?? MODALIDADES_INICIAIS;
+  // Só a escolha diferente do padrão viaja (entrega sozinha é o que o servidor já faz sem o campo).
+  const enviaModalidades = perguntaModalidades(escolha.tipo, escolha.hibrido) && !(modalidades.length === 1 && modalidades[0] === "entrega");
   return {
     ...dados,
     tipoEmpresaId: escolha.tipo.id,
     ...(escolha.tipo.exigeDescricao ? { tipoDescricao: escolha.descricao } : {}),
     ...(extras.length > 0 ? { capacidadesExtras: extras } : {}),
+    ...(enviaModalidades ? { modalidades: [...modalidades] } : {}),
   };
 }

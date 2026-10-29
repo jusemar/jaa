@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ID_TIPO_EMPRESA, type TipoEmpresa } from "@jaa/contratos";
-import { capacidadesDaEscolha, entradaDeCriacao, erroDaDescricao, itensDoQueVaiUsar, perguntaHibrida } from "./criacao-empresa.ts";
+import { alternarModalidade, capacidadesDaEscolha, entradaDeCriacao, erroDaDescricao, itensDoQueVaiUsar, perguntaHibrida, perguntaModalidades } from "./criacao-empresa.ts";
 
 const tipo = (codigo: keyof typeof ID_TIPO_EMPRESA, segmento: TipoEmpresa["segmento"], capacidadesPadrao: TipoEmpresa["capacidadesPadrao"], exigeDescricao = false): TipoEmpresa => ({
   id: ID_TIPO_EMPRESA[codigo],
@@ -52,5 +52,25 @@ describe("criar empresa: segmento → tipo → o que vai usar", () => {
       capacidadesExtras: ["agenda"],
     });
     assert.deepEqual(entradaDeCriacao({ nome: "P", nomeUsuario: "p", slug: "p-p" }, { tipo: pizzaria, descricao: "x", hibrido: false }), { nome: "P", nomeUsuario: "p", slug: "p-p", tipoEmpresaId: ID_TIPO_EMPRESA.pizzaria });
+  });
+});
+
+describe("criar empresa: como o cliente recebe o pedido", () => {
+  it("só pergunta quando haverá pedidos; entrega vem marcada; nunca fica sem nenhuma", () => {
+    assert.equal(perguntaModalidades(pizzaria, false), true);
+    assert.equal(perguntaModalidades(salao, false), false);
+    assert.equal(perguntaModalidades(salao, true), true);
+    assert.deepEqual(alternarModalidade(["entrega"], "retirada"), ["entrega", "retirada"]);
+    assert.deepEqual(alternarModalidade(["entrega", "retirada"], "entrega"), ["retirada"]);
+    assert.deepEqual(alternarModalidade(["retirada"], "retirada"), ["retirada"]);
+  });
+
+  it("só retirada troca a entrega; a entrada leva as modalidades só quando diferem do padrão", () => {
+    assert.deepEqual(capacidadesDaEscolha(pizzaria, false, ["retirada"]), ["catalogo", "pedidos", "opcoes_produto", "retirada"]);
+    assert.deepEqual(itensDoQueVaiUsar(capacidadesDaEscolha(pizzaria, false, ["entrega", "retirada"])).map((item) => item.rotulo).slice(-2), ["Entrega", "Retirada no local"]);
+    const dados = { nome: "P", nomeUsuario: "p", slug: "p-p" };
+    assert.equal(entradaDeCriacao(dados, { tipo: pizzaria, descricao: "", hibrido: false, modalidades: ["entrega"] }).modalidades, undefined);
+    assert.deepEqual(entradaDeCriacao(dados, { tipo: pizzaria, descricao: "", hibrido: false, modalidades: ["retirada"] }).modalidades, ["retirada"]);
+    assert.equal(entradaDeCriacao(dados, { tipo: salao, descricao: "", hibrido: false, modalidades: ["retirada"] }).modalidades, undefined);
   });
 });

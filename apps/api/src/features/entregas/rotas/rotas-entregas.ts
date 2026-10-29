@@ -477,6 +477,11 @@ export function registrarRotasEntregas(
             mensagem:
               "O pedido precisa estar pronto (ou já em entrega) para ter entregador.",
           });
+        case "pedido-de-retirada":
+          return responder(resposta, 409, {
+            codigo: "MODALIDADE_INDISPONIVEL",
+            mensagem: "Este pedido é de retirada no local: o cliente vem buscar, não há entregador.",
+          });
         case "pedido-em-saida":
           return responder(resposta, 409, {
             codigo: "SAIDA_EM_ANDAMENTO",

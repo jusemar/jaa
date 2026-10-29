@@ -10,8 +10,8 @@ import * as z from "zod";
  * navegação, nos clientes.
  */
 
-// Mantido em sincronia com o enum `capacidade_empresa` (migration 0070).
-export const CAPACIDADES_EMPRESA = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda", "equipe"] as const;
+// Mantido em sincronia com o enum `capacidade_empresa` (migrations 0070 e 0071).
+export const CAPACIDADES_EMPRESA = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"] as const;
 
 export const capacidadeEmpresaSchema = z.enum(CAPACIDADES_EMPRESA);
 
@@ -19,21 +19,35 @@ export type CapacidadeEmpresa = z.infer<typeof capacidadeEmpresaSchema>;
 
 /*
  * DEPENDÊNCIAS: a capacidade só existe com as que ela exige. Mantido em sincronia com a função
- * `jaa_capacidades_empresa_coerentes` (migration 0070), que confere o mesmo no COMMIT.
+ * `capacidades_empresa_verificar_dependencias` (migration 0071), que confere o mesmo no COMMIT.
  *
- * pedidos ⇄ entrega andam JUNTOS enquanto não existe retirada: hoje todo pedido exige endereço de
- * entrega confirmado e só sai para entrega com entregador atribuído (área Logística). Pedido sem
- * entrega ficaria preso em "pronto". Quando a retirada existir, `pedidos` deixa de exigir `entrega`.
+ * MODALIDADES DO PEDIDO (`entrega`, `retirada`) são independentes entre si: cada uma exige `pedidos`,
+ * e `pedidos` exige AO MENOS UMA delas (pedido sem modalidade não teria como chegar ao cliente).
+ * Quando só se pede `pedidos`, a modalidade padrão é a entrega — o comportamento de sempre.
  */
 export const DEPENDENCIAS_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, readonly CapacidadeEmpresa[]>> = {
   catalogo: [],
-  pedidos: ["catalogo", "entrega"],
+  pedidos: ["catalogo"],
   opcoes_produto: ["catalogo"],
   programacao_semanal: ["opcoes_produto"],
   entrega: ["pedidos"],
+  retirada: ["pedidos"],
   agenda: [],
   equipe: ["agenda"],
 };
+
+// Como o pedido chega ao cliente. Também é a lista das capacidades que `pedidos` exige (ao menos uma).
+export const MODALIDADES_PEDIDO = ["entrega", "retirada"] as const satisfies readonly CapacidadeEmpresa[];
+
+export type ModalidadePedido = (typeof MODALIDADES_PEDIDO)[number];
+
+const ehModalidade = (capacidade: CapacidadeEmpresa): capacidade is ModalidadePedido => (MODALIDADES_PEDIDO as readonly CapacidadeEmpresa[]).includes(capacidade);
+
+/** As modalidades de pedido que a empresa oferece, pelas capacidades dela. */
+export function modalidadesDaEmpresa(capacidades: readonly CapacidadeEmpresa[]): ModalidadePedido[] {
+  if (!capacidades.includes("pedidos")) return [];
+  return MODALIDADES_PEDIDO.filter((modalidade) => capacidades.includes(modalidade));
+}
 
 const ORDEM_CAPACIDADE = new Map(CAPACIDADES_EMPRESA.map((capacidade, posicao) => [capacidade, posicao]));
 
@@ -41,7 +55,7 @@ export function ordenarCapacidades(capacidades: Iterable<CapacidadeEmpresa>): Ca
   return [...new Set(capacidades)].sort((a, b) => (ORDEM_CAPACIDADE.get(a) ?? 0) - (ORDEM_CAPACIDADE.get(b) ?? 0));
 }
 
-/** As capacidades pedidas + tudo de que elas dependem (transitivamente). */
+/** As capacidades pedidas + tudo de que elas dependem (transitivamente); `pedidos` sem modalidade ganha a entrega. */
 export function comDependencias(capacidades: Iterable<CapacidadeEmpresa>): CapacidadeEmpresa[] {
   const resultado = new Set<CapacidadeEmpresa>();
   const pendentes = [...capacidades];
@@ -51,29 +65,30 @@ export function comDependencias(capacidades: Iterable<CapacidadeEmpresa>): Capac
     resultado.add(capacidade);
     pendentes.push(...DEPENDENCIAS_CAPACIDADE[capacidade]);
   }
+  if (resultado.has("pedidos") && !MODALIDADES_PEDIDO.some((modalidade) => resultado.has(modalidade))) resultado.add("entrega");
   return ordenarCapacidades(resultado);
 }
 
-/** Dependências que faltam no conjunto (vazio = coerente). */
+/** Dependências que faltam no conjunto (vazio = coerente). `pedidos` sem modalidade acusa a falta da entrega. */
 export function dependenciasFaltando(capacidades: readonly CapacidadeEmpresa[]): CapacidadeEmpresa[] {
   const tem = new Set(capacidades);
-  return ordenarCapacidades(capacidades.flatMap((capacidade) => DEPENDENCIAS_CAPACIDADE[capacidade].filter((dependencia) => !tem.has(dependencia))));
-}
-
-/** Capacidades que ligam e desligam JUNTO com esta (dependência mútua, como pedidos ⇄ entrega). */
-export function grupoDaCapacidade(capacidade: CapacidadeEmpresa): CapacidadeEmpresa[] {
-  return ordenarCapacidades(comDependencias([capacidade]).filter((outra) => comDependencias([outra]).includes(capacidade)));
+  const faltando = capacidades.flatMap((capacidade) => DEPENDENCIAS_CAPACIDADE[capacidade].filter((dependencia) => !tem.has(dependencia)));
+  if (tem.has("pedidos") && !MODALIDADES_PEDIDO.some((modalidade) => tem.has(modalidade))) faltando.push("entrega");
+  return ordenarCapacidades(faltando);
 }
 
 /**
- * DESATIVAR: sai a capacidade com o seu grupo; o que sobrar não pode depender do que saiu. Devolve as
- * capacidades que ficariam órfãs (vazio = pode desativar) e o que efetivamente sai.
+ * DESATIVAR: sai a capacidade e o que perde o sentido com ela — `pedidos` leva as modalidades; a
+ * ÚLTIMA modalidade leva `pedidos` (pedido sem modalidade não existe). O que sobrar não pode depender
+ * do que saiu. Devolve as capacidades que ficariam órfãs (vazio = pode desativar) e o que sai.
  */
 export function planejarDesativacao(atuais: readonly CapacidadeEmpresa[], capacidade: CapacidadeEmpresa): { saem: CapacidadeEmpresa[]; bloqueadaPor: CapacidadeEmpresa[] } {
-  const saem = grupoDaCapacidade(capacidade).filter((item) => atuais.includes(item));
-  const ficam = atuais.filter((item) => !saem.includes(item));
-  const bloqueadaPor = ordenarCapacidades(ficam.filter((item) => DEPENDENCIAS_CAPACIDADE[item].some((dependencia) => saem.includes(dependencia))));
-  return { saem, bloqueadaPor };
+  const saem = new Set<CapacidadeEmpresa>(atuais.includes(capacidade) ? [capacidade] : []);
+  if (capacidade === "pedidos") for (const modalidade of MODALIDADES_PEDIDO) if (atuais.includes(modalidade)) saem.add(modalidade);
+  if (ehModalidade(capacidade) && atuais.includes("pedidos") && !MODALIDADES_PEDIDO.some((outra) => outra !== capacidade && atuais.includes(outra))) saem.add("pedidos");
+  const ficam = atuais.filter((item) => !saem.has(item));
+  const bloqueadaPor = ordenarCapacidades(ficam.filter((item) => DEPENDENCIAS_CAPACIDADE[item].some((dependencia) => saem.has(dependencia))));
+  return { saem: ordenarCapacidades(saem), bloqueadaPor };
 }
 
 /*
@@ -83,7 +98,7 @@ export function planejarDesativacao(atuais: readonly CapacidadeEmpresa[], capaci
 export const CAPACIDADES_SEM_TIPO: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"];
 
 // Capacidades que já têm tela própria. `equipe` fica só no modelo até a fase do vínculo profissional ↔ empresa.
-export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"];
+export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda"];
 
 // Linguagem de quem usa (criação e "Recursos da empresa"); nunca o nome técnico.
 export const ROTULO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
@@ -92,6 +107,7 @@ export const ROTULO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
   opcoes_produto: "Adicionais e opções",
   programacao_semanal: "Opções por dia da semana",
   entrega: "Entrega",
+  retirada: "Retirada no local",
   agenda: "Serviços e agenda",
   equipe: "Equipe de profissionais",
 };
@@ -101,7 +117,8 @@ export const DESCRICAO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> =
   pedidos: "O cliente faz o pedido pela conversa.",
   opcoes_produto: "Tamanhos, sabores, adicionais e “monte o seu”.",
   programacao_semanal: "Opções diferentes a cada dia, como o prato do dia.",
-  entrega: "Entregadores, saídas e zonas de entrega.",
+  entrega: "No endereço do cliente: entregadores, saídas e zonas.",
+  retirada: "O cliente busca o pedido no seu estabelecimento.",
   agenda: "Horários marcados para os seus serviços.",
   equipe: "Profissionais da equipe com agenda própria (em breve).",
 };
@@ -179,11 +196,24 @@ export type TipoDaEmpresa = z.infer<typeof tipoDaEmpresaSchema>;
  * Capacidades a gravar na CRIAÇÃO: as padrão do tipo + as extras que a pessoa marcou (pergunta
  * híbrida), fechadas pelas dependências. Sem tipo = `CAPACIDADES_SEM_TIPO`. É a mesma conta no
  * servidor (que grava) e na tela (que mostra "O que você vai usar").
+ *
+ * `modalidades` (só quando a empresa terá pedidos): "Como o cliente recebe?" — substitui a entrega
+ * padrão pelo que a pessoa marcou (entrega, retirada ou as duas). Os tipos NÃO trazem retirada por
+ * padrão: ela é sempre escolha explícita de quem cria, para nenhuma empresa receber cliente no balcão
+ * sem saber.
  */
-export function capacidadesNaCriacao(padrao: readonly CapacidadeEmpresa[] | null, extras: readonly CapacidadeEmpresa[] = []): CapacidadeEmpresa[] {
+export function capacidadesNaCriacao(
+  padrao: readonly CapacidadeEmpresa[] | null,
+  extras: readonly CapacidadeEmpresa[] = [],
+  modalidades?: readonly ModalidadePedido[],
+): CapacidadeEmpresa[] {
   if (padrao === null) return comDependencias(CAPACIDADES_SEM_TIPO);
-  return comDependencias([...padrao, ...extras]);
+  const base = comDependencias([...padrao, ...extras]);
+  if (!modalidades || modalidades.length === 0 || !base.includes("pedidos")) return base;
+  return comDependencias([...base.filter((capacidade) => !ehModalidade(capacidade)), ...modalidades]);
 }
+
+export const modalidadePedidoSchema = z.enum(MODALIDADES_PEDIDO);
 
 // Entrada da troca de tipo: só ACRESCENTA as padrão do novo tipo; nunca remove capacidade.
 export const definirTipoEmpresaEntradaSchema = z.object({

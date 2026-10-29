@@ -80,6 +80,7 @@ import {
 } from "@/features/carrinho/components/painel-carrinho";
 import { EtapaEnderecoEntrega } from "@/features/enderecos/components/etapa-endereco-entrega";
 import { useCarrinho } from "@/features/carrinho/hooks/use-carrinho";
+import { useModalidadePedido } from "@/features/carrinho/hooks/use-modalidade-pedido";
 import { useFreteEntrega } from "@/features/carrinho/hooks/use-frete-entrega";
 import {
   escolhasDaMontagem,
@@ -893,6 +894,8 @@ export function ConversaTecnica({
    */
   const { funcionamento: funcionamentoDaEmpresa, atualizar: atualizarFuncionamento } = useFuncionamento(carrinho ? conversa.outraIdentidade.identidadeId : null);
   const motivoDoBloqueio = funcionamentoDaEmpresa && !funcionamentoDaEmpresa.estado.abertoAgora ? funcionamentoDaEmpresa.estado.aviso : null;
+  // Entrega, retirada ou as duas (do servidor) e a escolha da pessoa — antes de endereço e taxa.
+  const { modalidades, modalidade, escolher: escolherModalidade, atualizar: atualizarModalidades } = useModalidadePedido(carrinho ? conversa.outraIdentidade.identidadeId : null);
   const bloqueioDoPedido = motivoDoBloqueio
     ? {
         motivo: motivoDoBloqueio,
@@ -904,19 +907,20 @@ export function ConversaTecnica({
     : undefined;
 
   async function confirmarPedido(confirmacao: ConfirmacaoPedido) {
-    if (!carrinho) return;
-    // Pedido de entrega não é criado sem destino; o servidor confere de novo.
-    if (!enderecoEntrega) {
+    if (!carrinho || !modalidade) return;
+    // Pedido de ENTREGA não é criado sem destino; o servidor confere de novo. Retirada não tem destino.
+    if (modalidade === "entrega" && !enderecoEntrega) {
       setEscolhendoEndereco(true);
       return;
     }
-    // Sem taxa informada pelo servidor (consultando ou fora da área), não há o que confirmar.
-    if (freteEntrega.estado !== "atendido") return;
+    // Entrega sem taxa informada pelo servidor (consultando ou fora da área): não há o que confirmar.
+    if (modalidade === "entrega" && freteEntrega.estado !== "atendido") return;
+    const destino = modalidade === "entrega" && enderecoEntrega ? ({ modalidade: "entrega", enderecoId: enderecoEntrega.id } as const) : ({ modalidade: "retirada" } as const);
     const itens = itensParaPedido(carrinho);
     const assinatura = JSON.stringify({
       itens,
       confirmacao,
-      enderecoId: enderecoEntrega.id,
+      destino,
     });
     // Mesmo conteúdo = mesma tentativa: um reenvio após falha de rede não cria um segundo pedido.
     const tentativa =
@@ -931,7 +935,7 @@ export function ConversaTecnica({
         idCliente: tentativa.idCliente,
         empresaIdentidadeId: conversa.outraIdentidade.identidadeId,
         conversaId: conversa.id,
-        enderecoId: enderecoEntrega.id,
+        ...destino,
         itens,
         pagamento:
           confirmacao.forma === "dinheiro"
@@ -946,6 +950,8 @@ export function ConversaTecnica({
       if (!resultado.ok) {
         // A empresa fechou entre montar e confirmar: nada foi criado e o carrinho fica como está.
         if (resultado.codigo === "EMPRESA_FECHADA") atualizarFuncionamento();
+        // A empresa mudou o que oferece (ex.: parou de entregar): a escolha é refeita com o que vale agora.
+        if (resultado.codigo === "MODALIDADE_INDISPONIVEL") atualizarModalidades();
         // Falha de rede/servidor: mantém a tentativa para reenviar com o mesmo idCliente.
         setErroPedido(
           resultado.status === 0 || resultado.status >= 500
@@ -1261,6 +1267,9 @@ export function ConversaTecnica({
                 enviando={enviandoPedido}
                 erro={erroPedido}
                 bloqueio={bloqueioDoPedido}
+                {...(modalidades ? { modalidades } : {})}
+                modalidade={modalidade}
+                aoEscolherModalidade={escolherModalidade}
                 aoAlterarQuantidade={alterarQuantidade}
                 aoRemover={remover}
                 aoTrocarEndereco={() => setEscolhendoEndereco(true)}

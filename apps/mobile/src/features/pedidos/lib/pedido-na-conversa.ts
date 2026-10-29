@@ -1,4 +1,4 @@
-import { ROTULO_STATUS_PEDIDO_CLIENTE, statusPedidoTerminal, type AcompanhamentoPedido, type ResumoPedido, type StatusPedido } from "@jaa/contratos";
+import { rotuloStatusPedidoCliente, statusPedidoTerminal, type AcompanhamentoPedido, type ModalidadePedido, type ResumoPedido, type StatusPedido } from "@jaa/contratos";
 
 /*
  * O PEDIDO DO CLIENTE DENTRO DA CONVERSA — as regras, sem tela (o componente está em
@@ -34,7 +34,7 @@ export const rotuloDeItens = (quantidade: number) => `${quantidade} ${quantidade
 export const principaisItens = (resumo: Pick<ResumoPedido, "itens">) => resumo.itens.map((item) => `${item.quantidade}x ${item.nomeProduto}`).join(", ");
 
 /** Na linha compacta: "Entregue" / "Cancelado" (o rótulo completo repetiria a palavra "pedido"). */
-export const rotuloCompacto = (status: StatusPedido) => (status === "cancelado" ? "Cancelado" : ROTULO_STATUS_PEDIDO_CLIENTE[status]);
+export const rotuloCompacto = (status: StatusPedido, modalidade: ModalidadePedido = "entrega") => (status === "cancelado" ? "Cancelado" : rotuloStatusPedidoCliente(status, modalidade));
 
 // Criados a cada uso: um formatador guardado no módulo manteria o fuso antigo do aparelho.
 export const dataDoPedido = (iso: string) => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso));

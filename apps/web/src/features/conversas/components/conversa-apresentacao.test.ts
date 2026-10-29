@@ -216,6 +216,7 @@ describe("mensagem de pedido no balão", () => {
       id: "dddddddd-0000-4000-8000-000000000000",
       numero: 9,
       status: "recebido",
+      modalidade: "entrega",
       formaPagamentoNaEntrega: "dinheiro",
       trocoParaCentavos: null,
       subtotalCentavos: 9180,

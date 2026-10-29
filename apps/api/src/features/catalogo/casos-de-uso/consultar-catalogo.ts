@@ -1,10 +1,11 @@
 import type { Banco } from "@jaa/banco";
-import { diaOperacionalDaEmpresa, type FuncionamentoPublico } from "@jaa/contratos";
+import { diaOperacionalDaEmpresa, modalidadesDaEmpresa, type FuncionamentoPublico, type ModalidadePedido } from "@jaa/contratos";
 import { consultarFuncionamentoPublico } from "../../empresas/casos-de-uso/funcionamento.js";
 import { listarCategorias, type CategoriaComContagem } from "../../produtos/repositorios/repositorio-categorias.js";
 import { idsDeProdutosPersonalizaveis, listarGruposDisponiveisDoProduto, type GrupoComOpcoes } from "../../produtos/repositorios/repositorio-personalizacao.js";
 import { buscarProdutoDisponivelDaEmpresa, listarProdutosDisponiveisDaEmpresa, type ProdutoRegistro } from "../../produtos/repositorios/repositorio-produtos.js";
 import { buscarEmpresaPublicaPorIdentidade, type EmpresaPublicaRegistro } from "../repositorios/repositorio-empresas-publicas.js";
+import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 
 /*
  * Catálogo para CLIENTE (chat, app e futura /loja/<slug>), sem nenhuma autorização administrativa:
@@ -30,14 +31,22 @@ export async function consultarCatalogo(
   // Instante da consulta (o relógio do SERVIDOR). Parâmetro só para o teste fixar o dia.
   agora: Date = new Date(),
 ): Promise<
-  | { tipo: "catalogo"; empresa: EmpresaPublicaRegistro; categorias: CategoriaComContagem[]; produtos: ProdutoRegistro[]; personalizaveis: Set<string>; funcionamento: FuncionamentoPublico }
+  | {
+      tipo: "catalogo";
+      empresa: EmpresaPublicaRegistro;
+      categorias: CategoriaComContagem[];
+      produtos: ProdutoRegistro[];
+      personalizaveis: Set<string>;
+      funcionamento: FuncionamentoPublico;
+      modalidades: ModalidadePedido[];
+    }
   | { tipo: "empresa-nao-encontrada" }
 > {
   const empresa = await buscarEmpresaPublicaPorIdentidade(banco, identidadeId);
   if (!empresa) return { tipo: "empresa-nao-encontrada" };
 
   const produtos = await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId);
-  const [categorias, personalizaveis, funcionamento] = await Promise.all([
+  const [categorias, personalizaveis, funcionamento, capacidades] = await Promise.all([
     listarCategorias(banco, empresa.empresaId),
     idsDeProdutosPersonalizaveis(
       banco,
@@ -48,8 +57,10 @@ export async function consultarCatalogo(
     ),
     // Aberta ou fechada AGORA: a mesma regra que a criação do pedido aplica.
     funcionamentoDe(banco, empresa.empresaId, agora),
+    // Como a empresa entrega os pedidos (entrega/retirada): a mesma regra que a criação do pedido aplica.
+    capacidadesDaEmpresa(banco, empresa.empresaId),
   ]);
-  return { tipo: "catalogo", empresa, categorias, produtos, personalizaveis, funcionamento };
+  return { tipo: "catalogo", empresa, categorias, produtos, personalizaveis, funcionamento, modalidades: modalidadesDaEmpresa(capacidades) };
 }
 
 export async function consultarProdutoDoCatalogo(

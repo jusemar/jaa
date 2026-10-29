@@ -3,6 +3,7 @@ import { empresaPublicaSchema } from "../catalogo/catalogo-publico.ts";
 import { coordenadasSchema, ufSchema } from "../enderecos/endereco.ts";
 import { participanteConversaSchema } from "../conversas/conversa.ts";
 import { eventoStatusPedidoSchema, statusPedidoSchema } from "./status-pedido.ts";
+import { modalidadePedidoSchema, type ModalidadePedido } from "../empresas/tipos-empresa.ts";
 import { MAXIMO_ESCOLHAS_POR_GRUPO, MAXIMO_GRUPOS_POR_PRODUTO } from "../produtos/personalizacao.ts";
 
 /*
@@ -27,6 +28,12 @@ export const ROTULO_PAGAMENTO_ENTREGA: Record<FormaPagamentoEntrega, string> = {
   dinheiro: "Dinheiro na entrega",
   cartao: "Cartão na entrega",
 };
+
+// O pagamento é presencial nas duas modalidades: na entrega, ou no balcão quando o cliente retira.
+export function rotuloPagamento(forma: FormaPagamentoEntrega, modalidade: ModalidadePedido = "entrega"): string {
+  if (modalidade === "retirada") return forma === "dinheiro" ? "Dinheiro na retirada" : "Cartão na retirada";
+  return ROTULO_PAGAMENTO_ENTREGA[forma];
+}
 
 const centavosPositivos = z.number().int().min(1).max(TOTAL_MAXIMO_PEDIDO_CENTAVOS);
 
@@ -89,18 +96,30 @@ export const itemPedidoEntradaSchema = z.object({
  * Criação do pedido. A identidade do CLIENTE vem da sessão (identidade atuante), nunca do corpo.
  * `idCliente` é a chave de idempotência da tentativa: confirmar duas vezes devolve o MESMO pedido.
  * Todos os itens precisam ser da empresa informada (o servidor confere; o banco também).
+ *
+ * MODALIDADE: `entrega` (padrão — é o que um cliente antigo, sem o campo, sempre mandou) exige o
+ * endereço; `retirada` NÃO aceita endereço nenhum (o objeto é estrito: retirada com `enderecoId` é
+ * recusada, em vez de o servidor adivinhar qual das duas a pessoa queria). Frete nunca vem do cliente.
  */
-export const criarPedidoEntradaSchema = z.object({
+const camposComunsDoPedido = {
   idCliente: z.uuid(),
-  // Endereço de entrega ESCOLHIDO entre os do próprio cliente; o servidor confere dono e confirmação
-  // e copia o snapshot do banco. O navegador nunca envia o endereço nem as coordenadas do pedido.
-  enderecoId: z.uuid(),
   // Empresa pela sua identidade pública (a mesma da conversa e do catálogo).
   empresaIdentidadeId: z.uuid(),
   conversaId: z.uuid(),
   itens: z.array(itemPedidoEntradaSchema).min(1, "Adicione ao menos um produto.").max(MAXIMO_ITENS_POR_PEDIDO),
   pagamento: pagamentoNaEntregaEntradaSchema,
-});
+};
+
+export const criarPedidoEntradaSchema = z.union([
+  z.object({ ...camposComunsDoPedido, modalidade: z.literal("retirada") }).strict(),
+  z.object({
+    ...camposComunsDoPedido,
+    modalidade: z.literal("entrega").default("entrega"),
+    // Endereço de entrega ESCOLHIDO entre os do próprio cliente; o servidor confere dono e confirmação
+    // e copia o snapshot do banco. O navegador nunca envia o endereço nem as coordenadas do pedido.
+    enderecoId: z.uuid(),
+  }),
+]);
 
 export type CriarPedidoEntrada = z.input<typeof criarPedidoEntradaSchema>;
 
@@ -166,6 +185,8 @@ export const pedidoSchema = z.object({
   // Dados públicos do cliente (a empresa precisa saber de quem é o pedido).
   cliente: participanteConversaSchema,
   status: statusPedidoSchema,
+  // Como o pedido chega ao cliente, gravado na criação (histórico: mudar as capacidades depois não o altera).
+  modalidade: modalidadePedidoSchema,
   // Preenchido só quando a empresa cancela (o cliente vê o motivo; nunca quem operou).
   motivoCancelamento: z.string().nullable(),
   formaPagamentoNaEntrega: formaPagamentoEntregaSchema,
@@ -182,7 +203,7 @@ export const pedidoSchema = z.object({
   zonaEntregaId: z.uuid().nullable(),
   zonaEntregaNome: z.string().nullable(),
   itens: z.array(itemPedidoSchema).min(1),
-  // null só em pedidos criados antes desta etapa (legados), nunca em pedidos novos de entrega.
+  // null em pedidos de RETIRADA (não há destino) e nos legados anteriores ao endereço; nunca em entrega nova.
   destino: destinoPedidoSchema.nullable(),
   // Append-only, em ordem cronológica: só o que REALMENTE aconteceu (começa em "recebido").
   historico: z.array(eventoStatusPedidoSchema).min(1),
@@ -197,6 +218,7 @@ export const resumoPedidoSchema = z.object({
   id: z.uuid(),
   numero: z.number().int().positive(),
   status: statusPedidoSchema,
+  modalidade: modalidadePedidoSchema,
   formaPagamentoNaEntrega: formaPagamentoEntregaSchema,
   trocoParaCentavos: z.number().int().nullable(),
   // total = subtotal + freteFinal (o card mostra itens, taxa de entrega e total sem recalcular nada).

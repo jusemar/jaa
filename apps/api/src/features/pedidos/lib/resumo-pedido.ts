@@ -8,6 +8,7 @@ export function montarResumoPedido({ pedido, itens }: PedidoComItensRegistro): R
     id: pedido.id,
     numero: pedido.numero,
     status: pedido.status,
+    modalidade: pedido.modalidade,
     formaPagamentoNaEntrega: pedido.formaPagamentoNaEntrega,
     trocoParaCentavos: pedido.trocoParaCentavos,
     subtotalCentavos: pedido.subtotalCentavos,

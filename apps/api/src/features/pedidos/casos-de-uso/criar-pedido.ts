@@ -3,7 +3,9 @@ import {
   calcularFuncionamento,
   diaOperacionalDaEmpresa,
   enderecoTemLocalizacaoConfirmada,
+  modalidadesDaEmpresa,
   type FormaPagamentoEntrega,
+  type ModalidadePedido,
 } from "@jaa/contratos";
 import { garantirContato } from "../../contatos/repositorios/repositorio-contatos.js";
 import { buscarEndereco } from "../../enderecos/repositorios/repositorio-enderecos.js";
@@ -28,7 +30,7 @@ import {
   inserirPedidoComItens,
   type PedidoComItensRegistro,
 } from "../repositorios/repositorio-pedidos.js";
-import { empresaTemCapacidade } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
+import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 
 type ResultadoCriarPedido =
   | {
@@ -42,6 +44,8 @@ type ResultadoCriarPedido =
   | { tipo: "empresa-fechada"; mensagem: string }
   // A empresa não tem a capacidade `pedidos` (só vitrine, ou desligou os pedidos).
   | { tipo: "pedidos-desabilitados" }
+  // A empresa não oferece a modalidade pedida (ex.: retirada numa empresa que só entrega).
+  | { tipo: "modalidade-indisponivel"; modalidade: ModalidadePedido }
   | { tipo: "itens-invalidos" }
   | { tipo: "escolhas-invalidas"; mensagem: string }
   | { tipo: "endereco-nao-encontrado" }
@@ -50,11 +54,10 @@ type ResultadoCriarPedido =
   | { tipo: "pagamento-invalido" }
   | { tipo: "id-cliente-reutilizado" };
 
-interface EntradaPedido {
+interface ComumDoPedido {
   idCliente: string;
   empresaIdentidadeId: string;
   conversaId: string;
-  enderecoId: string;
   itens: Array<{ produtoId: string; quantidade: number; opcaoIds?: readonly string[] | undefined; observacao?: string | null | undefined }>;
   pagamento: {
     forma: FormaPagamentoEntrega;
@@ -62,11 +65,14 @@ interface EntradaPedido {
   };
 }
 
+// ENTREGA leva o endereço escolhido; RETIRADA não tem destino nenhum (o contrato nem aceita endereço).
+type EntradaPedido = (ComumDoPedido & { modalidade: "entrega"; enderecoId: string }) | (ComumDoPedido & { modalidade: "retirada" });
+
 /**
  * Cria o PEDIDO JAA a partir do carrinho do cliente. O cliente manda produto e quantidade; TUDO o que
  * é dinheiro (preço unitário, subtotal, frete, total) vem do banco aqui, nunca do navegador.
- * Sequência: empresa pública ativa → conversa com cliente E empresa → ENDEREÇO do próprio cliente com
- * ponto confirmado → ZONA do ponto (cobertura + frete) → produtos disponíveis DESTA empresa → cálculo
+ * Sequência: empresa pública ativa → capacidade e MODALIDADE → conversa com cliente E empresa →
+ * (só na entrega) ENDEREÇO do próprio cliente com ponto confirmado → ZONA do ponto (cobertura + frete) → produtos disponíveis DESTA empresa → cálculo
  * (subtotal + frete = total) → regra de pagamento na entrega sobre o TOTAL →
  * transação (pedido + itens + destino, todos snapshot + histórico inicial + card) → evento.
  * Retry com o mesmo `idCliente` devolve o MESMO pedido; conteúdo diferente é conflito.
@@ -94,7 +100,15 @@ export async function criarPedido(
   );
   if (!empresa) return { tipo: "empresa-nao-encontrada" };
   // Capacidade da EMPRESA, conferida aqui (esconder "Adicionar" na tela não basta).
-  if (!(await empresaTemCapacidade(banco, empresa.empresaId, "pedidos"))) return { tipo: "pedidos-desabilitados" };
+  // A modalidade pedida precisa estar entre as que a empresa oferece AGORA (cliente antigo = entrega).
+  // Como no horário de funcionamento, a repetição de uma tentativa que JÁ virou pedido segue valendo.
+  const capacidades = await capacidadesDaEmpresa(banco, empresa.empresaId);
+  const recusa = !capacidades.includes("pedidos")
+    ? ({ tipo: "pedidos-desabilitados" } as const)
+    : !modalidadesDaEmpresa(capacidades).includes(entrada.modalidade)
+      ? ({ tipo: "modalidade-indisponivel", modalidade: entrada.modalidade } as const)
+      : null;
+  if (recusa && !(await buscarPedidoPorTentativa(banco, clienteIdentidadeId, entrada.idCliente))) return recusa;
 
   // A conversa precisa ser destes dois: o cliente e a empresa do pedido (não uma conversa qualquer).
   const participantes = await listarIdsParticipantesDaConversa(
@@ -123,39 +137,12 @@ export async function criarPedido(
   }
 
   /*
-   * Destino: o cliente só informa QUAL endereço salvo escolheu. O servidor confere que é dele
-   * (endereço alheio é indistinguível de inexistente), que o ponto foi confirmado no mapa e copia o
-   * snapshot do banco — o navegador nunca envia endereço nem coordenadas.
+   * ENTREGA: endereço do próprio cliente com ponto confirmado → zona → frete. RETIRADA: nada disso —
+   * sem destino, sem zona, frete zero (não é "frete grátis": não existe entrega). Ver `resolverEntrega`.
    */
-  const endereco = await buscarEndereco(
-    banco,
-    clienteIdentidadeId,
-    entrada.enderecoId,
-  );
-  if (!endereco) return { tipo: "endereco-nao-encontrado" };
-  if (
-    !enderecoTemLocalizacaoConfirmada({
-      latitude: endereco.latitude,
-      longitude: endereco.longitude,
-      localizacaoConfirmadaEm:
-        endereco.localizacaoConfirmadaEm?.toISOString() ?? null,
-    })
-  ) {
-    return { tipo: "localizacao-nao-confirmada" };
-  }
-
-  /*
-   * FRETE: zona lida AGORA do banco a partir do ponto confirmado do endereço — a mesma classificação
-   * da cobertura. Nenhum campo de frete vem do cliente (o contrato de entrada nem o tem): trocar
-   * R$ 7,00 por R$ 0,00 no payload não tem onde entrar.
-   */
-  const frete = resolverFrete(
-    await resolverZonaDeEntrega(banco, empresa.empresaId, {
-      latitude: endereco.latitude as number,
-      longitude: endereco.longitude as number,
-    }),
-  );
-  if (frete.tipo !== "frete") return { tipo: "endereco-fora-area-entrega" };
+  const entrega = await resolverEntrega(banco, empresa.empresaId, clienteIdentidadeId, entrada);
+  if (entrega.tipo !== "ok") return entrega;
+  const { frete, destino } = entrega;
 
   const produtoIds = entrada.itens.map((item) => item.produtoId);
   const produtos = await listarProdutosDisponiveisPorIds(banco, empresa.empresaId, produtoIds);
@@ -196,25 +183,13 @@ export async function criarPedido(
       conversaId: entrada.conversaId,
       formaPagamentoNaEntrega: entrada.pagamento.forma,
       trocoParaCentavos: pagamento.trocoParaCentavos,
+      modalidade: entrada.modalidade,
       subtotalCentavos,
       ...valoresFrete,
       totalCentavos: total.totalCentavos,
       idCliente: entrada.idCliente,
       itens: calculo.itens,
-      destino: {
-        enderecoId: endereco.id,
-        cep: endereco.cep,
-        logradouro: endereco.logradouro,
-        numero: endereco.numero,
-        complemento: endereco.complemento,
-        bairro: endereco.bairro,
-        cidade: endereco.cidade,
-        uf: endereco.uf,
-        pontoReferencia: endereco.pontoReferencia,
-        latitude: endereco.latitude as number,
-        longitude: endereco.longitude as number,
-        localizacaoConfirmadaEm: endereco.localizacaoConfirmadaEm as Date,
-      },
+      destino,
       operadorUsuarioId,
     });
 
@@ -263,6 +238,7 @@ export async function criarPedido(
     const mesmaTentativa =
       existente.pedido.empresaId === empresa.empresaId &&
       existente.pedido.conversaId === entrada.conversaId &&
+      existente.pedido.modalidade === entrada.modalidade &&
       existente.pedido.formaPagamentoNaEntrega === entrada.pagamento.forma &&
       existente.pedido.trocoParaCentavos === pagamento.trocoParaCentavos &&
       existente.pedido.subtotalCentavos === subtotalCentavos &&
@@ -276,6 +252,63 @@ export async function criarPedido(
       ? { tipo: "ja-existente", pedido: existente, empresa }
       : { tipo: "id-cliente-reutilizado" };
   }
+}
+
+type DestinoParaGravar = Parameters<typeof inserirPedidoComItens>[1]["destino"];
+type FreteResolvido = Extract<ReturnType<typeof resolverFrete>, { tipo: "frete" }>;
+
+// Retirada: ninguém leva o pedido, então não há zona nem frete (o banco também exige frete zero).
+const SEM_FRETE: FreteResolvido = { tipo: "frete", freteOriginalCentavos: 0, descontoFreteCentavos: 0, freteFinalCentavos: 0, zonaEntregaId: null, zonaEntregaNome: null };
+
+/*
+ * O que a MODALIDADE decide antes dos itens. ENTREGA: o cliente só informa QUAL endereço salvo
+ * escolheu; o servidor confere que é dele (alheio = inexistente), que o ponto foi confirmado no mapa,
+ * classifica a zona AGORA a partir desse ponto e copia o snapshot do banco — nenhum campo de frete ou
+ * coordenada vem do cliente. RETIRADA: sem destino e sem frete, sem consultar endereço nem zona.
+ */
+async function resolverEntrega(
+  banco: Banco,
+  empresaId: string,
+  clienteIdentidadeId: string,
+  entrada: EntradaPedido,
+): Promise<
+  | { tipo: "ok"; frete: FreteResolvido; destino: DestinoParaGravar }
+  | { tipo: "endereco-nao-encontrado" }
+  | { tipo: "localizacao-nao-confirmada" }
+  | { tipo: "endereco-fora-area-entrega" }
+> {
+  if (entrada.modalidade === "retirada") return { tipo: "ok", frete: SEM_FRETE, destino: null };
+  const endereco = await buscarEndereco(banco, clienteIdentidadeId, entrada.enderecoId);
+  if (!endereco) return { tipo: "endereco-nao-encontrado" };
+  if (
+    !enderecoTemLocalizacaoConfirmada({
+      latitude: endereco.latitude,
+      longitude: endereco.longitude,
+      localizacaoConfirmadaEm: endereco.localizacaoConfirmadaEm?.toISOString() ?? null,
+    })
+  ) {
+    return { tipo: "localizacao-nao-confirmada" };
+  }
+  const frete = resolverFrete(await resolverZonaDeEntrega(banco, empresaId, { latitude: endereco.latitude as number, longitude: endereco.longitude as number }));
+  if (frete.tipo !== "frete") return { tipo: "endereco-fora-area-entrega" };
+  return {
+    tipo: "ok",
+    frete,
+    destino: {
+      enderecoId: endereco.id,
+      cep: endereco.cep,
+      logradouro: endereco.logradouro,
+      numero: endereco.numero,
+      complemento: endereco.complemento,
+      bairro: endereco.bairro,
+      cidade: endereco.cidade,
+      uf: endereco.uf,
+      pontoReferencia: endereco.pontoReferencia,
+      latitude: endereco.latitude as number,
+      longitude: endereco.longitude as number,
+      localizacaoConfirmadaEm: endereco.localizacaoConfirmadaEm as Date,
+    },
+  };
 }
 
 /*

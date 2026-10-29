@@ -33,7 +33,8 @@ describe("criarPedidoEntradaSchema", () => {
       clienteIdentidadeId: uuid,
       empresaId: uuid,
     });
-    assert.deepEqual(Object.keys(entrada).sort(), ["conversaId", "empresaIdentidadeId", "enderecoId", "idCliente", "itens", "pagamento"]);
+    // Sem modalidade, é entrega (o que o cliente antigo sempre mandou).
+    assert.deepEqual(Object.keys(entrada).sort(), ["conversaId", "empresaIdentidadeId", "enderecoId", "idCliente", "itens", "modalidade", "pagamento"]);
     assert.deepEqual(entrada.itens, [{ produtoId: uuid, quantidade: 2 }]);
   });
 
@@ -83,6 +84,7 @@ describe("pedido e card na conversa", () => {
       empresa: { identidadeId: uuid, nome: "Pizzaria BH", nomeUsuario: "pizzariabh", slug: "pizzaria-bh" },
       cliente: { identidadeId: uuid, tipo: "pessoal", nomeExibicao: "Bruna", nomeUsuario: "bruna" },
       status: "recebido",
+      modalidade: "entrega",
       motivoCancelamento: null,
       historico: [{ id: uuid, status: "recebido", ocorridoEm: "2026-09-15T12:00:00.000Z", motivo: null }],
       destino: {
@@ -123,7 +125,7 @@ describe("pedido e card na conversa", () => {
     // O pedido público não expõe a empresa por id interno nem dados de cartão.
     assert.deepEqual(Object.keys(pedidoSchema.parse(pedido).empresa).sort(), ["identidadeId", "nome", "nomeUsuario", "slug"]);
 
-    const card = { id: uuid, conversaId: uuid, remetenteIdentidadeId: uuid, tipo: "pedido", conteudo: "", criadoEm: "2026-09-15T12:00:00.000Z", estado: "enviada", mensagemRespondida: null, editadaEm: null, excluidaEm: null, anexo: null, agendamento: null, pedido: { id: uuid, numero: 3, status: "recebido", formaPagamentoNaEntrega: "cartao", trocoParaCentavos: null, subtotalCentavos: 1000, freteFinalCentavos: 200, totalCentavos: 1200, itens: [{ nomeProduto: "Refrigerante", quantidade: 1, subtotalCentavos: 1200, escolhas: [], observacao: null }] } };
+    const card = { id: uuid, conversaId: uuid, remetenteIdentidadeId: uuid, tipo: "pedido", conteudo: "", criadoEm: "2026-09-15T12:00:00.000Z", estado: "enviada", mensagemRespondida: null, editadaEm: null, excluidaEm: null, anexo: null, agendamento: null, pedido: { id: uuid, numero: 3, status: "recebido", modalidade: "entrega", formaPagamentoNaEntrega: "cartao", trocoParaCentavos: null, subtotalCentavos: 1000, freteFinalCentavos: 200, totalCentavos: 1200, itens: [{ nomeProduto: "Refrigerante", quantidade: 1, subtotalCentavos: 1200, escolhas: [], observacao: null }] } };
     assert.equal(mensagemSchema.safeParse(card).success, true);
     assert.equal(mensagemSchema.safeParse({ ...card, tipo: "video" }).success, false);
   });
@@ -137,6 +139,7 @@ describe("pedido e card na conversa", () => {
       empresa: { identidadeId: uuid, nome: "Pizzaria BH", nomeUsuario: "pizzariabh", slug: "pizzaria-bh" },
       cliente: { identidadeId: uuid, tipo: "pessoal", nomeExibicao: "Junior", nomeUsuario: "junior" },
       status: "recebido",
+      modalidade: "entrega",
       motivoCancelamento: null,
       historico: [{ id: uuid, status: "recebido", ocorridoEm: "2026-09-15T12:00:00.000Z", motivo: null }],
       destino: null,
@@ -215,5 +218,29 @@ describe("pedido e card na conversa", () => {
     assert.equal(itemPedidoSchema.safeParse(item).success, false, "ausência esconderia se houve observação");
     assert.equal(itemPedidoSchema.safeParse({ ...item, observacao: null }).success, true);
     assert.equal(itemPedidoSchema.safeParse({ ...item, observacao: "sem cebola" }).success, true);
+  });
+});
+describe("modalidade na criação do pedido", () => {
+  const comum = {
+    idCliente: "019a7e00-0000-7000-8000-000000000001",
+    empresaIdentidadeId: "019a7e00-0000-7000-8000-000000000002",
+    conversaId: "019a7e00-0000-7000-8000-000000000003",
+    itens: [{ produtoId: "019a7e00-0000-7000-8000-000000000004", quantidade: 1 }],
+    pagamento: { forma: "cartao" },
+  };
+  const enderecoId = "019a7e00-0000-7000-8000-000000000005";
+
+  it("sem modalidade (cliente antigo) = entrega com endereço", () => {
+    const lida = criarPedidoEntradaSchema.parse({ ...comum, enderecoId });
+    assert.equal(lida.modalidade, "entrega");
+  });
+
+  it("retirada não tem endereço; retirada COM endereço é recusada (payload manipulado)", () => {
+    assert.equal(criarPedidoEntradaSchema.parse({ ...comum, modalidade: "retirada" }).modalidade, "retirada");
+    assert.equal(criarPedidoEntradaSchema.safeParse({ ...comum, modalidade: "retirada", enderecoId }).success, false);
+    // Entrega sem endereço, modalidade inventada e frete enviado pelo cliente também não passam.
+    assert.equal(criarPedidoEntradaSchema.safeParse({ ...comum, modalidade: "entrega" }).success, false);
+    assert.equal(criarPedidoEntradaSchema.safeParse({ ...comum, modalidade: "drone", enderecoId }).success, false);
+    assert.equal(criarPedidoEntradaSchema.safeParse({ ...comum, modalidade: "retirada", freteFinalCentavos: 0 }).success, false);
   });
 });

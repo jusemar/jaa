@@ -300,7 +300,10 @@ export function AreaPedidosEmpresa({
             titulo={`Pedido #${aberto.numero} — ${aberto.cliente.nomeExibicao}`}
             acoes={
               <>
-                <EntregaDoPedidoEmpresa status={aberto.status} entrega={entrega} entregadoresAtivos={entregadores} ocupado={ocupado} aoAtribuir={(entregadorId) => void atribuir(aberto.id, entregadorId)} />
+                {/* Retirada: o cliente vem buscar — não há entregador para atribuir. */}
+                {aberto.modalidade === "entrega" && (
+                  <EntregaDoPedidoEmpresa status={aberto.status} entrega={entrega} entregadoresAtivos={entregadores} ocupado={ocupado} aoAtribuir={(entregadorId) => void atribuir(aberto.id, entregadorId)} />
+                )}
                 {transferencia?.pedidoId === aberto.id && (
                   <ConfirmarTransferencia
                     nomeEntregador={entregadores.find((item) => item.id === transferencia.entregadorId)?.pessoa.nomeExibicao ?? null}

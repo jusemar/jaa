@@ -41,6 +41,7 @@ const pedido = (
   id: uuid(4),
   numero: 4,
   status,
+  modalidade: "entrega",
   motivoCancelamento,
   historico,
   origem: "conversa",
@@ -224,6 +225,7 @@ const linha: PedidoDaEmpresa = {
   id: uuid(4),
   numero: 4,
   status: "recebido",
+  modalidade: "entrega",
   cliente: {
     identidadeId: uuid(7),
     nomeExibicao: "Bruna Cliente",

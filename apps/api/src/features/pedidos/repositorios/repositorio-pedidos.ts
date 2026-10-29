@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Banco } from "@jaa/banco";
 import { destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
-import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IntervaloDePedidos, ItemPedido, StatusPedido, Uf } from "@jaa/contratos";
+import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IntervaloDePedidos, ModalidadePedido, ItemPedido, StatusPedido, Uf } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 
 export type PedidoRegistro = typeof pedidos.$inferSelect;
@@ -89,8 +89,10 @@ export async function inserirPedidoComItens(
     totalCentavos: number;
     idCliente: string;
     itens: ItemParaGravar[];
-    // Snapshot do endereço + ponto confirmado, já lido do banco por quem chama.
-    destino: Omit<DestinoRegistro, "pedidoId">;
+    // ENTREGA: snapshot do endereço + ponto confirmado, já lido do banco por quem chama. RETIRADA: null
+    // (não há destino; o banco recusa destino em pedido de retirada).
+    modalidade: ModalidadePedido;
+    destino: Omit<DestinoRegistro, "pedidoId"> | null;
     operadorUsuarioId: string;
   },
 ): Promise<{ pedidoId: string; mensagemId: string }> {
@@ -115,6 +117,7 @@ export async function inserirPedidoComItens(
           empresaId: dados.empresaId,
           clienteIdentidadeId: dados.clienteIdentidadeId,
           origem: "conversa",
+          modalidade: dados.modalidade,
           conversaId: dados.conversaId,
           formaPagamentoNaEntrega: dados.formaPagamentoNaEntrega,
           trocoParaCentavos: dados.trocoParaCentavos,
@@ -146,7 +149,7 @@ export async function inserirPedidoComItens(
       if (escolhas.length > 0) await transacao.insert(escolhasItemPedido).values(escolhas);
 
       // Destino: snapshot do endereço e do ponto confirmado (não depende do endereço salvo depois).
-      await transacao.insert(destinosPedido).values({ ...dados.destino, pedidoId: pedido.id });
+      if (dados.destino) await transacao.insert(destinosPedido).values({ ...dados.destino, pedidoId: pedido.id });
 
       // Primeiro evento do histórico: o pedido nasce "recebido". Sem operador — quem criou foi o cliente.
       await transacao.insert(historicoStatusPedido).values({ pedidoId: pedido.id, status: "recebido" });
@@ -286,6 +289,7 @@ export async function buscarPedidoDaEmpresa(banco: Banco, empresaId: string, ped
 }
 
 export interface PedidoDaEmpresaRegistro {
+  modalidade: ModalidadePedido;
   id: string;
   numero: number;
   status: StatusPedido;
@@ -319,6 +323,7 @@ export async function listarPedidosDaEmpresa(
       id: pedidos.id,
       numero: pedidos.numero,
       status: pedidos.status,
+      modalidade: pedidos.modalidade,
       conversaId: pedidos.conversaId,
       subtotalCentavos: pedidos.subtotalCentavos,
       freteFinalCentavos: pedidos.freteFinalCentavos,

@@ -14,6 +14,7 @@ export function resumoPedidoSql(tabelaMensagens = "mensagens"): SQL<ResumoPedido
       'id', pedido.id,
       'numero', pedido.numero,
       'status', pedido.status,
+      'modalidade', pedido.modalidade,
       'formaPagamentoNaEntrega', pedido.forma_pagamento_na_entrega,
       'trocoParaCentavos', pedido.troco_para_centavos,
       'subtotalCentavos', pedido.subtotal_centavos,

@@ -91,6 +91,7 @@ const ligar = (chaveGrupo: string, ligada = true) => definirProgramacaoSemanalDo
 
 const pedirEm = (instante: Date, opcaoIds: string[], produtoId = prato) =>
   criarPedido({ banco: ctx.banco, eventosMensagens: criarCanalEventosMensagens(), eventosPedidos: criarCanalEventosPedidos(), agora: () => instante }, cliente.identidadeId, clienteUsuarioId, {
+    modalidade: "entrega",
     idCliente: randomUUID(),
     empresaIdentidadeId: identidadeEmpresa,
     conversaId: conversa,

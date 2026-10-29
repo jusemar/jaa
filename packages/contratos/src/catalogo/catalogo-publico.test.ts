@@ -35,6 +35,7 @@ describe("catálogo público", () => {
       produtos: [],
       // Empresa sem controle de horário: recebe pedidos a qualquer hora (não há selo a mostrar).
       funcionamento: { estado: { controlado: false, abertoAgora: true, fechaAs: null, proximaAbertura: null, reabreHoje: false, resumo: null, aviso: null }, hoje: 1, semana: [] },
+      modalidades: ["entrega"],
     });
     assert.deepEqual(Object.keys(catalogo.funcionamento).sort(), ["estado", "hoje", "semana"]);
     assert.deepEqual(Object.keys(catalogo.empresa).sort(), ["identidadeId", "nome", "nomeUsuario", "slug"]);

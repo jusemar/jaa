@@ -9,6 +9,7 @@ import {
   SEGMENTOS_EMPRESA,
   type CapacidadeEmpresa,
   type CatalogoTiposEmpresa,
+  type ModalidadePedido,
 } from "@jaa/contratos";
 import { and, eq, notInArray, sql } from "drizzle-orm";
 import { autorizarEmpresa } from "../lib/autorizacao-empresas.js";
@@ -57,7 +58,7 @@ export type ResolucaoDoTipo =
 // Da entrada da criação ao que será gravado (tipo, descrição e capacidades com a origem de cada uma).
 export async function resolverTipoNaCriacao(
   banco: Banco,
-  entrada: { tipoEmpresaId?: string | undefined; tipoDescricao?: string | undefined; capacidadesExtras?: CapacidadeEmpresa[] | undefined },
+  entrada: { tipoEmpresaId?: string | undefined; tipoDescricao?: string | undefined; capacidadesExtras?: CapacidadeEmpresa[] | undefined; modalidades?: ModalidadePedido[] | undefined },
 ): Promise<ResolucaoDoTipo> {
   if (!entrada.tipoEmpresaId) {
     return { tipo: "ok", tipoEmpresaId: null, tipoDescricao: null, capacidades: capacidadesNaCriacao(null).map((capacidade) => ({ capacidade, origem: "padrao" })) };
@@ -71,7 +72,7 @@ export async function resolverTipoNaCriacao(
     tipo: "ok",
     tipoEmpresaId: tipo.id,
     tipoDescricao: descricao,
-    capacidades: capacidadesNaCriacao(tipo.capacidadesPadrao, entrada.capacidadesExtras ?? []).map((capacidade) => ({ capacidade, origem: padrao.includes(capacidade) ? "padrao" : "manual" })),
+    capacidades: capacidadesNaCriacao(tipo.capacidadesPadrao, entrada.capacidadesExtras ?? [], entrada.modalidades).map((capacidade) => ({ capacidade, origem: padrao.includes(capacidade) ? "padrao" : "manual" })),
   };
 }
 
@@ -160,9 +161,28 @@ async function usoDaCapacidade(banco: Executor, empresaId: string, capacidade: C
         ? "Há pedidos em andamento. Conclua ou cancele-os antes de desligar."
         : null;
     case "entrega":
+      // Sem a entrega some a Logística: um pedido de entrega em andamento ficaria sem quem o leve.
+      if (
+        await existe(
+          banco
+            .select({ id: pedidos.id })
+            .from(pedidos)
+            .where(and(eq(pedidos.empresaId, empresaId), eq(pedidos.modalidade, "entrega"), notInArray(pedidos.status, ["entregue", "cancelado"])))
+            .limit(1),
+        )
+      ) {
+        return "Há pedidos de entrega em andamento. Conclua ou cancele-os antes de desligar.";
+      }
       return (await existe(banco.select({ id: saidasEntrega.id }).from(saidasEntrega).where(and(eq(saidasEntrega.empresaId, empresaId), sql`${saidasEntrega.status} <> 'concluida'`)).limit(1)))
         ? "Há saídas de entrega em aberto. Conclua-as antes de desligar."
         : null;
+    case "retirada":
+      /*
+       * Desligar a retirada não atrapalha os pedidos de retirada já feitos: eles continuam em Pedidos e a
+       * empresa os conclui (marcar "retirado" é ação de Pedidos, não da capacidade). Só novos param de
+       * entrar. Quando ela é a ÚLTIMA modalidade, `pedidos` sai junto e é ele que confere o que está em uso.
+       */
+      return null;
     case "opcoes_produto":
       return (await existe(banco.select({ id: gruposOpcoesProduto.id }).from(gruposOpcoesProduto).where(eq(gruposOpcoesProduto.empresaId, empresaId)).limit(1)))
         ? "Há produtos com grupos de opções. Remova os grupos antes de desligar."

@@ -1,9 +1,10 @@
 import {
-  EXPLICACAO_STATUS_PEDIDO_CLIENTE,
-  ROTULO_PAGAMENTO_ENTREGA,
-  ROTULO_STATUS_PEDIDO_CLIENTE,
+  ROTULO_MODALIDADE_PEDIDO,
+  rotuloPagamento,
+  explicacaoStatusPedidoCliente,
   formatarCep,
   formatarEnderecoResumido,
+  rotuloStatusPedidoCliente,
   statusPedidoTerminal,
   trocoEsperadoCentavos,
   type Pedido,
@@ -84,11 +85,16 @@ function ResumoDoPedido({ resumo }: { resumo: ResumoPedido }) {
       </View>
       <View style={estilos.valores}>
         <LinhaDeValor rotulo="Subtotal" valor={formatarPrecoCentavos(resumo.subtotalCentavos)} />
-        <LinhaDeValor rotulo="Taxa de entrega" valor={resumo.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(resumo.freteFinalCentavos)} />
+        {resumo.modalidade === "retirada" ? (
+          // Retirada não tem entrega: nada de taxa nem de "grátis".
+          <LinhaDeValor rotulo="Recebimento" valor={ROTULO_MODALIDADE_PEDIDO.retirada} />
+        ) : (
+          <LinhaDeValor rotulo="Taxa de entrega" valor={resumo.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(resumo.freteFinalCentavos)} />
+        )}
         <View style={estilos.total}>
           <LinhaDeValor rotulo="Total" valor={formatarPrecoCentavos(resumo.totalCentavos)} forte />
         </View>
-        <LinhaDeValor rotulo="Pagamento" icone={resumo.formaPagamentoNaEntrega === "cartao" ? "cartao" : "dinheiro"} valor={ROTULO_PAGAMENTO_ENTREGA[resumo.formaPagamentoNaEntrega]} />
+        <LinhaDeValor rotulo="Pagamento" icone={resumo.formaPagamentoNaEntrega === "cartao" ? "cartao" : "dinheiro"} valor={rotuloPagamento(resumo.formaPagamentoNaEntrega, resumo.modalidade)} />
         {resumo.trocoParaCentavos !== null && (
           <LinhaDeValor rotulo="Troco para" valor={`${formatarPrecoCentavos(resumo.trocoParaCentavos)}${troco !== null && troco > 0 ? ` (levar ${formatarPrecoCentavos(troco)})` : ""}`} />
         )}
@@ -181,7 +187,7 @@ export function PedidoNaConversa({ resumo, criadoEm, aoConversarCom }: { resumo:
 
   if (!completa) {
     return (
-      <View accessibilityLabel={`Pedido número ${resumo.numero}, ${rotuloCompacto(resumo.status)}`} style={estilos.compacto}>
+      <View accessibilityLabel={`Pedido número ${resumo.numero}, ${rotuloCompacto(resumo.status, resumo.modalidade)}`} style={estilos.compacto}>
         <View style={[estilos.marca, cancelado && estilos.marcaCancelada]}>
           <Icone nome={cancelado ? "fechar" : "check"} tamanho={16} cor={cancelado ? "perigo" : "marca"} />
         </View>
@@ -189,7 +195,7 @@ export function PedidoNaConversa({ resumo, criadoEm, aoConversarCom }: { resumo:
           <Texto variante="corpoForte">
             Pedido #{resumo.numero} ·{" "}
             <Texto variante="corpoForte" cor={cancelado ? "perigo" : "marca"}>
-              {rotuloCompacto(resumo.status)}
+              {rotuloCompacto(resumo.status, resumo.modalidade)}
             </Texto>
           </Texto>
           <Texto variante="pequeno" cor="conteudoSuave">
@@ -213,7 +219,7 @@ export function PedidoNaConversa({ resumo, criadoEm, aoConversarCom }: { resumo:
 
   return (
     <View
-      accessibilityLabel={`Pedido número ${resumo.numero}, ${ROTULO_STATUS_PEDIDO_CLIENTE[resumo.status]}`}
+      accessibilityLabel={`Pedido número ${resumo.numero}, ${rotuloStatusPedidoCliente(resumo.status, resumo.modalidade)}`}
       onLayout={(evento) => setLargura(Math.round(evento.nativeEvent.layout.width))}
       style={[estilos.completo, apertado && estilos.completoApertado]}>
       <View style={estilos.cabecalho}>
@@ -228,7 +234,7 @@ export function PedidoNaConversa({ resumo, criadoEm, aoConversarCom }: { resumo:
             <View style={[estilos.status, cancelado && estilos.statusCancelado]}>
               <Icone nome={cancelado ? "fechar" : resumo.status === "entregue" ? "check" : resumo.status === "saiu_para_entrega" || resumo.status === "em_rota" ? "entrega" : "pedidos"} tamanho={16} cor={cancelado ? "perigo" : "marcaSuaveConteudo"} />
               <Texto variante="corpoForte" cor={cancelado ? "perigo" : "marcaSuaveConteudo"} style={estilos.encolhe}>
-                {ROTULO_STATUS_PEDIDO_CLIENTE[resumo.status]}
+                {rotuloStatusPedidoCliente(resumo.status, resumo.modalidade)}
               </Texto>
             </View>
             {terminal && (
@@ -240,7 +246,7 @@ export function PedidoNaConversa({ resumo, criadoEm, aoConversarCom }: { resumo:
             )}
           </View>
         </View>
-        <Texto>{EXPLICACAO_STATUS_PEDIDO_CLIENTE[resumo.status]}</Texto>
+        <Texto>{explicacaoStatusPedidoCliente(resumo.status, resumo.modalidade)}</Texto>
         {pedido?.motivoCancelamento && (
           <Texto variante="pequeno" cor="perigo">
             Motivo: {pedido.motivoCancelamento}
@@ -252,9 +258,10 @@ export function PedidoNaConversa({ resumo, criadoEm, aoConversarCom }: { resumo:
         <View style={[estilos.coluna, duasColunas && estilos.colunaPrincipal]}>
           <Cartao titulo="Acompanhamento" icone="pedidos">
             {/* Os horários vêm do histórico real; enquanto o pedido completo carrega, as etapas já aparecem. */}
-            <TimelinePedido pedido={{ status: resumo.status, historico: pedido?.historico ?? [] }} />
+            <TimelinePedido pedido={{ status: resumo.status, historico: pedido?.historico ?? [], modalidade: resumo.modalidade }} />
           </Cartao>
-          {!terminal && <AcompanhamentoDoPedido pedidoId={resumo.id} emCartao aoConversarCom={aoConversarCom} {...(destino ? { destino } : {})} />}
+          {/* Fila, entregador e mapa só existem na ENTREGA: na retirada o cliente é quem vai buscar. */}
+          {!terminal && resumo.modalidade === "entrega" && <AcompanhamentoDoPedido pedidoId={resumo.id} emCartao aoConversarCom={aoConversarCom} {...(destino ? { destino } : {})} />}
           {/* Em duas colunas o endereço fica deste lado, para as colunas terem alturas parecidas. */}
           {duasColunas && endereco}
         </View>

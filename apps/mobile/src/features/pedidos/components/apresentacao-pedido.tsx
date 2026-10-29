@@ -1,4 +1,4 @@
-import { ROTULO_STATUS_PEDIDO_CLIENTE, montarTimelineAcompanhamento, type Pedido } from "@jaa/contratos";
+import { montarTimelineAcompanhamento, rotuloStatusPedidoCliente, type ModalidadePedido, type Pedido } from "@jaa/contratos";
 import { StyleSheet, View } from "react-native";
 import { Icone } from "@/components/ui/icone";
 import { Texto } from "@/components/ui/texto";
@@ -12,10 +12,12 @@ import { formatarHorarioMensagem } from "@/features/conversas/lib/horarios";
  * com o ✓ e a hora real; ATUAL = ponto maior com anel e texto em destaque; futura = ponto vazio e
  * texto apagado. As etapas vêm da máquina de estados real (`montarTimelinePedido`), nunca da tela.
  */
-export function TimelinePedido({ pedido }: { pedido: Pick<Pedido, "status" | "historico"> }) {
+export function TimelinePedido({ pedido }: { pedido: Pick<Pedido, "status" | "historico"> & { modalidade?: ModalidadePedido } }) {
   // Sem o histórico ainda (detalhe carregando), as etapas saem do status atual, sem horário inventado.
-  const etapas = montarTimelineAcompanhamento(pedido.status, pedido.historico);
-  const rotulos = ROTULO_STATUS_PEDIDO_CLIENTE;
+  // Na retirada não há "Saiu para entrega"; "pronto"/"entregue" se leem "Pronto para retirada"/"Retirado".
+  const modalidade = pedido.modalidade ?? "entrega";
+  const etapas = montarTimelineAcompanhamento(pedido.status, pedido.historico, modalidade);
+  const rotulo = (status: Pedido["status"]) => rotuloStatusPedidoCliente(status, modalidade);
   return (
     <View accessibilityLabel="Acompanhamento do pedido">
       {etapas.map((etapa, indice) => {
@@ -23,7 +25,7 @@ export function TimelinePedido({ pedido }: { pedido: Pick<Pedido, "status" | "hi
         const cancelado = etapa.status === "cancelado";
         const situacao = etapa.situacao === "concluida" ? "concluída" : etapa.situacao === "atual" ? "etapa atual" : "próxima etapa";
         return (
-          <View key={etapa.status} accessible accessibilityLabel={`${rotulos[etapa.status]}, ${situacao}`} style={estilos.etapa}>
+          <View key={etapa.status} accessible accessibilityLabel={`${rotulo(etapa.status)}, ${situacao}`} style={estilos.etapa}>
             <View style={estilos.trilho}>
               <View style={[estilos.ponto, etapa.situacao === "concluida" && estilos.pontoConcluido, etapa.situacao === "atual" && (cancelado ? estilos.pontoCancelado : estilos.pontoAtual)]}>
                 {etapa.situacao === "concluida" && <Icone nome="check" tamanho={16} cor="marcaConteudo" />}
@@ -33,7 +35,7 @@ export function TimelinePedido({ pedido }: { pedido: Pick<Pedido, "status" | "hi
             </View>
             <View style={[estilos.textoDaEtapa, !ultima && estilos.espacoDaEtapa]}>
               <Texto variante={etapa.situacao === "atual" ? "subtitulo" : etapa.situacao === "concluida" ? "corpoMedio" : "corpo"} cor={etapa.situacao === "futura" ? "conteudoSuave" : etapa.situacao === "atual" && cancelado ? "perigo" : "conteudo"}>
-                {rotulos[etapa.status]}
+                {rotulo(etapa.status)}
               </Texto>
               {etapa.ocorridoEm && (
                 <Texto variante="pequeno" cor="conteudoSuave">

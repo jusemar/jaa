@@ -2,11 +2,12 @@
 
 import { APARENCIA_INDISPONIVEL, acaoOuExplicacao } from "@/components/ui/acao-indisponivel";
 import {
-  ROTULO_PAGAMENTO_ENTREGA,
+  rotuloPagamento,
   enderecoTemLocalizacaoConfirmada,
   formatarEnderecoResumido,
   type EnderecoCliente,
   type FormaPagamentoEntrega,
+  type ModalidadePedido,
 } from "@jaa/contratos";
 import { useState } from "react";
 import {
@@ -36,6 +37,7 @@ import {
   type ItemCarrinho,
 } from "../lib/carrinho";
 import { rotuloTaxaEntrega, type FreteEntrega } from "../lib/frete-entrega";
+import { fechamentoDoPedido, tituloDoPagamento, OPCOES_MODALIDADE, perguntarModalidade, rotuloAbaRecebimento } from "../lib/modalidade-checkout";
 
 /*
  * "SEU PEDIDO": a coluna que acompanha a conversa, no formato da referência de UI/UX aprovada —
@@ -142,8 +144,18 @@ export function PainelCarrinho({
   aoConfirmar,
   aoFechar,
   aoLimpar,
+  modalidades = ["entrega"],
+  modalidade = "entrega",
+  aoEscolherModalidade,
 }: {
   carrinho: Carrinho;
+  /*
+   * Como a empresa entrega (do servidor) e a escolha valendo. Uma só = já escolhida; duas = a pessoa
+   * escolhe ANTES do endereço; nenhuma = só vitrine. Retirada não tem endereço nem taxa.
+   */
+  modalidades?: readonly ModalidadePedido[] | undefined;
+  modalidade?: ModalidadePedido | null | undefined;
+  aoEscolherModalidade?: ((modalidade: ModalidadePedido) => void) | undefined;
   /*
    * Empresa fechada agora (texto do servidor): os itens continuam no carrinho para quando ela abrir,
    * mas "Confirmar pedido" fica com cara de indisponível e explica ao toque.
@@ -174,15 +186,13 @@ export function PainelCarrinho({
   const [trocoDigitado, setTrocoDigitado] = useState("");
   const [erroTroco, setErroTroco] = useState<string | null>(null);
   // Subtotal = soma dos itens; total = subtotal + taxa informada pelo servidor (só existe com ela).
+  // Na retirada não há taxa: total = subtotal.
   const subtotal = totalCentavos(carrinho);
-  const total = frete.estado === "atendido" ? subtotal + frete.freteCentavos : null;
+  const fechamento = fechamentoDoPedido(modalidade, subtotal, frete);
+  const total = fechamento.totalCentavos;
   const itens = quantidadeTotal(carrinho);
-  const podeConfirmar =
-    !enviando &&
-    carrinho.itens.length > 0 &&
-    endereco !== null &&
-    enderecoTemLocalizacaoConfirmada(endereco) &&
-    total !== null;
+  const destinoPronto = modalidade === "retirada" || (modalidade === "entrega" && endereco !== null && enderecoTemLocalizacaoConfirmada(endereco));
+  const podeConfirmar = !enviando && carrinho.itens.length > 0 && destinoPronto && total !== null;
 
   function confirmar() {
     // Cartão nunca leva troco; dinheiro só leva quando o cliente diz que precisa.
@@ -230,7 +240,7 @@ export function PainelCarrinho({
         {(
           [
             ["itens", "Itens"],
-            ["entrega-pagamento", "Entrega e pagamento"],
+            ["entrega-pagamento", rotuloAbaRecebimento(modalidade)],
           ] as const
         ).map(([id, rotulo]) => {
           const ativa = aba === id;
@@ -256,7 +266,51 @@ export function PainelCarrinho({
 
       {/* Corpo com rolagem própria: o fecho da conta e a ação principal ficam sempre visíveis embaixo. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {/*
+          COMO RECEBER antes de tudo: com duas modalidades a pessoa escolhe; com uma, ela já vale.
+          Só depois vêm o endereço (entrega) ou o aviso da retirada.
+        */}
+        {aba === "entrega-pagamento" && modalidades.length === 0 && (
+          <p role="alert" data-sem-modalidade className="m-4 rounded-jaa-compacto bg-aviso/10 p-3 text-xs text-aviso">
+            Esta empresa não recebe pedidos pelo Jaaa no momento.
+          </p>
+        )}
+        {perguntarModalidade(modalidades) && (
+          <section aria-label="Como você quer receber?" data-escolha-modalidade className={`border-b border-borda p-4 ${aba === "entrega-pagamento" ? "" : "hidden"}`}>
+            <h4 className="mb-3 text-sm font-bold">Como você quer receber?</h4>
+            <div role="radiogroup" aria-label="Como você quer receber?" className="grid grid-cols-2 gap-2">
+              {OPCOES_MODALIDADE.filter((opcao) => modalidades.includes(opcao.modalidade)).map((opcao) => {
+                const marcada = modalidade === opcao.modalidade;
+                return (
+                  <button
+                    key={opcao.modalidade}
+                    type="button"
+                    role="radio"
+                    aria-checked={marcada}
+                    data-modalidade={opcao.modalidade}
+                    onClick={() => aoEscolherModalidade?.(opcao.modalidade)}
+                    className={`flex min-h-14 flex-col items-start justify-center rounded-jaa-compacto border px-3 py-2 text-left transition-colors ${marcada ? "border-marca bg-marca-suave" : "border-borda hover:border-marca"}`}
+                  >
+                    <span className="text-sm font-semibold">{opcao.titulo}</span>
+                    <span className="text-[11px] text-conteudo-suave">{opcao.descricao}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {modalidade === "retirada" && (
+          <section aria-label="Retirada" data-retirada-no-local className={`border-b border-borda p-4 ${aba === "entrega-pagamento" ? "" : "hidden"}`}>
+            <h4 className="text-sm font-bold">Retirada no local</h4>
+            <p className="mt-3 rounded-jaa-compacto bg-marca-suave p-3 text-xs [overflow-wrap:anywhere]">
+              Você busca o pedido em <strong>{carrinho.empresa.nome}</strong>. Acompanhe aqui na conversa: quando ficar pronto, é só ir buscar.
+            </p>
+          </section>
+        )}
+
         {/* ENTREGA antes do pagamento: pedido de entrega não existe sem endereço confirmado. */}
+        {modalidade === "entrega" && (
         <section
           aria-label="Entrega"
           data-endereco-selecionado={endereco?.id ?? ""}
@@ -306,6 +360,7 @@ export function PainelCarrinho({
             </p>
           )}
         </section>
+        )}
 
         <section
           aria-label="Itens do pedido"
@@ -346,7 +401,7 @@ export function PainelCarrinho({
           className={`border-b border-borda p-4 ${aba === "entrega-pagamento" ? "" : "hidden"}`}
         >
           <p id="pagamento-entrega-titulo" className="text-sm font-bold">
-            Pagamento na entrega
+            {tituloDoPagamento(modalidade)}
           </p>
           <div className="mt-3 flex flex-col gap-1.5">
             {(["dinheiro", "cartao"] as const).map((opcao) => {
@@ -374,7 +429,7 @@ export function PainelCarrinho({
                     <span className="h-2 w-2 rounded-full bg-marca opacity-0 group-has-[:checked]/pagamento:opacity-100" />
                   </span>
                   <IconeDaForma className="h-4 w-4 text-conteudo-suave" />
-                  {ROTULO_PAGAMENTO_ENTREGA[opcao]}
+                  {rotuloPagamento(opcao, modalidade ?? "entrega")}
                 </label>
               );
             })}
@@ -485,15 +540,23 @@ export function PainelCarrinho({
             <span>Subtotal</span>
             <span>{formatarPrecoCentavos(subtotal)}</span>
           </p>
-          <p
-            data-taxa-entrega={frete.estado === "atendido" ? frete.freteCentavos : ""}
-            className="mt-1 flex items-baseline justify-between text-xs text-conteudo-suave"
-          >
-            <span>Taxa de entrega</span>
-            <span className={frete.estado === "atendido" && frete.freteCentavos === 0 ? "font-medium text-marca" : ""}>
-              {rotuloTaxaEntrega(frete)}
-            </span>
-          </p>
+          {fechamento.valorLinha === "frete" ? (
+            <p
+              data-taxa-entrega={frete.estado === "atendido" ? frete.freteCentavos : ""}
+              className="mt-1 flex items-baseline justify-between text-xs text-conteudo-suave"
+            >
+              <span>Taxa de entrega</span>
+              <span className={frete.estado === "atendido" && frete.freteCentavos === 0 ? "font-medium text-marca" : ""}>
+                {rotuloTaxaEntrega(frete)}
+              </span>
+            </p>
+          ) : (
+            // Retirada: não há entrega, logo não há taxa — nem "grátis". Sem escolha ainda: nada a somar.
+            <p data-linha-recebimento className="mt-1 flex items-baseline justify-between text-xs text-conteudo-suave">
+              <span>{fechamento.rotuloLinha}</span>
+              {modalidade === null && <span>Escolha como receber</span>}
+            </p>
+          )}
           <p
             data-total-carrinho
             className="my-4 flex items-baseline justify-between"

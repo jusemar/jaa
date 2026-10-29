@@ -10,6 +10,7 @@ const resumo: ResumoPedido = {
   id: "dddddddd-0000-4000-8000-000000000000",
   numero: 20,
   status: "pronto",
+  modalidade: "entrega",
   formaPagamentoNaEntrega: "dinheiro",
   trocoParaCentavos: null,
   subtotalCentavos: 3390,

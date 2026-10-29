@@ -1,13 +1,14 @@
 import {
   MOTIVO_CANCELAMENTO_TAMANHO_MAXIMO,
-  ROTULO_ACAO_AVANCAR,
-  ROTULO_PAGAMENTO_ENTREGA,
+  ROTULO_MODALIDADE_PEDIDO,
+  rotuloPagamento,
   ROTULO_STATUS_ENTREGADOR,
-  ROTULO_STATUS_PEDIDO,
   formatarCep,
   formatarEnderecoResumido,
   montarTimelinePedido,
   podeCancelarPedido,
+  rotuloAcaoAvancar,
+  rotuloStatusPedido,
   trocoEsperadoCentavos,
   type EntregaDoPedido,
   type EntregadorDaEmpresa,
@@ -69,7 +70,12 @@ export function DetalhePedidoEmpresa({ pedido, children }: { pedido: Pedido; chi
 
       <View style={estilos.bloco}>
         <Valor rotulo="Subtotal" valor={formatarPrecoCentavos(pedido.subtotalCentavos)} />
-        <Valor rotulo="Taxa de entrega" valor={pedido.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(pedido.freteFinalCentavos)} />
+        {pedido.modalidade === "retirada" ? (
+          // Sem entrega não existe taxa — nem "grátis".
+          <Valor rotulo="Recebimento" valor={ROTULO_MODALIDADE_PEDIDO.retirada} />
+        ) : (
+          <Valor rotulo="Taxa de entrega" valor={pedido.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(pedido.freteFinalCentavos)} />
+        )}
         <View style={estilos.valor}>
           <Texto variante="subtitulo">Total</Texto>
           <Texto variante="subtitulo">{formatarPrecoCentavos(pedido.totalCentavos)}</Texto>
@@ -78,7 +84,14 @@ export function DetalhePedidoEmpresa({ pedido, children }: { pedido: Pedido; chi
 
       <Divisoria />
 
-      {destino ? (
+      {pedido.modalidade === "retirada" ? (
+        <View style={estilos.linha}>
+          <Icone nome="loja" tamanho={14} cor="marca" />
+          <Texto variante="corpoMedio" cor="marca" style={estilos.flex}>
+            {ROTULO_MODALIDADE_PEDIDO.retirada}: o cliente vem buscar no estabelecimento.
+          </Texto>
+        </View>
+      ) : destino ? (
         <View style={estilos.bloco}>
           <Texto variante="corpoMedio">Entregar em</Texto>
           <Texto>{formatarEnderecoResumido(destino)}</Texto>
@@ -104,7 +117,7 @@ export function DetalhePedidoEmpresa({ pedido, children }: { pedido: Pedido; chi
       )}
 
       <View style={estilos.bloco}>
-        <Texto>Pagamento: {ROTULO_PAGAMENTO_ENTREGA[pedido.formaPagamentoNaEntrega]}</Texto>
+        <Texto>Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}</Texto>
         {pedido.trocoParaCentavos !== null && (
           <Texto>
             Troco para: {formatarPrecoCentavos(pedido.trocoParaCentavos)}
@@ -116,7 +129,7 @@ export function DetalhePedidoEmpresa({ pedido, children }: { pedido: Pedido; chi
       <Divisoria />
 
       <View style={estilos.bloco}>
-        <Texto variante="corpoMedio">Status: {ROTULO_STATUS_PEDIDO[pedido.status]}</Texto>
+        <Texto variante="corpoMedio">Status: {rotuloStatusPedido(pedido.status, pedido.modalidade)}</Texto>
         {pedido.motivoCancelamento && (
           <Texto variante="pequeno" cor="perigo">
             Motivo do cancelamento: {pedido.motivoCancelamento}
@@ -147,18 +160,20 @@ function Valor({ rotulo, valor }: { rotulo: string; valor: string }) {
  * Linha do tempo da GESTÃO (a compacta da Web): concluídas com o horário real, a atual em destaque e
  * as futuras apagadas — estas vêm da máquina de estados só para exibir.
  */
-function LinhaDoTempo({ pedido }: { pedido: Pick<Pedido, "status" | "historico"> }) {
+function LinhaDoTempo({ pedido }: { pedido: Pick<Pedido, "status" | "historico" | "modalidade"> }) {
+  // Na retirada não há "Saiu para entrega"; "pronto" e "entregue" se leem como "Pronto para retirada" e "Retirado".
+  const rotulo = (status: Pedido["status"]) => rotuloStatusPedido(status, pedido.modalidade);
   return (
     <View accessibilityLabel="Acompanhamento do pedido" style={estilos.tempo}>
-      {montarTimelinePedido(pedido.status, pedido.historico).map((etapa) => {
+      {montarTimelinePedido(pedido.status, pedido.historico, pedido.modalidade).map((etapa) => {
         const situacao = etapa.situacao === "concluida" ? "concluída" : etapa.situacao === "atual" ? "etapa atual" : "próxima etapa";
         return (
-          <View key={etapa.status} accessible accessibilityLabel={`${ROTULO_STATUS_PEDIDO[etapa.status]}, ${situacao}`} style={estilos.etapa}>
+          <View key={etapa.status} accessible accessibilityLabel={`${rotulo(etapa.status)}, ${situacao}`} style={estilos.etapa}>
             <View style={estilos.marca}>
               {etapa.situacao === "concluida" ? <Icone nome="check" tamanho={14} cor="marca" /> : <View style={[estilos.ponto, etapa.situacao === "atual" && estilos.pontoAtual]} />}
             </View>
             <Texto variante={etapa.situacao === "atual" ? "pequenoForte" : "pequeno"} cor={etapa.situacao === "futura" ? "conteudoSuave" : "conteudo"} style={estilos.flex}>
-              {ROTULO_STATUS_PEDIDO[etapa.status]}
+              {rotulo(etapa.status)}
               {etapa.ocorridoEm && <Texto variante="pequeno" cor="conteudoSuave">{` — ${formatarHorarioMensagem(etapa.ocorridoEm)}`}</Texto>}
             </Texto>
           </View>
@@ -268,7 +283,8 @@ export function AcoesPedidoEmpresa({ pedido, ocupado, aoAvancar, aoCancelar }: {
   const [cancelando, setCancelando] = useState(false);
   const [motivo, setMotivo] = useState<string>(MOTIVOS_DE_CANCELAMENTO[0] ?? OUTRO_MOTIVO);
   const [outroMotivo, setOutroMotivo] = useState("");
-  const rotuloAvancar = ROTULO_ACAO_AVANCAR[pedido.status];
+  // Na retirada a própria empresa marca "retirado"; na entrega, "pronto" segue pelo entregador.
+  const rotuloAvancar = rotuloAcaoAvancar(pedido.status, pedido.modalidade);
   const podeCancelar = podeCancelarPedido(pedido.status);
   const escolhido = motivoEscolhido(motivo, outroMotivo);
 

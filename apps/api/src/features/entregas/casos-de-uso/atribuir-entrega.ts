@@ -39,6 +39,8 @@ type ResultadoAtribuir =
   // Vínculo ativo, mas a pessoa não está aceitando novas entregas desta empresa agora.
   | { tipo: "entregador-indisponivel" }
   | { tipo: "status-invalido" }
+  // Pedido de RETIRADA: o cliente vem buscar, não existe entregador para ele.
+  | { tipo: "pedido-de-retirada" }
   // O pedido pertence a uma saída ativa: trocar só ele deixaria saída e pedido contando histórias diferentes.
   | { tipo: "pedido-em-saida" }
   // Está numa saída que ainda não saiu: dá para transferir, mas o gerente precisa confirmar.
@@ -58,6 +60,8 @@ export async function atribuirEntregaAutorizada(
 
   const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
   if (!pedido) return { tipo: "pedido-nao-encontrado" };
+  // Retirada nunca entra na logística (o banco também recusa atribuição e parada desse pedido).
+  if (pedido.pedido.modalidade === "retirada") return { tipo: "pedido-de-retirada" };
   if (!STATUS_ATRIBUIVEIS.has(pedido.pedido.status)) return { tipo: "status-invalido" };
 
   // O entregador precisa ser DESTA empresa (o banco também barra pela FK composta).

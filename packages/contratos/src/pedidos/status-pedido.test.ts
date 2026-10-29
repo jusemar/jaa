@@ -99,3 +99,24 @@ describe("timeline do pedido", () => {
     assert.equal(timeline.some((etapa) => etapa.situacao === "futura"), false);
   });
 });
+
+describe("modalidade RETIRADA: mesmos status, sem as etapas de rua", () => {
+  it("recebido → em preparação → pronto → entregue (exibido como Retirado)", async () => {
+    const { proximoStatusPedido, rotuloAcaoAvancar, rotuloStatusPedidoCliente, explicacaoStatusPedidoCliente, fluxoStatusPedido } = await import("./status-pedido.ts");
+    assert.deepEqual([...fluxoStatusPedido("retirada")], ["recebido", "em_preparacao", "pronto", "entregue"]);
+    assert.equal(proximoStatusPedido("pronto", "retirada"), "entregue");
+    assert.equal(proximoStatusPedido("pronto"), "saiu_para_entrega");
+    assert.equal(proximoStatusPedido("saiu_para_entrega", "retirada"), null);
+    assert.equal(rotuloAcaoAvancar("pronto", "retirada"), "Marcar como retirado");
+    assert.equal(rotuloAcaoAvancar("pronto"), null);
+    assert.equal(rotuloStatusPedidoCliente("pronto", "retirada"), "Pronto para retirada");
+    assert.equal(rotuloStatusPedidoCliente("entregue", "retirada"), "Retirado");
+    assert.match(explicacaoStatusPedidoCliente("pronto", "retirada"), /retirar no local/);
+  });
+
+  it("a timeline da retirada não desenha 'Saiu para entrega'", async () => {
+    const { montarTimelineAcompanhamento } = await import("./status-pedido.ts");
+    const etapas = montarTimelineAcompanhamento("em_preparacao", [], "retirada");
+    assert.deepEqual(etapas.map((etapa) => etapa.status), ["recebido", "em_preparacao", "pronto", "entregue"]);
+  });
+});

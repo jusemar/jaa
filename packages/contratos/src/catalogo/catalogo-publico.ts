@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { funcionamentoPublicoSchema } from "../empresas/funcionamento.ts";
+import { modalidadePedidoSchema } from "../empresas/tipos-empresa.ts";
 import { grupoOpcoesPublicoSchema } from "../produtos/personalizacao.ts";
 
 /*
@@ -60,9 +61,20 @@ export const catalogoPublicoSchema = z.object({
   produtos: z.array(produtoPublicoSchema),
   // Aberta ou fechada AGORA (regra do servidor, fuso da empresa) e a semana para consulta.
   funcionamento: funcionamentoPublicoSchema,
+  /*
+   * Como esta empresa entrega os pedidos AGORA (pelas capacidades dela): entrega, retirada ou as duas.
+   * Vazio = a empresa não recebe pedidos pelo Jaaa (só vitrine). O checkout pergunta "Como você quer
+   * receber?" só quando há duas; o servidor confere de novo ao criar o pedido.
+   */
+  modalidades: z.array(modalidadePedidoSchema),
 });
 
 export type CatalogoPublico = z.infer<typeof catalogoPublicoSchema>;
+
+// Só as modalidades (checkout de carrinho já montado): `GET /publico/empresas/:identidadeId/modalidades`.
+export const modalidadesPublicasSchema = catalogoPublicoSchema.pick({ modalidades: true });
+
+export type ModalidadesPublicas = z.infer<typeof modalidadesPublicasSchema>;
 
 export const produtoPublicoDetalheSchema = z.object({
   empresa: empresaPublicaSchema,

@@ -127,6 +127,7 @@ describe("criar pedido a partir da conversa", () => {
       id: pedido.id,
       numero: pedido.numero,
       status: "recebido",
+      modalidade: "entrega",
       formaPagamentoNaEntrega: "dinheiro",
       trocoParaCentavos: 10000,
       // Pizzaria sem zonas: frete 0, total = subtotal.
@@ -189,7 +190,9 @@ describe("criar pedido a partir da conversa", () => {
   it("itens inválidos não criam nada: indisponível, de outra empresa, inexistente ou repetido", async () => {
     const pizzaSocket = await ctx.conectar(comoPizzaria);
     const novas = coletar<EventoPedidoNovo>(pizzaSocket, EVENTO_PEDIDO_NOVO);
-    const pedidosAntes = (await ctx.banco.select({ total: count() }).from(pedidos))[0]?.total ?? 0;
+    // Só os pedidos deste cliente: outros arquivos de teste criam pedidos ao mesmo tempo no mesmo banco.
+    const pedidosDoCliente = async () => (await ctx.banco.select({ total: count() }).from(pedidos).where(eq(pedidos.clienteIdentidadeId, B.identidadeId)))[0]?.total ?? 0;
+    const pedidosAntes = await pedidosDoCliente();
 
     for (const itens of [
       [{ produtoId: esgotado.id, quantidade: 1 }],
@@ -202,7 +205,7 @@ describe("criar pedido a partir da conversa", () => {
       assert.equal(resposta.statusCode, 409, JSON.stringify(itens));
       assert.equal(resposta.json().codigo, "ITENS_INVALIDOS");
     }
-    assert.equal((await ctx.banco.select({ total: count() }).from(pedidos))[0]?.total ?? 0, pedidosAntes, "nada criado");
+    assert.equal(await pedidosDoCliente(), pedidosAntes, "nada criado");
     await esperar(200);
     assert.equal(novas.length, 0, "nenhum card na conversa");
     pizzaSocket.disconnect();

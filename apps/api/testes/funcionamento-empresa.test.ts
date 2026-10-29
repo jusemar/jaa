@@ -54,6 +54,7 @@ let endereco = "";
 const rota = () => `/empresas/${empresaId}/funcionamento`;
 const salvar = (corpo: unknown, quem: Pessoa | null = dona) => ctx.api(quem, "PUT", rota(), corpo);
 const corpoDoPedido = (opcaoIds: string[] = [], idCliente = randomUUID()) => ({
+  modalidade: "entrega" as const,
   idCliente,
   empresaIdentidadeId: identidadeEmpresa,
   conversaId: conversa,

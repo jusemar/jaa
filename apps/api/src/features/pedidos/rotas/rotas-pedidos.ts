@@ -99,6 +99,12 @@ export function registrarRotasPedidos(
           codigo: "RECURSO_NAO_HABILITADO",
           mensagem: "Esta empresa não recebe pedidos pelo Jaaa.",
         });
+      // Nada foi criado: a pessoa escolhe a outra forma de receber (ou a empresa voltou a oferecer esta).
+      case "modalidade-indisponivel":
+        return responder(resposta, 409, {
+          codigo: "MODALIDADE_INDISPONIVEL",
+          mensagem: resultado.modalidade === "retirada" ? "Esta empresa não oferece retirada no local." : "Esta empresa não faz entregas. Escolha retirar no local.",
+        });
       case "endereco-nao-encontrado":
         return responder(resposta, 404, {
           codigo: "ENDERECO_NAO_ENCONTRADO",

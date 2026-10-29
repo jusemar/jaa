@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA, type CapacidadeEmpresa } from "@jaa/contratos";
+import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA, type CapacidadeEmpresa, type ModalidadePedido } from "@jaa/contratos";
 import {
   buscarEmpresaDoUsuario,
   ErroLimiteDeEmpresas,
@@ -37,6 +37,7 @@ export async function criarEmpresa(
     tipoEmpresaId?: string | undefined;
     tipoDescricao?: string | undefined;
     capacidadesExtras?: CapacidadeEmpresa[] | undefined;
+    modalidades?: ModalidadePedido[] | undefined;
   },
   maximoCriadas: number = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
 ): Promise<ResultadoCriarEmpresa> {

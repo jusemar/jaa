@@ -142,6 +142,7 @@ describe("lista de pedidos da empresa", () => {
       "formaPagamentoNaEntrega",
       "freteFinalCentavos",
       "id",
+      "modalidade",
       "numero",
       "quantidadeItens",
       "status",

@@ -2,13 +2,15 @@ import {
   EVENTO_PEDIDO_NOVO,
   EVENTO_SAIDA_ATUALIZADA,
   ROTULO_FILTRO_PEDIDOS,
-  ROTULO_PAGAMENTO_ENTREGA,
+  rotuloPagamento,
   ROTULO_PERIODO_PEDIDOS,
   entregadorNoResumoDoPedido,
   entregadorPodeReceberAtribuicao,
   eventoSaidaAtualizadaSchema,
   filtroPedidosEmpresaSchema,
   periodoPedidosSchema,
+  ROTULO_MODALIDADE_PEDIDO,
+  rotuloStatusPedido,
   type EntregaDoPedido,
   type EntregadorDaEmpresa,
   type FiltroPedidosEmpresa,
@@ -402,7 +404,10 @@ export function TelaPedidosEmpresa({ empresaId, nomeEmpresa, aoAbrirConversa }: 
           <Botao rotulo={`Conversar com ${aberto.cliente.nomeExibicao}`} aparencia="secundario" onPress={() => aoAbrirConversa(aberto.cliente.nomeUsuario)} />
 
           <DetalhePedidoEmpresa pedido={aberto}>
-            <EntregaDoPedidoEmpresa pedido={aberto} entrega={entrega} entregadores={entregadores} ocupado={ocupado} aoAtribuir={(entregadorId) => void atribuir(aberto.id, entregadorId)} />
+            {/* Retirada: o cliente vem buscar — não há entregador para atribuir. */}
+            {aberto.modalidade === "entrega" && (
+              <EntregaDoPedidoEmpresa pedido={aberto} entrega={entrega} entregadores={entregadores} ocupado={ocupado} aoAtribuir={(entregadorId) => void atribuir(aberto.id, entregadorId)} />
+            )}
             {transferencia?.pedidoId === aberto.id && (
               <ConfirmarTransferencia
                 nomeEntregador={entregadores.find((item) => item.id === transferencia.entregadorId)?.pessoa.nomeExibicao ?? null}
@@ -435,13 +440,16 @@ export function TelaPedidosEmpresa({ empresaId, nomeEmpresa, aoAbrirConversa }: 
 
 // Lista operacional: clareza para triagem (quem pediu, quanto, como paga, em que pé está).
 function ItemDaLista({ pedido, saida, primeiro, abrindo, aoAbrir }: { pedido: PedidoDaEmpresa; saida: SaidaEntrega | null; primeiro: boolean; abrindo: boolean; aoAbrir: () => void }) {
-  const entrega = apresentacaoEntregaDoPedido(pedido.status, saida);
+  // Retirada não tem entrega: nada de faixa, rota ou entregador; o rótulo do status muda ("Pronto para retirada").
+  const retirada = pedido.modalidade === "retirada";
+  const entrega = retirada ? null : apresentacaoEntregaDoPedido(pedido.status, saida);
+  const rotuloStatus = retirada ? rotuloStatusPedido(pedido.status, "retirada") : ROTULO_STATUS_PEDIDO_NA_LISTA[pedido.status];
   // Quem está (ou esteve) com o pedido; "aguardando" só enquanto ele ainda pode receber entregador.
   const entregador = entregadorNoResumoDoPedido(pedido.status, saida);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Abrir pedido ${pedido.numero} de ${pedido.cliente.nomeExibicao}, ${ROTULO_STATUS_PEDIDO_NA_LISTA[pedido.status]}`}
+      accessibilityLabel={`Abrir pedido ${pedido.numero} de ${pedido.cliente.nomeExibicao}, ${rotuloStatus}${retirada ? `, ${ROTULO_MODALIDADE_PEDIDO.retirada}` : ""}`}
       accessibilityState={{ busy: abrindo }}
       disabled={abrindo}
       onPress={aoAbrir}
@@ -451,9 +459,14 @@ function ItemDaLista({ pedido, saida, primeiro, abrindo, aoAbrir }: { pedido: Pe
           Pedido #{pedido.numero} · {pedido.cliente.nomeExibicao}
         </Texto>
         <Texto variante="pequeno" cor="conteudoSuave">
-          Criado às {formatarHorarioMensagem(pedido.criadoEm)} · {rotuloDeItens(pedido.quantidadeItens)} · {formatarPrecoCentavos(pedido.totalCentavos)} · {ROTULO_PAGAMENTO_ENTREGA[pedido.formaPagamentoNaEntrega]}
+          Criado às {formatarHorarioMensagem(pedido.criadoEm)} · {rotuloDeItens(pedido.quantidadeItens)} · {formatarPrecoCentavos(pedido.totalCentavos)} · {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
         </Texto>
-        <Texto variante="pequenoMedio">Pedido: {ROTULO_STATUS_PEDIDO_NA_LISTA[pedido.status]}</Texto>
+        <Texto variante="pequenoMedio">Pedido: {rotuloStatus}</Texto>
+        {retirada && (
+          <Texto variante="pequenoForte" cor="marca">
+            {ROTULO_MODALIDADE_PEDIDO.retirada}
+          </Texto>
+        )}
         {entrega && (
           <View style={estilos.logistica}>
             <Texto variante="pequenoMedio">Entrega: {entrega.rotulo}</Texto>

@@ -1,15 +1,19 @@
 import {
-  ROTULO_PAGAMENTO_ENTREGA,
-  ROTULO_STATUS_PEDIDO,
-  ROTULO_STATUS_PEDIDO_CLIENTE,
+  ROTULO_MODALIDADE_PEDIDO,
+  rotuloPagamento,
   formatarCep,
   formatarEnderecoResumido,
   montarTimelineAcompanhamento,
   montarTimelinePedido,
+  rotuloStatusPedido,
+  rotuloStatusPedidoCliente,
+  statusPedidoSchema,
   trocoEsperadoCentavos,
   type DestinoPedido,
+  type ModalidadePedido,
   type Pedido,
   type ResumoPedido,
+  type StatusPedido,
 } from "@jaa/contratos";
 import { formatarHorarioMensagem } from "@/features/conversas/lib/horarios";
 import { IconeCheck, IconeFechar } from "@/components/ui/icones";
@@ -18,12 +22,12 @@ import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 // Interface TÉCNICA do Pedido Jaa: card na conversa e detalhe. O Jaa não processa pagamento; só mostra
 // como o cliente pretende pagar NA ENTREGA. Troco aparece SOMENTE no dinheiro com troco.
 
-function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos"> }) {
+function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade"> }) {
   const troco = trocoEsperadoCentavos(pedido);
   return (
     <>
       <p data-pagamento={pedido.formaPagamentoNaEntrega} className="text-xs">
-        Pagamento: {ROTULO_PAGAMENTO_ENTREGA[pedido.formaPagamentoNaEntrega]}
+        Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
       </p>
       {pedido.trocoParaCentavos !== null && (
         <p data-troco className="text-xs">
@@ -39,15 +43,24 @@ function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntr
  * Subtotal e taxa de entrega do SNAPSHOT do pedido (o que valeu na compra). Nada é recalculado:
  * mudar o frete da zona depois não altera o que um pedido antigo mostra.
  */
-function ValoresPedido({ pedido }: { pedido: Pick<ResumoPedido, "subtotalCentavos" | "freteFinalCentavos"> }) {
+function ValoresPedido({ pedido }: { pedido: Pick<ResumoPedido, "subtotalCentavos" | "freteFinalCentavos" | "modalidade"> }) {
   return (
     <dl data-valores-pedido className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-xs text-conteudo-suave">
       <dt>Subtotal</dt>
       <dd className="text-right">{formatarPrecoCentavos(pedido.subtotalCentavos)}</dd>
-      <dt>Taxa de entrega</dt>
-      <dd data-taxa-entrega-pedido={pedido.freteFinalCentavos} className="text-right">
-        {pedido.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(pedido.freteFinalCentavos)}
-      </dd>
+      {pedido.modalidade === "retirada" ? (
+        // Sem entrega não existe taxa — nem "grátis".
+        <dt data-retirada-no-local className="col-span-2">
+          {ROTULO_MODALIDADE_PEDIDO.retirada}
+        </dt>
+      ) : (
+        <>
+          <dt>Taxa de entrega</dt>
+          <dd data-taxa-entrega-pedido={pedido.freteFinalCentavos} className="text-right">
+            {pedido.freteFinalCentavos === 0 ? "Grátis" : formatarPrecoCentavos(pedido.freteFinalCentavos)}
+          </dd>
+        </>
+      )}
     </dl>
   );
 }
@@ -56,9 +69,11 @@ function ValoresPedido({ pedido }: { pedido: Pick<ResumoPedido, "subtotalCentavo
  * Acompanhamento: etapas concluídas (com o horário real), a atual e as futuras. As futuras são
  * derivadas da máquina de estados só para exibir — não existem no histórico até acontecerem.
  */
-export function TimelinePedido({ pedido, visaoCliente = false }: { pedido: Pick<Pedido, "status" | "historico">; visaoCliente?: boolean }) {
-  const etapas = visaoCliente ? montarTimelineAcompanhamento(pedido.status, pedido.historico) : montarTimelinePedido(pedido.status, pedido.historico);
-  const rotulos = visaoCliente ? ROTULO_STATUS_PEDIDO_CLIENTE : ROTULO_STATUS_PEDIDO;
+export function TimelinePedido({ pedido, visaoCliente = false }: { pedido: Pick<Pedido, "status" | "historico"> & { modalidade?: ModalidadePedido }; visaoCliente?: boolean }) {
+  const modalidade = pedido.modalidade ?? "entrega";
+  const etapas = visaoCliente ? montarTimelineAcompanhamento(pedido.status, pedido.historico, modalidade) : montarTimelinePedido(pedido.status, pedido.historico, modalidade);
+  // Os mesmos status; na retirada "pronto" e "entregue" se leem como "Pronto para retirada" e "Retirado".
+  const rotulos = Object.fromEntries(statusPedidoSchema.options.map((status) => [status, visaoCliente ? rotuloStatusPedidoCliente(status, modalidade) : rotuloStatusPedido(status, modalidade)])) as Record<StatusPedido, string>;
 
   // EMPRESA (gestão): a lista compacta de sempre. O trilho abaixo é a experiência do CLIENTE.
   if (!visaoCliente) {
@@ -210,7 +225,7 @@ export function DetalhePedido({
   aoVerPontoNoMapa?: ((destino: DestinoPedido) => void) | undefined;
   visaoCliente?: boolean;
 }) {
-  const rotulos = visaoCliente ? ROTULO_STATUS_PEDIDO_CLIENTE : ROTULO_STATUS_PEDIDO;
+  const rotuloStatus = visaoCliente ? rotuloStatusPedidoCliente(pedido.status, pedido.modalidade) : rotuloStatusPedido(pedido.status, pedido.modalidade);
   return (
     <article aria-label="Detalhe do pedido" className="flex flex-col gap-1.5 rounded-jaa border border-borda bg-superficie p-4 text-sm shadow-cartao">
       {aoFechar && (
@@ -230,9 +245,15 @@ export function DetalhePedido({
       <p data-total-pedido className="fonte-display text-base font-bold">
         Total: {formatarPrecoCentavos(pedido.totalCentavos)}
       </p>
-      <EnderecoDoPedido destino={pedido.destino} aoVerNoMapa={aoVerPontoNoMapa} />
+      {pedido.modalidade === "retirada" ? (
+        <p data-modalidade-pedido="retirada" className="text-xs font-semibold text-marca">
+          {ROTULO_MODALIDADE_PEDIDO.retirada}: o cliente vem buscar no estabelecimento.
+        </p>
+      ) : (
+        <EnderecoDoPedido destino={pedido.destino} aoVerNoMapa={aoVerPontoNoMapa} />
+      )}
       <LinhaPagamento pedido={pedido} />
-      <p data-status-pedido={pedido.status}>Status: {rotulos[pedido.status]}</p>
+      <p data-status-pedido={pedido.status}>Status: {rotuloStatus}</p>
       {pedido.motivoCancelamento && (
         <p data-motivo-cancelamento className="text-xs text-perigo">
           Motivo do cancelamento: {pedido.motivoCancelamento}

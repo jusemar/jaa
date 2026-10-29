@@ -1,4 +1,13 @@
-import { catalogoPublicoSchema, funcionamentoPublicoSchema, produtoPublicoDetalheSchema, type CatalogoPublico, type FuncionamentoPublico, type ProdutoPublicoDetalhe } from "@jaa/contratos";
+import {
+  catalogoPublicoSchema,
+  funcionamentoPublicoSchema,
+  modalidadesPublicasSchema,
+  produtoPublicoDetalheSchema,
+  type CatalogoPublico,
+  type FuncionamentoPublico,
+  type ModalidadesPublicas,
+  type ProdutoPublicoDetalhe,
+} from "@jaa/contratos";
 import { requisitarApi, type ResultadoApi } from "@/lib/api";
 
 // Consulta de CLIENTE (pública): nunca usa as rotas administrativas de produtos.
@@ -17,3 +26,8 @@ export function obterFuncionamento(identidadeEmpresaId: string): Promise<Resulta
 
 // A descoberta de empresas saiu daqui: procurar pessoa OU empresa agora é a busca única
 // "Pesquisar no Jaa" (features/contatos), que já respeita contatos e privacidade.
+
+// Como a empresa entrega AGORA (entrega/retirada): consulta leve para o checkout de um carrinho já montado.
+export function obterModalidades(identidadeEmpresaId: string): Promise<ResultadoApi<ModalidadesPublicas>> {
+  return requisitarApi(`/publico/empresas/${encodeURIComponent(identidadeEmpresaId)}/modalidades`, modalidadesPublicasSchema);
+}

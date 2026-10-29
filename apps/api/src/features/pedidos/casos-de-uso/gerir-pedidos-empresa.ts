@@ -116,10 +116,14 @@ export async function alterarStatusPedidoAutorizado(
 ): Promise<ResultadoAlterar> {
   const acesso = await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-pedidos");
   if (!acesso) return { tipo: "empresa-nao-encontrada" };
-  // Pedido PRONTO só sai fisicamente quando o entregador inicia uma rota já liberada.
-  // A transição interna continua disponível abaixo para o caso de uso da saída.
+  /*
+   * ENTREGA: pedido PRONTO só sai fisicamente quando o entregador inicia uma rota já liberada (a
+   * transição interna continua disponível abaixo para o caso de uso da saída). RETIRADA: é a própria
+   * empresa que marca "retirado" quando o cliente busca — não há entregador nem rota.
+   */
   if (intencao.tipo === "avancar" && intencao.statusAtual === "pronto") {
-    return { tipo: "transicao-invalida", statusAtual: "pronto" };
+    const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
+    if (pedido?.pedido.modalidade !== "retirada") return { tipo: "transicao-invalida", statusAtual: "pronto" };
   }
   return executarAlteracaoStatusPedido({ banco, eventosPedidos, eventosEntregas }, usuarioId, empresaId, pedidoId, intencao);
 }
@@ -140,7 +144,8 @@ export async function executarAlteracaoStatusPedido(
   const atual = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
   if (!atual) return { tipo: "pedido-nao-encontrado" };
 
-  const novoStatus = intencao.tipo === "cancelar" ? ("cancelado" as const) : proximoStatusPedido(intencao.statusAtual);
+  // O próximo passo depende da MODALIDADE (retirada: pronto → entregue, sem as etapas de rua).
+  const novoStatus = intencao.tipo === "cancelar" ? ("cancelado" as const) : proximoStatusPedido(intencao.statusAtual, atual.pedido.modalidade);
   // Terminal não avança nem cancela; e a intenção precisa partir do estado realmente atual.
   if (!novoStatus || statusPedidoTerminal(intencao.statusAtual) || intencao.statusAtual !== atual.pedido.status) {
     return { tipo: "transicao-invalida", statusAtual: atual.pedido.status };

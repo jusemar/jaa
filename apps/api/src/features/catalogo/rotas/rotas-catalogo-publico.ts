@@ -1,7 +1,9 @@
 import type { Banco } from "@jaa/banco";
 import {
   buscarEmpresasPublicasConsultaSchema,
+  modalidadesDaEmpresa,
   type CatalogoPublico,
+  type ModalidadesPublicas,
   type ErroApi,
   type ListaEmpresasPublicas,
   type ProdutoPublicoDetalhe,
@@ -14,7 +16,8 @@ import { exigirIdentidadeAutenticada } from "../../autenticacao/lib/exigir-ident
 import { consultarCatalogo, consultarProdutoDoCatalogo } from "../casos-de-uso/consultar-catalogo.js";
 import { serializarCategoriaPublica, serializarEmpresaPublica, serializarProdutoPublico } from "../lib/serializar-catalogo.js";
 import { serializarGruposPublicos } from "../../produtos/lib/serializar-personalizacao.js";
-import { buscarEmpresasPublicas } from "../repositorios/repositorio-empresas-publicas.js";
+import { buscarEmpresaPublicaPorIdentidade, buscarEmpresasPublicas } from "../repositorios/repositorio-empresas-publicas.js";
+import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 
 const parametrosEmpresaSchema = z.object({ identidadeId: z.uuid() });
 const parametrosProdutoSchema = z.object({ identidadeId: z.uuid(), produtoId: z.uuid() });
@@ -59,8 +62,23 @@ export function registrarRotasCatalogoPublico(
         serializarProdutoPublico(produto, { urlPublica, personalizavel: resultado.personalizaveis.has(produto.id) }),
       ),
       funcionamento: resultado.funcionamento,
+      modalidades: resultado.modalidades,
     };
     return catalogo;
+  });
+
+  /*
+   * Como esta empresa entrega os pedidos AGORA (entrega, retirada ou as duas) — consulta LEVE para o
+   * checkout de um carrinho já montado, sem baixar o cardápio de novo. Mesma regra do catálogo e da
+   * criação do pedido (que confere outra vez ao confirmar).
+   */
+  servidor.get("/publico/empresas/:identidadeId/modalidades", async (requisicao, resposta) => {
+    const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responderDadosInvalidos(resposta);
+    const empresa = await buscarEmpresaPublicaPorIdentidade(banco, parametros.data.identidadeId);
+    if (!empresa) return responder404(resposta, "empresa-nao-encontrada");
+    const modalidades: ModalidadesPublicas = { modalidades: modalidadesDaEmpresa(await capacidadesDaEmpresa(banco, empresa.empresaId)) };
+    return modalidades;
   });
 
   servidor.get("/publico/empresas/:identidadeId/catalogo/produtos/:produtoId", async (requisicao, resposta) => {

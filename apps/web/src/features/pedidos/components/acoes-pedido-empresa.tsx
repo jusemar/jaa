@@ -1,6 +1,6 @@
 "use client";
 
-import { MOTIVOS_CANCELAMENTO_SUGERIDOS, MOTIVO_CANCELAMENTO_TAMANHO_MAXIMO, ROTULO_ACAO_AVANCAR, podeCancelarPedido, type Pedido } from "@jaa/contratos";
+import { MOTIVOS_CANCELAMENTO_SUGERIDOS, MOTIVO_CANCELAMENTO_TAMANHO_MAXIMO, podeCancelarPedido, rotuloAcaoAvancar, type Pedido } from "@jaa/contratos";
 import { useState } from "react";
 
 /**
@@ -21,7 +21,8 @@ export function AcoesPedidoEmpresa({
   const [cancelando, setCancelando] = useState(false);
   const [motivo, setMotivo] = useState<string>(MOTIVOS_CANCELAMENTO_SUGERIDOS[0]);
   const [outroMotivo, setOutroMotivo] = useState("");
-  const rotuloAvancar = ROTULO_ACAO_AVANCAR[pedido.status];
+  // Na retirada a própria empresa marca "retirado"; na entrega, "pronto" segue pelo entregador.
+  const rotuloAvancar = rotuloAcaoAvancar(pedido.status, pedido.modalidade);
   const motivoEscolhido = (motivo === "Outro motivo" ? outroMotivo : motivo).trim();
 
   if (!rotuloAvancar && !podeCancelarPedido(pedido.status)) {

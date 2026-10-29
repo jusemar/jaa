@@ -9,7 +9,7 @@ import {
   comDependencias,
   DEPENDENCIAS_CAPACIDADE,
   dependenciasFaltando,
-  grupoDaCapacidade,
+  modalidadesDaEmpresa,
   ID_TIPO_EMPRESA,
   planejarDesativacao,
   ROTULO_CAPACIDADE,
@@ -21,9 +21,11 @@ describe("dependências das capacidades", () => {
   it("cada capacidade traz o que exige, transitivamente", () => {
     assert.deepEqual(comDependencias(["programacao_semanal"]), ["catalogo", "opcoes_produto", "programacao_semanal"]);
     assert.deepEqual(comDependencias(["equipe"]), ["agenda", "equipe"]);
-    // pedidos ⇄ entrega (pedido hoje exige entrega): um traz o outro.
+    // pedidos sem modalidade ganha a entrega (o padrão de sempre); cada modalidade traz pedidos.
     assert.deepEqual(comDependencias(["pedidos"]), ["catalogo", "pedidos", "entrega"]);
     assert.deepEqual(comDependencias(["entrega"]), ["catalogo", "pedidos", "entrega"]);
+    // Retirada é independente da entrega: sozinha, não traz entrega nenhuma.
+    assert.deepEqual(comDependencias(["retirada"]), ["catalogo", "pedidos", "retirada"]);
   });
 
   it("o fechamento é sempre coerente, para qualquer combinação", () => {
@@ -33,16 +35,26 @@ describe("dependências das capacidades", () => {
     }
   });
 
-  it("nenhuma capacidade futura (retirada, estoque, comissão) existe ainda", () => {
-    assert.deepEqual([...CAPACIDADES_EMPRESA], ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda", "equipe"]);
+  it("nenhuma capacidade futura (estoque, comissão) existe ainda; retirada passou a existir", () => {
+    assert.deepEqual([...CAPACIDADES_EMPRESA], ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"]);
     assert.ok(Object.values(DEPENDENCIAS_CAPACIDADE).flat().every((dependencia) => CAPACIDADES_EMPRESA.includes(dependencia)));
   });
 
-  it("grupos: pedidos e entrega andam juntos; o resto é sozinho", () => {
-    assert.deepEqual(grupoDaCapacidade("pedidos"), ["pedidos", "entrega"]);
-    assert.deepEqual(grupoDaCapacidade("entrega"), ["pedidos", "entrega"]);
-    assert.deepEqual(grupoDaCapacidade("catalogo"), ["catalogo"]);
-    assert.deepEqual(grupoDaCapacidade("agenda"), ["agenda"]);
+  it("pedidos exige ao menos uma modalidade; as duas convivem", () => {
+    assert.deepEqual(dependenciasFaltando(["catalogo", "pedidos"]), ["entrega"]);
+    assert.deepEqual(dependenciasFaltando(["catalogo", "pedidos", "retirada"]), []);
+    assert.deepEqual(modalidadesDaEmpresa(["catalogo", "pedidos", "entrega", "retirada"]), ["entrega", "retirada"]);
+    assert.deepEqual(modalidadesDaEmpresa(["catalogo", "pedidos", "retirada"]), ["retirada"]);
+    // Sem pedidos, nenhuma modalidade vale (nem que a linha exista).
+    assert.deepEqual(modalidadesDaEmpresa(["catalogo"]), []);
+  });
+
+  it("desligar uma modalidade com a outra ligada sai só ela; a última leva os pedidos junto", () => {
+    const ambas = comDependencias(["entrega", "retirada"]);
+    assert.deepEqual(planejarDesativacao(ambas, "entrega"), { saem: ["entrega"], bloqueadaPor: [] });
+    assert.deepEqual(planejarDesativacao(ambas, "retirada"), { saem: ["retirada"], bloqueadaPor: [] });
+    assert.deepEqual(planejarDesativacao(["catalogo", "pedidos", "retirada"], "retirada"), { saem: ["pedidos", "retirada"], bloqueadaPor: [] });
+    assert.deepEqual(planejarDesativacao(ambas, "pedidos"), { saem: ["pedidos", "entrega", "retirada"], bloqueadaPor: [] });
   });
 
   it("desativar não deixa órfãos", () => {
@@ -62,6 +74,16 @@ describe("criação", () => {
     assert.ok(!CAPACIDADES_SEM_TIPO.includes("equipe"));
   });
 
+  it("'Como o cliente recebe?' troca a entrega padrão pelo que foi marcado", () => {
+    const pizzaria = ["catalogo", "pedidos", "opcoes_produto", "entrega"] as const;
+    assert.deepEqual(capacidadesNaCriacao(pizzaria, [], ["entrega", "retirada"]), ["catalogo", "pedidos", "opcoes_produto", "entrega", "retirada"]);
+    assert.deepEqual(capacidadesNaCriacao(pizzaria, [], ["retirada"]), ["catalogo", "pedidos", "opcoes_produto", "retirada"]);
+    // Sem pedidos (Salão), a escolha não se aplica.
+    assert.deepEqual(capacidadesNaCriacao(["agenda", "equipe"], [], ["retirada"]), ["agenda", "equipe"]);
+    // Os tipos não trazem retirada por padrão, e as empresas antigas também não.
+    assert.ok(!CAPACIDADES_SEM_TIPO.includes("retirada"));
+  });
+
   it("padrão + extras híbridas, fechadas pelas dependências", () => {
     assert.deepEqual(capacidadesNaCriacao(["catalogo", "pedidos", "entrega"], ["agenda"]), ["catalogo", "pedidos", "entrega", "agenda"]);
     assert.deepEqual(capacidadesNaCriacao(["agenda", "equipe"], ["pedidos"]), ["catalogo", "pedidos", "entrega", "agenda", "equipe"]);
@@ -69,7 +91,7 @@ describe("criação", () => {
 
   it("tipo é opcional na entrada (compatibilidade); 'Outro' tem descrição curta e normalizada", () => {
     assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "X", nomeUsuario: "empresa_x", slug: "empresa-x" }).success, true);
-    assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "X", nomeUsuario: "empresa_x", slug: "empresa-x", tipoEmpresaId: ID_TIPO_EMPRESA.pizzaria, capacidadesExtras: ["retirada"] }).success, false);
+    assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "X", nomeUsuario: "empresa_x", slug: "empresa-x", tipoEmpresaId: ID_TIPO_EMPRESA.pizzaria, capacidadesExtras: ["estoque"] }).success, false);
     assert.equal(tipoDescricaoSchema.parse("  Aulas   de violão "), "Aulas de violão");
     assert.equal(tipoDescricaoSchema.safeParse("ab").success, false);
     assert.equal(tipoDescricaoSchema.safeParse("x".repeat(61)).success, false);
@@ -85,7 +107,7 @@ describe("criação", () => {
 
 describe("leitura tolerante no cliente", () => {
   it("capacidade desconhecida é ignorada; sem lista, vale o que sempre existiu", () => {
-    assert.deepEqual(capacidadesDaEmpresaOperavel({ capacidades: ["catalogo", "retirada"] }), ["catalogo"]);
+    assert.deepEqual(capacidadesDaEmpresaOperavel({ capacidades: ["catalogo", "estoque"] }), ["catalogo"]);
     assert.deepEqual(capacidadesDaEmpresaOperavel({}), [...CAPACIDADES_SEM_TIPO]);
     assert.equal(segmentoDaEmpresaOperavel({ segmento: "futuro" }), null);
     assert.equal(segmentoDaEmpresaOperavel({ segmento: "servicos" }), "servicos");
