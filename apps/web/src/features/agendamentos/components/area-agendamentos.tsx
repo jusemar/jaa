@@ -5,7 +5,12 @@ import { useCallback, useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { Folha } from "@/components/ui/folha";
-import { Aviso, Botao, Cartao, Carregando, EstadoVazio, Secao, Selo } from "@/components/ui/primitivos";
+import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
+import { MinhasFilas } from "@/features/atendimentos/components/ferramentas-do-dia";
+import { OperacaoDoAtendimento } from "@/features/atendimentos/components/operacao-do-atendimento";
+import { rotuloEtapa } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { Aviso, Botao, Cartao, Carregando, EstadoVazio, Secao, Selo, CampoTexto } from "@/components/ui/primitivos";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { Calendario } from "@/features/agendar/components/calendario";
 import { chaveDoMes, mesesDoCalendario, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
@@ -59,6 +64,7 @@ export function AreaAgendamentos({ papel, titulo, descricao }: { papel: PapelNoA
 
   return (
     <Secao titulo={titulo} {...(descricao ? { descricao } : {})}>
+      {papel === "cliente" && <MinhasFilas />}
       <div role="tablist" aria-label={titulo} className="flex gap-2">
         {(
           [
@@ -112,6 +118,7 @@ export function AreaAgendamentos({ papel, titulo, descricao }: { papel: PapelNoA
                       {papel === "cliente" ? "com " : ""}
                       {outraParte(agendamento).nomeExibicao}
                     </span>
+                    {rotuloEtapa(agendamento.operacao?.etapa, papel) && <span data-etapa-lista className="text-sm font-semibold text-marca">{rotuloEtapa(agendamento.operacao?.etapa, papel)}</span>}
                   </div>
                   <Selo tom={TOM_STATUS[agendamento.status]}>{ROTULO_STATUS_AGENDAMENTO[agendamento.status]}</Selo>
                 </Cartao>
@@ -146,6 +153,8 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
   const [confirmando, setConfirmando] = useState<AcaoDeMudanca | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [reagendando, setReagendando] = useState(false);
+  const [retorno, setRetorno] = useState(false);
+  const [motivo, setMotivo] = useState("");
 
   useEffect(() => {
     let ativo = true;
@@ -168,7 +177,7 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
 
   async function mudar(acao: AcaoDeMudanca) {
     setOcupado(true);
-    const resposta = await mudarAgendamento(papel, agendamentoId, acao);
+    const resposta = await mudarAgendamento(papel, agendamentoId, acao, acao === "cancelar" && motivo.trim() ? motivo.trim() : undefined);
     setOcupado(false);
     setConfirmando(null);
     if (!resposta.ok) return avisar.erro(resposta.mensagem);
@@ -191,7 +200,7 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
       {agendamento && outra && !reagendando && (
         <div data-detalhe-agendamento className="flex flex-col gap-5 pb-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Selo tom={TOM_STATUS[agendamento.status]}>{ROTULO_STATUS_AGENDAMENTO[agendamento.status]}</Selo>
+            <Selo tom={TOM_STATUS[agendamento.status]}>{rotuloEtapa(agendamento.operacao?.etapa, papel) ?? ROTULO_STATUS_AGENDAMENTO[agendamento.status]}</Selo>
             {textoCancelamento(agendamento) && <span className="text-sm text-conteudo-suave">{textoCancelamento(agendamento)}</span>}
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -230,6 +239,8 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
             )}
           </dl>
 
+          <OperacaoDoAtendimento papel={papel} agendamento={agendamento} adotar={adotar} concluir={() => mudarAgendamento(papel, agendamentoId, "concluir")} aoAgendarRetorno={() => setRetorno(true)} />
+
           {textoPrazoAlteracao(agendamento) && (
             <p data-prazo-alteracao className="text-sm text-conteudo-suave">
               {textoPrazoAlteracao(agendamento)}
@@ -243,8 +254,9 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
                   {ROTULO_ACAO.reagendar}
                 </Botao>
               )}
-              {agendamento.acoes.includes("concluir") && (
-                <Botao aparencia="secundario" disabled={ocupado} onClick={() => setConfirmando("concluir")}>
+              {/* Concluir direto (sem iniciar) segue valendo; em atendimento, a ação principal já é essa. */}
+              {agendamento.acoes.includes("concluir") && agendamento.operacao?.etapa !== "em_atendimento" && (
+                <Botao aparencia="secundario" disabled={ocupado} onClick={() => void mudar("concluir")}>
                   {ROTULO_ACAO.concluir}
                 </Botao>
               )}
@@ -266,7 +278,7 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
               Histórico
             </h3>
             <ol className="flex flex-col gap-2 border-l-2 border-borda pl-3">
-              {detalhe?.historico.map((evento, indice) => {
+              {(detalhe?.historicoOperacional ?? detalhe?.historico ?? []).map((evento, indice) => {
                 const linha = descreverEvento(evento, agendamento.fusoHorario);
                 return (
                   <li key={indice} className="flex flex-col text-sm">
@@ -283,7 +295,12 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
       {confirmando && agendamento && (
         <DialogoConfirmacao
           titulo={confirmando === "cancelar" ? "Cancelar este agendamento?" : confirmando === "concluir" ? "Marcar como concluído?" : "Marcar que o cliente não compareceu?"}
-          texto={`${agendamento.servico.nome} · ${quandoAgendamento(agendamento)}. ${confirmando === "cancelar" ? "O horário fica livre para outras pessoas." : "Isso encerra o agendamento."}`}
+          texto={
+            <>
+              {`${agendamento.servico.nome} · ${quandoAgendamento(agendamento)}. ${confirmando === "cancelar" ? "O horário fica livre para outras pessoas." : "Isso encerra o agendamento."}`}
+              {confirmando === "cancelar" && <CampoTexto id="motivo-cancelamento" rotulo="Motivo (opcional)" maxLength={200} value={motivo} onChange={(evento) => setMotivo(evento.target.value)} />}
+            </>
+          }
           rotuloConfirmar={confirmando === "cancelar" ? "Cancelar agendamento" : "Confirmar"}
           rotuloCancelar="Voltar"
           perigosa={confirmando === "cancelar"}
@@ -293,8 +310,20 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
           dados={{ "data-confirmar-acao-agendamento": confirmando }}
         />
       )}
+
+      {retorno && agendamento && <AgendarRetorno agendamento={agendamento} papel={papel} aoFechar={() => setRetorno(false)} />}
     </Folha>
   );
+}
+
+/** "AGENDAR RETORNO": um atendimento NOVO, já com cliente, profissional e serviço; o original continua concluído. */
+function AgendarRetorno({ agendamento, papel, aoFechar }: { agendamento: Agendamento; papel: PapelNoAgendamento; aoFechar: () => void }) {
+  const dados = agendamento.operacao?.retorno;
+  const cliente = { identidadeId: agendamento.cliente.identidadeId, nomeExibicao: agendamento.cliente.nomeExibicao, nomeUsuario: agendamento.cliente.nomeUsuario };
+  if (papel === "empresa" && agendamento.empresa && dados?.empresaId) {
+    return <FluxoAgendarEquipe empresaIdentidadeId={agendamento.empresa.identidadeId} quem={{ quem: "empresa", empresaId: dados.empresaId }} euIdentidadeId={agendamento.empresa.identidadeId} retorno={{ cliente, ofertaId: dados?.ofertaId ?? null, retornoDeId: agendamento.id }} aoFechar={aoFechar} />;
+  }
+  return <FluxoAgendar profissional={agendamento.profissional} retomada={null} cliente={cliente} retorno={{ servicoId: dados?.servicoId ?? null, retornoDeId: agendamento.id }} aoFechar={aoFechar} />;
 }
 
 /**

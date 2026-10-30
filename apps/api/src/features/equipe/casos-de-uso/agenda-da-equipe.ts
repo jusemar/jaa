@@ -19,7 +19,8 @@ import {
 import { and, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import { serializarAgendamento } from "../../agendamentos/lib/serializar-agendamento.js";
-import { buscarAgendamentoComPartes, listarBloqueiosEntre } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
+import { buscarAgendaDaIdentidade } from "../../agendas/repositorios/repositorio-agendas.js";
+import { buscarAgendamentoComPartes, fimOcupado, listarBloqueiosEntre } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
 import { diasComHorarioNoMes, horariosLivresDoServico } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
 import { janelaDeDatas } from "../../profissionais/lib/motor-disponibilidade.js";
 import { lerConfiguracaoAgenda } from "../../profissionais/repositorios/repositorio-agenda.js";
@@ -80,7 +81,7 @@ export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId:
     pessoas.length === 0
       ? Promise.resolve([])
       : banco
-          .select({ identidadeId: agendas.identidadeId, inicio: agendamentos.inicio, fim: agendamentos.fim })
+          .select({ identidadeId: agendas.identidadeId, inicio: agendamentos.inicio, fim: fimOcupado })
           .from(agendamentos)
           .innerJoin(agendas, eq(agendas.id, agendamentos.agendaId))
           .leftJoin(vinculosProfissionais, eq(vinculosProfissionais.id, agendamentos.vinculoId))
@@ -103,6 +104,14 @@ export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId:
     agendasDasPessoas.map(async (agenda) => ({ identidadeId: agenda.identidadeId, fuso: agenda.fusoHorario, trechos: await listarBloqueiosEntre(banco, agenda.id, somarDias(de, -1), somarDias(ate, 1)) })),
   );
 
+  // Imprevisto da EMPRESA (inteira ou de um profissional): aparece como o tempo em que aquela pessoa não atende por ela.
+  const agendaDaEmpresa = await buscarAgendaDaIdentidade(banco, empresa.id);
+  const daEmpresa = new Map(
+    await Promise.all(
+      vinculos.map(async (linha) => [linha.vinculo.id, agendaDaEmpresa ? bloqueiosComoTrechos({ fuso: agendaDaEmpresa.fusoHorario, trechos: await listarBloqueiosEntre(banco, agendaDaEmpresa.id, somarDias(de, -1), somarDias(ate, 1), linha.vinculo.id) }) : []] as const),
+    ),
+  );
+
   return {
     tipo: "ok",
     agenda: {
@@ -118,11 +127,15 @@ export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId:
           // Atendimentos da pessoa por OUTROS vínculos desta empresa também são da empresa — já estão em `meus` do vínculo dele.
           ...outros.filter((item) => item.identidadeId === pessoa).map((item) => ({ inicio: item.inicio, fim: item.fim })),
           ...bloqueiosComoTrechos(bloqueios.find((item) => item.identidadeId === pessoa)),
+          ...(daEmpresa.get(linha.vinculo.id) ?? []),
         ]
           .filter((trecho) => trecho.inicio < fim && trecho.fim > inicio)
           .map((trecho) => ({ tipo: "indisponivel", inicio: trecho.inicio.toISOString(), fim: trecho.fim.toISOString() }));
         const vigente = propostas.find((item) => item.proposta.id === linha.vinculo.propostaVigenteId);
+        // Em atendimento além do previsto: um aviso, sem remanejar nada (quem administra decide).
+        const atrasos = meus.flatMap((item) => (item.tipo === "agendamento" && item.agendamento.operacao?.atrasoMinutos ? [item.agendamento.operacao.atrasoMinutos] : []));
         return {
+          atrasoMinutos: atrasos.length > 0 ? Math.max(...atrasos) : null,
           vinculoId: linha.vinculo.id,
           status: linha.vinculo.status,
           profissional: linha.profissional,

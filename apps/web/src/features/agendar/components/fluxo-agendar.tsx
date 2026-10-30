@@ -11,6 +11,7 @@ import {
 } from "@jaa/contratos";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
+import { avisar } from "@/components/ui/avisos";
 import { Folha } from "@/components/ui/folha";
 import { IconeCheck } from "@/components/ui/icones";
 import { Aviso, Botao, Carregando, CampoTextoLongo } from "@/components/ui/primitivos";
@@ -42,6 +43,7 @@ import {
   type ProfissionalDoAgendar,
 } from "../lib/fluxo-agendar";
 import { Calendario } from "./calendario";
+import { entrarNaFila } from "@/features/atendimentos/lib/api-atendimentos";
 import { EscolherCliente } from "./escolher-cliente";
 
 type Etapa = "cliente" | "servico" | "dia" | "revisao" | "confirmado";
@@ -67,15 +69,19 @@ export function FluxoAgendar({
   profissional,
   retomada,
   cliente: clienteInicial,
+  retorno,
   aoFechar,
 }: {
   profissional: ProfissionalDoAgendar;
   retomada: AgendamentoPendente | null;
   cliente?: ClienteDoAgendar | "escolher" | undefined;
+  // "Agendar retorno": o mesmo serviço já escolhido (dá para trocar voltando) e de qual atendimento nasceu.
+  retorno?: { servicoId: string | null; retornoDeId: string } | undefined;
   aoFechar: () => void;
 }) {
   const { visitante: sessaoVisitante, exigirConta } = useCapacidadesSessao();
   const modoProfissional = clienteInicial !== undefined;
+  const servicoDoRetorno = retorno?.servicoId ?? null;
   // Agendando um cliente, a sessão é sempre de conta (o servidor também confere).
   const visitante = sessaoVisitante && !modoProfissional;
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(clienteInicial === "escolher" || clienteInicial === undefined ? null : clienteInicial);
@@ -157,6 +163,15 @@ export function FluxoAgendar({
     void Promise.resolve()
       .then(carregarAgenda)
       .then((carregada) => {
+        if (ativo && carregada && servicoDoRetorno && !retomadaAplicada.current) {
+          retomadaAplicada.current = true;
+          const doRetorno = carregada.servicos.find((item) => item.id === servicoDoRetorno);
+          if (doRetorno) {
+            setServico(doRetorno);
+            setEtapa("dia");
+          }
+          return;
+        }
         if (!ativo || !carregada || !retomada || retomadaAplicada.current) return;
         retomadaAplicada.current = true;
         limparPendente();
@@ -176,7 +191,7 @@ export function FluxoAgendar({
     return () => {
       ativo = false;
     };
-  }, [carregarAgenda, retomada, revalidar]);
+  }, [carregarAgenda, retomada, revalidar, servicoDoRetorno]);
 
   // Uma pergunta por mês à vista (não uma por dia), relida a cada volta à etapa: nada fica guardado.
   useEffect(() => {
@@ -240,7 +255,7 @@ export function FluxoAgendar({
     setEnviando(true);
     const comum = { idCliente, servicoId: servico.id, inicio: horario.inicio, ...(observacao.trim() ? { observacao } : {}) };
     const resposta = cliente
-      ? await agendarCliente({ ...comum, clienteIdentidadeId: cliente.identidadeId })
+      ? await agendarCliente({ ...comum, clienteIdentidadeId: cliente.identidadeId, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) })
       : await confirmarAgendamento({ ...comum, profissionalIdentidadeId: profissional.identidadeId });
     enviandoRef.current = false;
     setEnviando(false);
@@ -359,6 +374,23 @@ export function FluxoAgendar({
 
         {etapa === "dia" && agenda && servico && (
           <>
+            {!modoProfissional && !visitante && (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-conteudo-suave">Quer atendimento hoje, sem horário marcado?</span>
+                <Botao
+                  aparencia="discreto"
+                  data-fila-profissional
+                  onClick={() =>
+                    void entrarNaFila({ prestadorIdentidadeId: profissional.identidadeId, servicoId: servico.id, vinculoId: null }).then((resposta) => {
+                      if (resposta.ok) avisar.sucesso("Você entrou na fila de espera");
+                      else avisar.erro(resposta.mensagem);
+                    })
+                  }
+                >
+                  Entrar na fila
+                </Botao>
+              </div>
+            )}
             <Calendario
               meses={meses}
               indice={Math.min(indiceMes, meses.length - 1)}

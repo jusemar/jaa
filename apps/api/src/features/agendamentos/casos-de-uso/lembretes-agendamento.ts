@@ -55,6 +55,8 @@ export async function processarLembretes({ banco, eventosMensagens }: { banco: B
     left join configuracoes_agenda configuracao on configuracao.agenda_id = agendamento.agenda_id
     cross join lateral unnest(coalesce(configuracao.lembretes_minutos, ${padrao})) as lembrete(minutos)
     where agendamento.status = 'confirmado'
+      and agendamento.chegada_em is null
+      and agendamento.inicio_real_em is null
       and agendamento.inicio > ${instante}::timestamptz
       and agendamento.inicio <= ${instante}::timestamptz + make_interval(mins => ${MAIOR_ANTECEDENCIA})
       and agendamento.inicio - make_interval(mins => lembrete.minutos) <= ${instante}::timestamptz

@@ -3,8 +3,11 @@ import { notificacoes } from "@jaa/banco/schema";
 import {
   DIAS_RETENCAO_NOTIFICACOES,
   MAXIMO_NOTIFICACOES,
+  TIPOS_NOTIFICACAO_FILA,
+  TIPOS_NOTIFICACAO_OPERACAO,
   TIPOS_NOTIFICACAO_VINCULO,
   type DadosNotificacaoAgendamento,
+  type DadosNotificacaoFila,
   type DadosNotificacaoVinculo,
   type TipoNotificacaoAgendamento,
   type TipoNotificacaoVinculo,
@@ -57,12 +60,23 @@ export async function inserirNotificacaoVinculo(
   return linha ?? null;
 }
 
+/** O mesmo, para a chamada da fila de espera. */
+export async function inserirNotificacaoFila(banco: Executor, valores: { identidadeId: string; filaId: string; chave: string; dados: DadosNotificacaoFila }): Promise<NotificacaoRegistro | null> {
+  const [linha] = await banco
+    .insert(notificacoes)
+    .values({ ...valores, tipo: "fila_chamada" })
+    .onConflictDoNothing({ target: [notificacoes.identidadeId, notificacoes.filaId, notificacoes.chave], where: sql`${notificacoes.filaId} is not null` })
+    .returning();
+  if (linha) await manterRecentes(banco, linha.identidadeId);
+  return linha ?? null;
+}
+
 /*
  * Avisos que só os apps a partir da 0072 sabem abrir: os de vínculo e os de agendamento do lado da EMPRESA.
  * Sem `todos`, a lista e o contador são os de sempre (o app 0.7.0 nunca os vê).
  */
 const paraAppsAntigos = sql`${notificacoes.tipo}::text not in (${sql.join(
-  TIPOS_NOTIFICACAO_VINCULO.map((tipo) => sql`${tipo}`),
+  [...TIPOS_NOTIFICACAO_VINCULO, ...TIPOS_NOTIFICACAO_OPERACAO, ...TIPOS_NOTIFICACAO_FILA].map((tipo) => sql`${tipo}`),
   sql`, `,
 )}) and coalesce(${notificacoes.dados} ->> 'papel', '') <> 'empresa'`;
 

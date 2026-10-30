@@ -3,10 +3,13 @@ import {
   MAXIMO_NOTIFICACOES,
   consultaNotificacoesSchema,
   dadosNotificacaoAgendamentoSchema,
+  dadosNotificacaoFilaSchema,
   dadosNotificacaoVinculoSchema,
+  ehNotificacaoDeFila,
   ehNotificacaoDeVinculo,
   marcarNotificacoesLidasEntradaSchema,
   textoNotificacao,
+  textoNotificacaoFila,
   textoNotificacaoVinculo,
   type Notificacao,
   type PaginaNotificacoes,
@@ -28,6 +31,10 @@ export function serializarNotificacao(registro: NotificacaoRegistro): Notificaca
     const dados = dadosNotificacaoVinculoSchema.parse(registro.dados);
     if (!registro.vinculoId) throw new Error("Aviso de vínculo sem vínculo.");
     return { ...comum, ...textoNotificacaoVinculo(tipo, dados), agendamento: null, vinculo: { id: registro.vinculoId, lado: dados.lado } };
+  }
+  if (ehNotificacaoDeFila(tipo)) {
+    if (!registro.filaId) throw new Error("Aviso de fila sem entrada.");
+    return { ...comum, ...textoNotificacaoFila(dadosNotificacaoFilaSchema.parse(registro.dados)), agendamento: null, fila: { id: registro.filaId } };
   }
   const dados = dadosNotificacaoAgendamentoSchema.parse(registro.dados);
   if (!registro.agendamentoId) throw new Error("Aviso de agendamento sem agendamento.");

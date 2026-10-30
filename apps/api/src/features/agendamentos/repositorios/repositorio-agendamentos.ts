@@ -1,7 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, servicosPerfil, vinculosProfissionais } from "@jaa/banco/schema";
-import type { EventoAgendamento, PapelNoAgendamento } from "@jaa/contratos";
-import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import type { EventoOperacional, PapelNoAgendamento } from "@jaa/contratos";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { agendaDoServico, perfilDoServico } from "../../agendas/repositorios/repositorio-agendas.js";
 
@@ -21,6 +21,9 @@ const profissional = alias(identidades, "profissional");
 // A empresa pela qual o atendimento foi marcado (vínculo), quando houver.
 const empresa = alias(identidades, "empresa");
 
+// Até quando o atendimento prende o horário: concluído mais cedo ou falta marcada liberam o resto (igual ao trigger).
+export const fimOcupado = sql<Date>`least(${agendamentos.fim}, coalesce(${agendamentos.conclusaoRealEm}, ${agendamentos.naoCompareceuEm}, ${agendamentos.fim}))`.mapWith(agendamentos.fim);
+
 /**
  * OCUPAÇÕES da AGENDA (todas as atividades dela — hoje, a pessoa) num intervalo de instantes: os
  * agendamentos que ainda prendem horário (todos menos `cancelado`). Sem o intervalo — quem soma é o motor.
@@ -29,7 +32,7 @@ const empresa = alias(identidades, "empresa");
  */
 export async function listarOcupacoesDaAgenda(banco: Executor, agendaId: string, de: Date, ate: Date, ignorarAgendamentoId?: string): Promise<Array<{ inicio: Date; fim: Date }>> {
   return banco
-    .select({ inicio: agendamentos.inicio, fim: agendamentos.fim })
+    .select({ inicio: agendamentos.inicio, fim: fimOcupado })
     .from(agendamentos)
     .where(
       and(
@@ -85,7 +88,31 @@ const colunasComPartes = {
   cliente: { identidadeId: cliente.id, nomeExibicao: cliente.nomeExibicao, nomeUsuario: cliente.nomeUsuario },
   empresa: { identidadeId: empresa.id, nomeExibicao: empresa.nomeExibicao, nomeUsuario: empresa.nomeUsuario },
   vinculo: { id: vinculosProfissionais.id, empresaId: vinculosProfissionais.empresaId, status: vinculosProfissionais.status },
+  // Serviços extras e a oferta pendente, numa subconsulta por linha (sem N+1). Só o que já é público no atendimento.
+  extras: sql<ExtraLido[]>`(
+    select coalesce(json_agg(json_build_object('id', extra.id, 'nome', extra.nome, 'precoCentavos', extra.preco_centavos, 'duracaoMinutos', extra.duracao_minutos, 'situacao', extra.situacao, 'autorizacao', extra.autorizacao) order by extra.id), '[]'::json)
+    from servicos_extras_atendimento extra where extra.agendamento_id = ${agendamentos.id}
+  )`,
+  ofertaPendente: sql<OfertaLida | null>`(
+    select json_build_object('id', oferta.id, 'tipo', oferta.tipo, 'novoInicio', oferta.novo_inicio, 'profissionalNome', destino.nome_exibicao)
+    from ofertas_atendimento oferta
+    left join vinculos_profissionais vinculo_destino on vinculo_destino.id = oferta.vinculo_destino_id
+    left join identidades destino on destino.id = vinculo_destino.profissional_identidade_id
+    where oferta.agendamento_id = ${agendamentos.id} and oferta.situacao = 'pendente'
+  )`,
+  profissionalOriginalNome: sql<string | null>`(select original.nome_exibicao from identidades original where original.id = ${agendamentos.profissionalOriginalId})`,
+  // "Agendar retorno" pela empresa: a oferta VIGENTE do mesmo serviço, com este profissional (se ainda há).
+  ofertaRetornoId: sql<string | null>`(
+    select vigente.id
+    from servicos_proposta_vinculo contratada
+    join vinculos_profissionais vinculo_atual on vinculo_atual.id = contratada.vinculo_id and vinculo_atual.status = 'ativo'
+    join servicos_proposta_vinculo vigente on vigente.proposta_id = vinculo_atual.proposta_vigente_id and vigente.servico_oferecido_id = contratada.servico_oferecido_id
+    where contratada.id = ${agendamentos.servicoVinculoId}
+  )`,
 };
+
+export type ExtraLido = { id: string; nome: string; precoCentavos: number; duracaoMinutos: number; situacao: "pendente" | "autorizado" | "recusado"; autorizacao: "jaaa" | "presencial" | null };
+export type OfertaLida = { id: string; tipo: "antecipar" | "trocar_profissional"; novoInicio: string | null; profissionalNome: string | null };
 
 // O prestador é a identidade dona da AGENDA do agendamento (a mesma do perfil: o banco confere).
 function consultaComPartes(banco: Executor) {
@@ -130,8 +157,10 @@ export async function travarAgendamento(transacao: Transacao, agendamentoId: str
  */
 // Quem entra em cada situação: Próximos = confirmados que ainda não terminaram; Anteriores = o resto.
 function filtroDaSituacao(lado: { papel: PapelNoAgendamento; identidadeId: string }, situacao: "proximos" | "anteriores", agora: Date) {
-  const proximos = and(eq(agendamentos.status, "confirmado"), gte(agendamentos.fim, agora));
-  const anteriores = or(ne(agendamentos.status, "confirmado"), lt(agendamentos.fim, agora));
+  // Com o cliente presente ou em atendimento continua em "próximos", mesmo passando do fim previsto.
+  const presente = sql`(${agendamentos.chegadaEm} is not null or ${agendamentos.inicioRealEm} is not null)`;
+  const proximos = and(eq(agendamentos.status, "confirmado"), or(gte(agendamentos.fim, agora), presente));
+  const anteriores = or(ne(agendamentos.status, "confirmado"), and(lt(agendamentos.fim, agora), sql`not ${presente}`));
   return and(doLado(lado.papel, lado.identidadeId), situacao === "proximos" ? proximos : anteriores);
 }
 
@@ -167,12 +196,24 @@ export async function contarAgendamentosDoLado(banco: Executor, lado: { papel: P
   return linha?.total ?? 0;
 }
 
+/** Uma página de atendimentos por um filtro já escopado por quem chama (histórico do cliente, afetados por bloqueio). */
+export function listarAgendamentosComPartes(banco: Executor, filtro: SQL | undefined, limite: number, deslocamento: number, ordem: "asc" | "desc" = "desc") {
+  const direcao = ordem === "asc" ? asc : desc;
+  return consultaComPartes(banco).where(filtro).orderBy(direcao(agendamentos.inicio), direcao(agendamentos.id)).limit(limite).offset(deslocamento);
+}
+
 /* ---------- Mudanças ---------- */
 
 export async function atualizarAgendamento(
   transacao: Transacao,
   agendamentoId: string,
-  dados: Partial<Pick<AgendamentoRegistro, "status" | "inicio" | "fim" | "canceladoEm" | "canceladoPor">>,
+  dados: Partial<
+    Pick<
+      AgendamentoRegistro,
+      | "status" | "inicio" | "fim" | "canceladoEm" | "canceladoPor" | "motivoCancelamento" | "chegadaEm" | "chegadaPor" | "inicioRealEm" | "inicioRealPor" | "conclusaoRealEm" | "naoCompareceuEm"
+      | "minutosExtras" | "riscoAceitoEm" | "agendaId" | "vinculoId" | "servicoVinculoId" | "profissionalOriginalId"
+    >
+  >,
 ): Promise<void> {
   await transacao.update(agendamentos).set(dados).where(eq(agendamentos.id, agendamentoId));
 }
@@ -181,13 +222,14 @@ export async function registrarEvento(
   banco: Executor,
   evento: {
     agendamentoId: string;
-    evento: EventoAgendamento;
+    evento: EventoOperacional;
     autorIdentidadeId: string;
     autorPapel: PapelNoAgendamento;
     inicioAnterior?: Date;
     fimAnterior?: Date;
     inicioNovo?: Date;
     fimNovo?: Date;
+    detalhe?: string;
   },
 ): Promise<string> {
   const [linha] = await banco.insert(historicoAgendamento).values(evento).returning({ id: historicoAgendamento.id });
@@ -219,6 +261,7 @@ export function listarHistorico(banco: Executor, agendamentoId: string) {
       autorPapel: historicoAgendamento.autorPapel,
       inicioAnterior: historicoAgendamento.inicioAnterior,
       inicioNovo: historicoAgendamento.inicioNovo,
+      detalhe: historicoAgendamento.detalhe,
       criadoEm: historicoAgendamento.criadoEm,
     })
     .from(historicoAgendamento)
@@ -263,11 +306,11 @@ export async function contarAgendamentosPorDia(banco: Executor, agendaId: string
 }
 
 /** Bloqueios da agenda que alcançam o intervalo de datas locais (com o motivo: leitura do DONO). */
-export async function listarBloqueiosEntre(banco: Executor, agendaId: string, primeiraData: string, ultimaData: string) {
+export async function listarBloqueiosEntre(banco: Executor, agendaId: string, primeiraData: string, ultimaData: string, vinculoId?: string) {
   const linhas = await banco
     .select({ id: bloqueiosAgenda.id, dataInicio: bloqueiosAgenda.dataInicio, dataFim: bloqueiosAgenda.dataFim, horaInicio: bloqueiosAgenda.horaInicio, horaFim: bloqueiosAgenda.horaFim, motivo: bloqueiosAgenda.motivo })
     .from(bloqueiosAgenda)
-    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), lte(bloqueiosAgenda.dataInicio, ultimaData), gte(bloqueiosAgenda.dataFim, primeiraData)))
+    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), vinculoId ? or(isNull(bloqueiosAgenda.vinculoId), eq(bloqueiosAgenda.vinculoId, vinculoId)) : undefined, lte(bloqueiosAgenda.dataInicio, ultimaData), gte(bloqueiosAgenda.dataFim, primeiraData)))
     .orderBy(asc(bloqueiosAgenda.dataInicio), sql`${bloqueiosAgenda.horaInicio} asc nulls first`);
   return linhas.map((linha) => ({ ...linha, horaInicio: linha.horaInicio?.slice(0, 5) ?? null, horaFim: linha.horaFim?.slice(0, 5) ?? null }));
 }

@@ -46,6 +46,7 @@ import { registrarRotasPerfil } from "./features/perfil/rotas/rotas-perfil.js";
 import { registrarRotasAgendamentos } from "./features/agendamentos/rotas/rotas-agendamentos.js";
 import { registrarRotasAgenda } from "./features/agendas/rotas/rotas-agenda.js";
 import { registrarRotasEquipe } from "./features/equipe/rotas/rotas-equipe.js";
+import { registrarRotasAtendimentos } from "./features/atendimentos/rotas/rotas-atendimentos.js";
 import { registrarRotasNotificacoes } from "./features/notificacoes/rotas/rotas-notificacoes.js";
 import { registrarRotasDispositivosPush } from "./features/push/rotas/rotas-dispositivos-push.js";
 import { registrarRotasPreferenciasPush } from "./features/push/rotas/rotas-preferencias-push.js";
@@ -165,6 +166,7 @@ export async function criarAplicacao({
   registrarRotasAgendamentos(servidor, { banco, autenticacao, eventosMensagens });
   registrarRotasAgenda(servidor, { banco, autenticacao });
   registrarRotasEquipe(servidor, { banco, autenticacao, eventosMensagens });
+  registrarRotasAtendimentos(servidor, { banco, autenticacao, eventosMensagens });
   registrarRotasNotificacoes(servidor, { banco, autenticacao });
   registrarRotasDispositivosPush(servidor, { banco, autenticacao });
   registrarRotasPreferenciasPush(servidor, { banco, autenticacao });

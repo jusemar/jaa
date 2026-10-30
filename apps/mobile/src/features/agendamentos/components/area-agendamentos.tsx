@@ -5,7 +5,11 @@ import { Botao } from "@/components/ui/botao";
 import { Aviso, Cartao, EstadoVazio, Secao, Selo } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { Calendario } from "@/features/agendar/components/fluxo-agendar";
+import { CampoTexto } from "@/components/ui/campo-texto";
+import { Calendario, FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
+import { MinhasFilas } from "@/features/atendimentos/components/ferramentas-do-dia";
+import { OperacaoDoAtendimento } from "@/features/atendimentos/components/operacao-do-atendimento";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
 import { chaveDoMes, mesesDoCalendario, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { diasParaReagendar, horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
@@ -55,6 +59,7 @@ export function AreaAgendamentos({ papel, titulo, descricao }: { papel: PapelNoA
 
   return (
     <Secao titulo={titulo} descricao={descricao}>
+      {papel === "cliente" && <MinhasFilas />}
       <View style={estilos.abas} accessibilityRole="tablist">
         {(
           [
@@ -120,6 +125,9 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [reagendando, setReagendando] = useState(false);
+  const [retorno, setRetorno] = useState(false);
+  const [cancelando, setCancelando] = useState(false);
+  const [motivo, setMotivo] = useState("");
 
   useEffect(() => {
     let ativo = true;
@@ -139,6 +147,15 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
     aoMudar();
   }
 
+  function aplicar(acao: AcaoDeMudanca, comMotivo?: string) {
+    setOcupado(true);
+    void mudarAgendamento(papel, agendamentoId, acao, comMotivo).then((resposta) => {
+      setOcupado(false);
+      if (resposta.ok) adotar(resposta.dados);
+      else Alert.alert("Não foi possível concluir", resposta.mensagem);
+    });
+  }
+
   function confirmar(acao: AcaoDeMudanca) {
     if (!detalhe) return;
     const { agendamento } = detalhe;
@@ -147,21 +164,15 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
       {
         text: acao === "cancelar" ? "Cancelar agendamento" : "Confirmar",
         style: acao === "cancelar" ? "destructive" : "default",
-        onPress: () => {
-          setOcupado(true);
-          void mudarAgendamento(papel, agendamentoId, acao).then((resposta) => {
-            setOcupado(false);
-            if (resposta.ok) adotar(resposta.dados);
-            else Alert.alert("Não foi possível concluir", resposta.mensagem);
-          });
-        },
+        onPress: () => aplicar(acao),
       },
     ]);
   }
 
   if (erro) return <Aviso tom="erro">{erro}</Aviso>;
   if (!detalhe) return <ActivityIndicator color={Cores.marca} />;
-  const { agendamento, historico } = detalhe;
+  const { agendamento } = detalhe;
+  const historico = detalhe.historicoOperacional ?? detalhe.historico;
   const outra = outraParte(agendamento);
 
   if (reagendando) return <Reagendar papel={papel} agendamento={agendamento} aoReagendar={adotar} aoVoltar={() => setReagendando(false)} />;
@@ -174,16 +185,30 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
       <Linha rotulo="Valor" valor={`${formatarPrecoCentavos(agendamento.servico.precoCentavos)} · ${formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)}`} />
       {agendamento.observacao && <Linha rotulo="Observação" valor={agendamento.observacao} />}
 
+      <OperacaoDoAtendimento papel={papel} agendamento={agendamento} adotar={adotar} concluir={() => mudarAgendamento(papel, agendamentoId, "concluir")} aoAgendarRetorno={() => setRetorno(true)} />
+
       {textoPrazoAlteracao(agendamento) && <Texto variante="pequeno" cor="conteudoSuave">{textoPrazoAlteracao(agendamento)}</Texto>}
 
       {agendamento.acoes.length > 0 && (
         <View style={estilos.acoes}>
           {agendamento.acoes.includes("reagendar") && <Botao rotulo={ROTULO_ACAO.reagendar} aparencia="secundario" compacto disabled={ocupado} onPress={() => setReagendando(true)} />}
-          {agendamento.acoes.includes("concluir") && <Botao rotulo={ROTULO_ACAO.concluir} aparencia="secundario" compacto disabled={ocupado} onPress={() => confirmar("concluir")} />}
+          {/* Concluir direto (sem iniciar) segue valendo; em atendimento, a ação principal já é essa. */}
+          {agendamento.acoes.includes("concluir") && agendamento.operacao?.etapa !== "em_atendimento" && <Botao rotulo={ROTULO_ACAO.concluir} aparencia="secundario" compacto disabled={ocupado} onPress={() => aplicar("concluir")} />}
           {agendamento.acoes.includes("nao_compareceu") && <Botao rotulo={ROTULO_ACAO.nao_compareceu} aparencia="secundario" compacto disabled={ocupado} onPress={() => confirmar("nao-compareceu")} />}
-          {agendamento.acoes.includes("cancelar") && <Botao rotulo={ROTULO_ACAO.cancelar} aparencia="perigo" compacto disabled={ocupado} onPress={() => confirmar("cancelar")} />}
+          {agendamento.acoes.includes("cancelar") && <Botao rotulo={ROTULO_ACAO.cancelar} aparencia="perigo" compacto disabled={ocupado} onPress={() => setCancelando(true)} />}
         </View>
       )}
+
+      {cancelando && (
+        <View style={estilos.detalhe}>
+          <Texto>O horário fica livre para outras pessoas.</Texto>
+          <CampoTexto rotulo="Motivo (opcional)" maxLength={200} value={motivo} onChangeText={setMotivo} />
+          <Botao rotulo="Cancelar agendamento" aparencia="perigo" carregando={ocupado} onPress={() => aplicar("cancelar", motivo.trim() || undefined)} />
+          <Botao rotulo="Voltar" aparencia="discreto" onPress={() => setCancelando(false)} />
+        </View>
+      )}
+
+      {retorno && <AgendarRetorno agendamento={agendamento} papel={papel} aoFechar={() => setRetorno(false)} />}
 
       <Texto variante="corpoForte">Histórico</Texto>
       <View style={estilos.historico}>
@@ -201,6 +226,16 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
       </View>
     </View>
   );
+}
+
+/** "AGENDAR RETORNO": um atendimento NOVO, já com cliente, profissional e serviço; o original continua concluído. */
+function AgendarRetorno({ agendamento, papel, aoFechar }: { agendamento: Agendamento; papel: PapelNoAgendamento; aoFechar: () => void }) {
+  const dados = agendamento.operacao?.retorno;
+  const cliente = { identidadeId: agendamento.cliente.identidadeId, nomeExibicao: agendamento.cliente.nomeExibicao, nomeUsuario: agendamento.cliente.nomeUsuario };
+  if (papel === "empresa" && agendamento.empresa && dados?.empresaId) {
+    return <FluxoAgendarEquipe empresaIdentidadeId={agendamento.empresa.identidadeId} quem={{ quem: "empresa", empresaId: dados.empresaId }} euIdentidadeId={agendamento.empresa.identidadeId} retorno={{ cliente, ofertaId: dados.ofertaId, retornoDeId: agendamento.id }} aoFechar={aoFechar} />;
+  }
+  return <FluxoAgendar profissional={agendamento.profissional} cliente={cliente} retorno={{ servicoId: dados?.servicoId ?? null, retornoDeId: agendamento.id }} aoFechar={aoFechar} />;
 }
 
 function Linha({ rotulo, valor }: { rotulo: string; valor: string }) {

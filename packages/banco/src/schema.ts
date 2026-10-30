@@ -80,6 +80,7 @@ export * from "./tabelas/equipe/vinculos-profissionais.js";
 
 // Agendamento Jaa (reserva de horário de um serviço oferecido).
 export * from "./tabelas/agendamentos/agendamentos.js";
+export * from "./tabelas/agendamentos/atendimentos.js";
 export * from "./tabelas/notificacoes/notificacoes.js";
 export * from "./tabelas/notificacoes/dispositivos-push.js";
 export * from "./tabelas/notificacoes/preferencias-push.js";

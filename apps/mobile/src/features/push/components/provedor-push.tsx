@@ -104,6 +104,11 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
         setAgendamento({ id: dados.agendamentoId, papel: "empresa" });
         return;
       }
+      // Chamada da fila: a fila aparece em Seus agendamentos, no Perfil.
+      if (dados.evento === "fila") {
+        router.navigate("/perfil");
+        return;
+      }
       // Aviso de vínculo: a área do lado de quem recebeu (Equipe da empresa ou Empresas da pessoa).
       if (dados.evento === "vinculo") {
         router.navigate(dados.lado === "empresa" ? "/equipe" : "/vinculos");

@@ -37,6 +37,8 @@ export type ItemAgendaEquipe = z.infer<typeof itemAgendaEquipeSchema>;
 
 export const profissionalNaAgendaEquipeSchema = z
   .object({
+    // Em atendimento além do previsto: os próximos deste profissional podem ser afetados. Nunca remaneja sozinho.
+    atrasoMinutos: z.number().int().nullable().optional(),
     vinculoId: z.uuid(),
     status: statusVinculoSchema,
     profissional: z.object({ identidadeId: z.uuid(), nomeExibicao: z.string(), nomeUsuario: z.string() }).strict(),
@@ -110,6 +112,8 @@ export const agendarNaEmpresaEntradaSchema = z
     ofertaId: z.uuid(),
     inicio: z.iso.datetime({ offset: true }),
     observacao: observacaoAgendamentoSchema.optional(),
+    // "Pode ser outro profissional": a empresa pode trocar sem pedir de novo.
+    aceitaOutroProfissional: z.boolean().optional(),
   })
   .strict();
 
@@ -126,6 +130,9 @@ export const agendarClienteNaEquipeEntradaSchema = z
     ofertaId: z.uuid(),
     inicio: z.iso.datetime({ offset: true }),
     observacao: observacaoAgendamentoSchema.optional(),
+    aceitaOutroProfissional: z.boolean().optional(),
+    // "Agendar retorno": o atendimento concluído de onde este nasceu.
+    retornoDeId: z.uuid().optional(),
   })
   .strict();
 

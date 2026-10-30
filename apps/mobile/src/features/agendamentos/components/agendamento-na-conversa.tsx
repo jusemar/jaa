@@ -36,7 +36,7 @@ export function AgendamentoNaConversa({
 }) {
   const [aberto, setAberto] = useState(false);
   const tom = TOM[resumo.status];
-  const titulo = tituloCardAgendamento(resumo.status);
+  const titulo = tituloCardAgendamento(resumo.status, resumo.etapa);
   const quando = quandoCardAgendamento(resumo);
   const valor = `${formatarPrecoCentavos(resumo.precoCentavos)} · ${formatarDuracaoMinutos(resumo.duracaoMinutos)}`;
 

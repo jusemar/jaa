@@ -25,16 +25,28 @@ export const TIPOS_NOTIFICACAO_AGENDAMENTO = ["agendamento_novo", "agendamento_r
  */
 export const TIPOS_NOTIFICACAO_VINCULO = ["vinculo_proposta", "vinculo_aceito", "vinculo_recusado", "vinculo_encerrado"] as const;
 
-export const TIPOS_NOTIFICACAO = [...TIPOS_NOTIFICACAO_AGENDAMENTO, ...TIPOS_NOTIFICACAO_VINCULO] as const;
+/*
+ * OPERAÇÃO do atendimento (0073), também só para apps novos: um pedido de resposta ao cliente (antecipar,
+ * trocar profissional, serviço extra), o aviso de atraso que quem administra decidiu mandar, e a chamada da
+ * fila (assunto = a entrada da fila).
+ */
+export const TIPOS_NOTIFICACAO_OPERACAO = ["agendamento_resposta_pedida", "agendamento_atraso"] as const;
+export const TIPOS_NOTIFICACAO_FILA = ["fila_chamada"] as const;
 
-export type TipoNotificacaoAgendamento = (typeof TIPOS_NOTIFICACAO_AGENDAMENTO)[number];
+export const TIPOS_NOTIFICACAO = [...TIPOS_NOTIFICACAO_AGENDAMENTO, ...TIPOS_NOTIFICACAO_VINCULO, ...TIPOS_NOTIFICACAO_OPERACAO, ...TIPOS_NOTIFICACAO_FILA] as const;
+
+export type TipoNotificacaoAgendamento = (typeof TIPOS_NOTIFICACAO_AGENDAMENTO)[number] | (typeof TIPOS_NOTIFICACAO_OPERACAO)[number];
+export type TipoNotificacaoFila = (typeof TIPOS_NOTIFICACAO_FILA)[number];
 export type TipoNotificacaoVinculo = (typeof TIPOS_NOTIFICACAO_VINCULO)[number];
 /**
  * Só para os apps a partir da 0072: avisos de vínculo e os de agendamento pelo lado da EMPRESA (equipe).
  * O app 0.7.0 não sabe abrir nenhum dos dois: a lista (`incluir=vinculos`), o realtime
  * (`notificacao:equipe`) e o push (eventos novos) só os entregam a quem os conhece.
  */
-export const notificacaoSoParaAppsNovos = (tipo: TipoNotificacao, papel: string | undefined): boolean => ehNotificacaoDeVinculo(tipo) || papel === "empresa";
+export const notificacaoSoParaAppsNovos = (tipo: TipoNotificacao, papel: string | undefined): boolean =>
+  ehNotificacaoDeVinculo(tipo) || papel === "empresa" || (TIPOS_NOTIFICACAO_OPERACAO as readonly string[]).includes(tipo) || (TIPOS_NOTIFICACAO_FILA as readonly string[]).includes(tipo);
+
+export const ehNotificacaoDeFila = (tipo: TipoNotificacao): tipo is TipoNotificacaoFila => (TIPOS_NOTIFICACAO_FILA as readonly string[]).includes(tipo);
 
 export const ehNotificacaoDeVinculo = (tipo: TipoNotificacao): tipo is TipoNotificacaoVinculo => (TIPOS_NOTIFICACAO_VINCULO as readonly string[]).includes(tipo);
 
@@ -58,6 +70,8 @@ export const dadosNotificacaoAgendamentoSchema = z
     dataAnterior: z.string().optional(),
     horaAnterior: z.string().optional(),
     minutosAntes: z.number().int().optional(),
+    // Operação: o que se pede ao cliente.
+    pedido: z.enum(["antecipar", "trocar_profissional", "servico_extra"]).optional(),
   })
   .strict();
 
@@ -78,6 +92,11 @@ export const dadosNotificacaoVinculoSchema = z
 
 export type DadosNotificacaoVinculo = z.infer<typeof dadosNotificacaoVinculoSchema>;
 
+export const dadosNotificacaoFilaSchema = z.object({ prestadorNome: z.string(), servicoNome: z.string() }).strict();
+export type DadosNotificacaoFila = z.infer<typeof dadosNotificacaoFilaSchema>;
+
+export const textoNotificacaoFila = (dados: DadosNotificacaoFila) => ({ titulo: "É a sua vez", texto: `${dados.prestadorNome} chamou você para ${dados.servicoNome}.` });
+
 export const notificacaoSchema = z
   .object({
     id: z.uuid(),
@@ -88,6 +107,8 @@ export const notificacaoSchema = z
     agendamento: z.object({ id: z.uuid(), papel: papelNoAgendamentoSchema }).strict().nullable(),
     // Avisos de vínculo: qual vínculo e de que lado (só para quem pede `incluir=vinculos`).
     vinculo: z.object({ id: z.uuid(), lado: ladoVinculoSchema }).strict().nullable().optional(),
+    // Chamada da fila de espera.
+    fila: z.object({ id: z.uuid() }).strict().nullable().optional(),
     lida: z.boolean(),
     criadoEm: z.iso.datetime(),
   })
@@ -159,6 +180,12 @@ export function textoNotificacao(tipo: TipoNotificacaoAgendamento, dados: DadosN
     }
     case "agendamento_cancelado":
       return { titulo: "Agendamento cancelado", texto: `${dados.servicoNome} com ${dados.outraParteNome} de ${agora} foi cancelado.` };
+    case "agendamento_resposta_pedida": {
+      const pergunta = dados.pedido === "antecipar" ? `Disponível mais cedo: ${agora}. Deseja antecipar?` : dados.pedido === "trocar_profissional" ? "Pode ser com outro profissional?" : "Há um serviço extra para você autorizar.";
+      return { titulo: "Sua resposta é necessária", texto: `${dados.servicoNome} com ${dados.outraParteNome}. ${pergunta}` };
+    }
+    case "agendamento_atraso":
+      return { titulo: "Seu atendimento pode atrasar", texto: `${dados.servicoNome} com ${dados.outraParteNome} (${agora}) pode começar um pouco depois do horário.` };
     case "agendamento_lembrete":
       return { titulo: "Lembrete de atendimento", texto: `${dados.servicoNome} com ${dados.outraParteNome} — ${agora}.${dados.minutosAntes ? ` ${falta(dados.minutosAntes)}` : ""}` };
   }

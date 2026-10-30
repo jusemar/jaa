@@ -16,7 +16,7 @@ const web = readFileSync(new URL("../../../../../web/src/features/agendamentos/c
 describe("reagendar no app: calendário inteligente", () => {
   it("sem campo de data digitada: usa o Calendario exportado do agendar (o mesmo componente)", () => {
     assert.ok(!passo.includes("DD/MM/AAAA") && !passo.includes("mascararData") && !passo.includes("CampoTexto"));
-    assert.ok(tela.includes('import { Calendario } from "@/features/agendar/components/fluxo-agendar";'));
+    assert.ok(tela.includes('import { Calendario, FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";'));
     assert.ok(ler("../../agendar/components/fluxo-agendar.tsx").includes("export function Calendario({"));
     assert.ok(passo.includes("<Calendario") && passo.includes("mesesDoCalendario(janela.primeiraData, janela.ultimaData)"));
   });

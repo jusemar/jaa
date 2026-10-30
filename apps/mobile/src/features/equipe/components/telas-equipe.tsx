@@ -1,6 +1,6 @@
 import { ROTULO_STATUS_AGENDAMENTO, dataLocalDoInstante, somarDias, type AgendaEquipe, type ServicoParaProposta, type VinculoProfissional } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
@@ -9,6 +9,10 @@ import { Tela } from "@/components/ui/tela";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
+import { mudarAgendamento } from "@/features/agendamentos/lib/api-agendamentos";
+import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
+import { executarAcaoPrincipal } from "@/features/atendimentos/components/operacao-do-atendimento";
+import { ROTULO_ACAO_PRINCIPAL, acaoPrincipal, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { agendaDaEquipe, convidarProfissional, listarVinculos, servicosParaProposta } from "../lib/api-equipe";
 import { datasDaVisao, faixaDoItem, gradeDoDia, itensDoDia, rascunhoInicial, rotuloDiaCurto } from "../lib/equipe";
 import { EditorProposta } from "./editor-proposta";
@@ -23,7 +27,7 @@ const LADO_PROFISSIONAL = { lado: "profissional" } as const;
  * propostas, vínculos). Uma coisa por vez: lista, convite ou um vínculo.
  */
 export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: string; empresaIdentidadeId: string }) {
-  const [aba, setAba] = useState<"agenda" | "profissionais">("agenda");
+  const [aba, setAba] = useState<"agenda" | "fila" | "profissionais">("agenda");
   // Estável entre renders: o detalhe relê o vínculo quando o LADO muda, não a cada pintura.
   const ladoEmpresa = useMemo(() => ({ lado: "empresa" as const, empresaId }), [empresaId]);
   const [vinculos, setVinculos] = useState<VinculoProfissional[] | null>(null);
@@ -62,6 +66,7 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
           {(
             [
               ["agenda", "Agenda da equipe"],
+              ["fila", "Fila"],
               ["profissionais", "Profissionais"],
             ] as const
           ).map(([id, rotulo]) => (
@@ -82,7 +87,9 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
           ))}
         </View>
 
-        {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} aoAgendarCliente={() => setAgendando(true)} />}
+        {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} empresaIdentidadeId={empresaIdentidadeId} aoAgendarCliente={() => setAgendando(true)} />}
+
+        {aba === "fila" && <FilaDeEspera porta="equipe" empresaIdentidadeId={empresaIdentidadeId} euIdentidadeId={empresaIdentidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />}
 
         {aba === "profissionais" && aberto && (
           <DetalheVinculoTela
@@ -175,7 +182,7 @@ function ConviteProfissional({ empresaId, aoCancelar, aoConvidar }: { empresaId:
 }
 
 /** Dia ou semana; todos ou um profissional; os da empresa completos, o resto só "Indisponível". */
-function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; aoAgendarCliente: () => void }) {
+function AgendaDaEquipe({ empresaId, empresaIdentidadeId, aoAgendarCliente }: { empresaId: string; empresaIdentidadeId: string; aoAgendarCliente: () => void }) {
   const [visao, setVisao] = useState<1 | 7>(1);
   const [de, setDe] = useState(() => dataLocalDoInstante(new Date(), FUSO_PADRAO));
   const [vinculoId, setVinculoId] = useState<string | null>(null);
@@ -183,6 +190,9 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
   const [erro, setErro] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const [profissionais, setProfissionais] = useState<{ vinculoId: string; nome: string }[]>([]);
+  const [encaixando, setEncaixando] = useState(false);
+  const [imprevisto, setImprevisto] = useState(false);
+  const [ocupado, setOcupado] = useState<string | null>(null);
 
   const buscar = useCallback(() => agendaDaEquipe(empresaId, de, visao, vinculoId), [empresaId, de, visao, vinculoId]);
   const adotar = useCallback(
@@ -198,13 +208,26 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
 
   useEffect(() => {
     let ativo = true;
-    void buscar().then((resposta) => {
-      if (ativo) adotar(resposta);
-    });
+    const ler = () =>
+      void buscar().then((resposta) => {
+        if (ativo) adotar(resposta);
+      });
+    ler();
+    // Chegou, atrasou: o dia muda sem que esta tela peça. Relido enquanto ela está aberta.
+    const relogio = setInterval(ler, 30_000);
     return () => {
       ativo = false;
+      clearInterval(relogio);
     };
   }, [buscar, adotar]);
+
+  async function agir(id: string, acao: AcaoPrincipal) {
+    setOcupado(id);
+    const resposta = await executarAcaoPrincipal(acao, "empresa", id, () => mudarAgendamento("empresa", id, "concluir"));
+    setOcupado(null);
+    if (!resposta.ok) return Alert.alert("Não foi possível concluir", resposta.mensagem);
+    void carregar();
+  }
 
   const datas = datasDaVisao(de, visao);
 
@@ -237,7 +260,11 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
           ))}
         </ScrollView>
       )}
-      <Botao rotulo="Agendar cliente" onPress={aoAgendarCliente} />
+      <View style={estilos.linha}>
+        <Botao rotulo="Agendar cliente" compacto onPress={aoAgendarCliente} />
+        <Botao rotulo="Encaixar" aparencia="secundario" compacto onPress={() => setEncaixando(true)} />
+        <Botao rotulo="Imprevisto" aparencia="discreto" compacto onPress={() => setImprevisto(true)} />
+      </View>
 
       {erro && <Aviso tom="erro">{erro}</Aviso>}
       {!agenda && !erro && <Carregando texto="Carregando agenda da equipe…" />}
@@ -249,6 +276,11 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
             {pessoa.status !== "ativo" && (
               <Texto variante="pequeno" cor="conteudoSuave">
                 Vínculo encerrado
+              </Texto>
+            )}
+            {textoAtraso(pessoa.atrasoMinutos, "empresa") && (
+              <Texto variante="pequeno" cor="aviso">
+                {textoAtraso(pessoa.atrasoMinutos, "empresa")}
               </Texto>
             )}
           </View>
@@ -263,7 +295,8 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
                 </Texto>
                 {itens.map((item, indice) =>
                   item.tipo === "agendamento" ? (
-                    <Pressable key={item.agendamento.id} accessibilityRole="button" onPress={() => setAberto(item.agendamento.id)} style={[estilos.item, item.agendamento.status === "cancelado" ? estilos.itemCancelado : estilos.itemProprio]}>
+                    <View key={item.agendamento.id} style={estilos.coluna}>
+                    <Pressable accessibilityRole="button" onPress={() => setAberto(item.agendamento.id)} style={[estilos.item, item.agendamento.status === "cancelado" ? estilos.itemCancelado : estilos.itemProprio]}>
                       <Texto variante="pequenoForte">{faixaDoItem(item, agenda.fusoHorario)}</Texto>
                       <Texto variante="pequeno">
                         {item.agendamento.servico.nome} · {item.agendamento.cliente.nomeExibicao}
@@ -273,7 +306,10 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
                           {ROTULO_STATUS_AGENDAMENTO[item.agendamento.status]}
                         </Texto>
                       )}
+                      {rotuloEtapa(item.agendamento.operacao?.etapa, "empresa") && <Texto variante="pequenoForte">{rotuloEtapa(item.agendamento.operacao?.etapa, "empresa")}</Texto>}
                     </Pressable>
+                    {acaoPrincipal(item.agendamento) && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[acaoPrincipal(item.agendamento) as AcaoPrincipal]} compacto carregando={ocupado === item.agendamento.id} onPress={() => void agir(item.agendamento.id, acaoPrincipal(item.agendamento) as AcaoPrincipal)} />}
+                    </View>
                   ) : (
                     <View key={`ocupado-${indice}`} style={[estilos.item, estilos.itemOcupado]}>
                       <Texto variante="pequeno" cor="conteudoSuave">
@@ -287,6 +323,22 @@ function AgendaDaEquipe({ empresaId, aoAgendarCliente }: { empresaId: string; ao
           })}
         </Cartao>
       ))}
+      {encaixando && <FluxoEncaixe porta="equipe" empresaIdentidadeId={empresaIdentidadeId} euIdentidadeId={empresaIdentidadeId} aoFechar={() => setEncaixando(false)} aoCriar={() => void carregar()} />}
+      {imprevisto && (
+        <FluxoImprevisto
+          porta="equipe"
+          hoje={dataLocalDoInstante(new Date(), FUSO_PADRAO)}
+          profissionais={profissionais}
+          aoFechar={() => {
+            setImprevisto(false);
+            void carregar();
+          }}
+          aoAbrirAgendamento={(id) => {
+            setImprevisto(false);
+            setAberto(id);
+          }}
+        />
+      )}
       {aberto && (
         <ModalAgendamento
           papel="empresa"

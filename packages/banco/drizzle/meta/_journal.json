@@ -512,6 +512,13 @@
       "when": 1793316787947,
       "tag": "0072_vinculos_profissionais_empresa",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1793354754950,
+      "tag": "0073_gestao_de_atendimentos",
+      "breakpoints": true
     }
   ]
 }

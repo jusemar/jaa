@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { statusAgendamentoSchema, type StatusAgendamento } from "./agendamento.ts";
+import { ROTULO_ETAPA_ATENDIMENTO, etapaAtendimentoSchema, type EtapaAtendimento } from "./atendimento.ts";
 
 /*
  * AGENDAMENTO NA CONVERSA — o card que mostra, na conversa entre cliente e profissional, o compromisso
@@ -25,6 +26,8 @@ export const resumoAgendamentoNaConversaSchema = z
     precoCentavos: z.number().int(),
     // Marcado por uma EMPRESA (vínculo profissional ↔ empresa): na conversa, o outro lado é a empresa.
     viaEmpresa: z.boolean().optional(),
+    // A etapa de agora (Chegou, Em atendimento), lida do próprio agendamento como o resto.
+    etapa: etapaAtendimentoSchema.optional(),
   })
   .strict();
 
@@ -41,7 +44,8 @@ const TITULO_CARD: Record<StatusAgendamento, string> = {
 };
 
 /** Título do card pelo status REAL de agora — nunca uma frase que o status atual desminta. */
-export const tituloCardAgendamento = (status: StatusAgendamento): string => TITULO_CARD[status];
+export const tituloCardAgendamento = (status: StatusAgendamento, etapa?: EtapaAtendimento): string =>
+  etapa === "chegou" || etapa === "em_atendimento" ? ROTULO_ETAPA_ATENDIMENTO[etapa] : TITULO_CARD[status];
 
 /** "20/10 às 10:00". */
 export const quandoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, "data" | "hora">): string => `${resumo.data.slice(8, 10)}/${resumo.data.slice(5, 7)} às ${resumo.hora}`;

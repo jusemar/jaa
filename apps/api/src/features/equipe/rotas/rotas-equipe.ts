@@ -1,5 +1,6 @@
 import type { Banco } from "@jaa/banco";
 import {
+  AVISO_ENCAIXE_COM_RISCO,
   agendaEquipeSchema,
   agendamentoSchema,
   detalheAgendamentoSchema,
@@ -116,6 +117,10 @@ function concluirGestao(resposta: FastifyReply, resultado: ResultadoGestao | Exc
       return responder(resposta, 409, { codigo: "HORARIO_INDISPONIVEL", mensagem: resultado.mensagem ?? "Esse horário não está mais disponível. Escolha outro." });
     case "dados-invalidos":
       return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
+    case "fora-da-janela":
+      return responder(resposta, 409, { codigo: "FORA_DA_JANELA_DE_CHEGADA", mensagem: "Avise que chegou perto do horário do atendimento." });
+    case "risco":
+      return responder(resposta, 409, { codigo: "ENCAIXE_COM_RISCO", mensagem: AVISO_ENCAIXE_COM_RISCO });
   }
 }
 
@@ -333,7 +338,7 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
 
     servidor.post(`${porta.prefixo}/cancelar`, { preHandler: porta.preHandler }, async (requisicao, resposta) => {
       const alvo = await ladoDaEmpresa(requisicao, resposta, "gerenciar-equipe");
-      return alvo ? concluirGestao(resposta, await cancelarAgendamento(comCard, alvo.lado, alvo.agendamentoId)) : resposta;
+      return alvo ? concluirGestao(resposta, await cancelarAgendamento(comCard, alvo.lado, alvo.agendamentoId, new Date(), requisicao.body)) : resposta;
     });
 
     servidor.post(`${porta.prefixo}/reagendar`, { preHandler: porta.preHandler }, async (requisicao, resposta) => {

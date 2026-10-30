@@ -26,6 +26,7 @@ export function avisoDeNovaMensagem(evento: NotificacaoNovaMensagem, alvo: AlvoP
  * VÍNCULO (0072) usam eventos novos, que o app antigo ignora em vez de abrir o lugar errado.
  */
 function dadosDoToque(notificacao: Notificacao, identidadeId: string): DadosPush {
+  if (notificacao.fila) return { v: 1, evento: "fila", identidadeId, filaId: notificacao.fila.id };
   if (notificacao.vinculo) return { v: 1, evento: "vinculo", identidadeId, vinculoId: notificacao.vinculo.id, lado: notificacao.vinculo.lado };
   if (!notificacao.agendamento) throw new Error("Aviso sem destino.");
   if (notificacao.agendamento.papel === "empresa") return { v: 1, evento: "agendamento-equipe", identidadeId, agendamentoId: notificacao.agendamento.id };

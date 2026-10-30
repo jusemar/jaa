@@ -1,6 +1,6 @@
 "use client";
 
-import { somarDias, textoJanelaAgendamento, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
+import { dataLocalDoInstante, somarDias, textoJanelaAgendamento, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
 import { useCallback, useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { IconeInformacao, IconeLixeira, IconeMais, IconeSetaBaixo } from "@/components/ui/icones";
@@ -8,8 +8,13 @@ import { Aviso, Botao, BotaoIcone, Carregando, CampoTexto } from "@/components/u
 import { FolhaAgendamento } from "@/features/agendamentos/components/area-agendamentos";
 import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
 import { abrirAgendarCliente, ouvirAgendamentoCriado } from "@/features/agendar/lib/abrir-agendar";
+import { mudarAgendamento } from "@/features/agendamentos/lib/api-agendamentos";
+import { AcaoRapida } from "@/features/atendimentos/components/acao-rapida";
+import { executarAcaoPrincipal } from "@/features/atendimentos/components/operacao-do-atendimento";
+import { AVISO_DA_ACAO, ROTULO_ACAO_PRINCIPAL, acaoPrincipal, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { useAgendaDaIdentidade } from "../hooks/use-agenda-da-identidade";
 import { adicionarBloqueio, ativarAgenda, buscarAgendaDoDia, buscarResumoDoMes, removerBloqueio } from "../lib/api-agenda";
+import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
 import { AtividadesDaAgenda } from "./atividades-da-agenda";
 import { ConfiguracaoAgenda, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
 import { arrumarDia, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
@@ -26,11 +31,12 @@ const MODOS: ReadonlyArray<readonly [Modo, string]> = [
   ["anteriores", "Histórico"],
 ];
 
-export type SecaoAgenda = "agenda" | "atividades" | ConfiguracaoDaAgenda;
+export type SecaoAgenda = "agenda" | "fila" | "atividades" | ConfiguracaoDaAgenda;
 
 // Navegação INTERNA da área: a operação (Agenda), o que ela oferece (Atividades) e a configuração, uma de cada vez.
 export const SECOES_AGENDA: ReadonlyArray<{ id: SecaoAgenda; rotulo: string }> = [
   { id: "agenda", rotulo: "Agenda" },
+  { id: "fila", rotulo: "Fila" },
   { id: "atividades", rotulo: "Atividades" },
   { id: "regras", rotulo: "Regras" },
   { id: "bloqueios", rotulo: "Bloqueios" },
@@ -48,11 +54,15 @@ export const SECOES_AGENDA: ReadonlyArray<{ id: SecaoAgenda; rotulo: string }> =
  * configuração) com o aviso e o "Reativar Agenda". Detalhe e ações de cada agendamento são os da gestão
  * (as ações vêm do servidor), na MESMA folha que abre pela conversa.
  */
-export function AreaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { secaoInicial?: SecaoAgenda | undefined; recemAtivada?: boolean }) {
+export function AreaAgenda({ euIdentidadeId, secaoInicial = "agenda", recemAtivada = false }: { euIdentidadeId: string; secaoInicial?: SecaoAgenda | undefined; recemAtivada?: boolean }) {
   const { agenda, erroCarga, erroAcao, pendente, aplicar, adotar } = useAgendaDaIdentidade();
   const [secao, setSecao] = useState<SecaoAgenda>(secaoInicial);
   const [modo, setModo] = useState<Modo>("dia");
   const [data, setData] = useState<string | null>(null);
+  const [encaixando, setEncaixando] = useState(false);
+  const [imprevisto, setImprevisto] = useState(false);
+  const [aberto, setAberto] = useState<string | null>(null);
+  const [versaoDia, setVersaoDia] = useState(0);
 
   function abrirDia(dia: string) {
     setData(dia);
@@ -87,9 +97,17 @@ export function AreaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
         acao={
           // O dono da agenda agenda um cliente (combinou direto com ele): começa escolhendo quem.
           agenda.ativa && (
-            <Botao data-agendar-cliente className="sm:!min-h-10" onClick={() => abrirAgendarCliente(null)}>
-              <IconeMais className="h-4 w-4" /> Agendar
-            </Botao>
+            <div className="flex flex-wrap gap-2">
+              <Botao data-imprevisto aparencia="discreto" className="sm:!min-h-10" onClick={() => setImprevisto(true)}>
+                Imprevisto
+              </Botao>
+              <Botao data-encaixar aparencia="secundario" className="sm:!min-h-10" onClick={() => setEncaixando(true)}>
+                Encaixar
+              </Botao>
+              <Botao data-agendar-cliente className="sm:!min-h-10" onClick={() => abrirAgendarCliente(null)}>
+                <IconeMais className="h-4 w-4" /> Agendar
+              </Botao>
+            </div>
           )
         }
       />
@@ -109,13 +127,31 @@ export function AreaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
       <AbasAgenda rotulo="Seções da Agenda" larga opcoes={SECOES_AGENDA.map((item) => [item.id, item.rotulo] as const)} valor={secao} aoMudar={setSecao} />
 
       {secao === "atividades" && <AtividadesDaAgenda {...props} recemAtivada={recemAtivada} />}
-      {secao !== "agenda" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} erroAcao={erroAcao} aoIrParaAtividades={() => setSecao("atividades")} />}
+      {secao === "fila" && <FilaDeEspera porta="agenda" empresaIdentidadeId={null} euIdentidadeId={euIdentidadeId} aoAtender={() => setVersaoDia((atual) => atual + 1)} />}
+      {encaixando && <FluxoEncaixe porta="agenda" empresaIdentidadeId={null} euIdentidadeId={euIdentidadeId} aoFechar={() => setEncaixando(false)} aoCriar={() => setVersaoDia((atual) => atual + 1)} />}
+      {imprevisto && (
+        <FluxoImprevisto
+          porta="agenda"
+          hoje={dataLocalDoInstante(new Date(), agenda.fusoHorario)}
+          profissionais={[]}
+          aoFechar={() => {
+            setImprevisto(false);
+            setVersaoDia((atual) => atual + 1);
+          }}
+          aoAbrirAgendamento={(id) => {
+            setImprevisto(false);
+            setAberto(id);
+          }}
+        />
+      )}
+      {aberto && <FolhaAgendamento papel="profissional" agendamentoId={aberto} aoFechar={() => setAberto(null)} aoMudar={() => setVersaoDia((atual) => atual + 1)} />}
+      {secao !== "agenda" && secao !== "fila" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} erroAcao={erroAcao} aoIrParaAtividades={() => setSecao("atividades")} />}
 
       {secao === "agenda" && (
         <>
           <LinhaDaJanela agenda={agenda} aoAbrirRegras={() => setSecao("regras")} aoAbrirAtividades={() => setSecao("atividades")} />
           <AbasAgenda rotulo="Como ver a agenda" larga opcoes={MODOS} valor={modo} aoMudar={setModo} />
-          {modo === "dia" && <VisaoDoDia data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} aoMudarAgenda={adotar} />}
+          {modo === "dia" && <VisaoDoDia key={versaoDia} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} aoMudarAgenda={adotar} />}
           {modo === "proximos" && <ListaAgenda key="proximos" situacao="proximos" />}
           {modo === "anteriores" && <ListaAgenda key="anteriores" situacao="anteriores" />}
           {modo === "mes" && <VisaoDoMes dataInicial={data} aoAbrirDia={abrirDia} />}
@@ -284,6 +320,22 @@ function VisaoDoDia({
             item.tipo === "agendamento" ? (
               <li key={item.agendamento.id}>
                 <LinhaAgendamento agendamento={item.agendamento} aoAbrir={() => setAbertoId(item.agendamento.id)} />
+                {acaoPrincipal(item.agendamento) && (
+                  <div className="mt-1 flex justify-end">
+                    <AcaoRapida
+                      rotulo={ROTULO_ACAO_PRINCIPAL[acaoPrincipal(item.agendamento) as AcaoPrincipal]}
+                      ocupado={false}
+                      aoTocar={() => {
+                        const acao = acaoPrincipal(item.agendamento) as AcaoPrincipal;
+                        void executarAcaoPrincipal(acao, "profissional", item.agendamento.id, () => mudarAgendamento("profissional", item.agendamento.id, "concluir")).then((resposta) => {
+                          if (!resposta.ok) return avisar.erro(resposta.mensagem);
+                          avisar.sucesso(AVISO_DA_ACAO[acao]);
+                          void carregar();
+                        });
+                      }}
+                    />
+                  </div>
+                )}
               </li>
             ) : (
               <li key={item.bloqueio.id} data-bloqueio-horario className="flex items-center gap-4 rounded-xl bg-perigo/5 px-4 py-3">

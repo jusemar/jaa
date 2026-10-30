@@ -1,6 +1,6 @@
 import { formatarDuracaoMinutos, rotuloData, type Agendamento, type EquipePublica, type HorarioDisponivel, type OfertaPublica } from "@jaa/contratos";
 import { useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
@@ -11,6 +11,7 @@ import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { EscolherCliente } from "@/features/agendar/components/escolher-cliente";
 import { Calendario } from "@/features/agendar/components/fluxo-agendar";
 import { AVISO_HORARIO_OCUPADO, chaveDoMes, mesesDoCalendario, type ClienteDoAgendar, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
+import { entrarNaFila } from "@/features/atendimentos/lib/api-atendimentos";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { gerarIdCliente } from "@/lib/id-cliente";
 import { agendarClienteNaEquipe, agendarNaEmpresa, buscarEquipePublica, diasDaOferta, horariosDaOferta, type QuemAgenda } from "../lib/api-equipe";
@@ -25,9 +26,25 @@ const precoEDuracao = (oferta: Pick<OfertaPublica, "precoCentavos" | "duracaoMin
  * serviço → horário. O cliente marca com as regras de quem marca online; a recepção (`quem.quem =
  * "empresa"`) escolhe o cliente e marca sem a antecedência mínima. O servidor confere de novo na confirmação.
  */
-export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, aoFechar }: { empresaIdentidadeId: string; quem: QuemAgenda; euIdentidadeId: string; aoFechar: () => void }) {
+export function FluxoAgendarEquipe({
+  empresaIdentidadeId,
+  quem,
+  euIdentidadeId,
+  retorno,
+  aoFechar,
+}: {
+  empresaIdentidadeId: string;
+  quem: QuemAgenda;
+  euIdentidadeId: string;
+  // "Agendar retorno": já vem com o cliente e o serviço com o mesmo profissional (dá para trocar voltando).
+  retorno?: { cliente: ClienteDoAgendar; ofertaId: string | null; retornoDeId: string } | undefined;
+  aoFechar: () => void;
+}) {
   const { top } = useSafeAreaInsets();
   const recepcao = quem.quem === "empresa";
+  const retornoOfertaId = retorno?.ofertaId ?? null;
+  const [podeSerOutro, setPodeSerOutro] = useState(false);
+  const [entrouNaFila, setEntrouNaFila] = useState(false);
   const [equipe, setEquipe] = useState<EquipePublica | null>(null);
   const [erroEquipe, setErroEquipe] = useState<string | null>(null);
   const [etapa, setEtapa] = useState<Etapa>("caminho");
@@ -38,7 +55,7 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
   const [data, setData] = useState<string | null>(null);
   const [horarios, setHorarios] = useState<HorarioDisponivel[] | null>(null);
   const [horario, setHorario] = useState<HorarioDisponivel | null>(null);
-  const [cliente, setCliente] = useState<ClienteDoAgendar | null>(null);
+  const [cliente, setCliente] = useState<ClienteDoAgendar | null>(retorno?.cliente ?? null);
   const [observacao, setObservacao] = useState("");
   const [idCliente, setIdCliente] = useState(() => gerarIdCliente());
   const [enviando, setEnviando] = useState(false);
@@ -49,13 +66,19 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
     let ativo = true;
     void buscarEquipePublica(empresaIdentidadeId).then((resposta) => {
       if (!ativo) return;
-      if (resposta.ok) setEquipe(resposta.dados);
-      else setErroEquipe(resposta.status === 404 ? "Esta empresa não está agendando pela equipe no momento." : resposta.mensagem);
+      if (resposta.ok) {
+        setEquipe(resposta.dados);
+        const doRetorno = retornoOfertaId ? resposta.dados.servicos.flatMap((servico) => servico.ofertas).find((item) => item.id === retornoOfertaId) : null;
+        if (doRetorno) {
+          setOferta(doRetorno);
+          setEtapa("dia");
+        }
+      } else setErroEquipe(resposta.status === 404 ? "Esta empresa não está agendando pela equipe no momento." : resposta.mensagem);
     });
     return () => {
       ativo = false;
     };
-  }, [empresaIdentidadeId]);
+  }, [empresaIdentidadeId, retornoOfertaId]);
 
   const meses = equipe ? mesesDoCalendario(equipe.primeiraData, equipe.ultimaData) : [];
   const mesVisivel = meses[Math.min(indiceMes, meses.length - 1)];
@@ -101,9 +124,9 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
     const resposta =
       quem.quem === "empresa"
         ? cliente
-          ? await agendarClienteNaEquipe(quem.empresaId, { idCliente, clienteIdentidadeId: cliente.identidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra })
+          ? await agendarClienteNaEquipe(quem.empresaId, { idCliente, clienteIdentidadeId: cliente.identidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) })
           : null
-        : await agendarNaEmpresa({ idCliente, empresaIdentidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra });
+        : await agendarNaEmpresa({ idCliente, empresaIdentidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra, ...(podeSerOutro ? { aceitaOutroProfissional: true } : {}) });
     setEnviando(false);
     if (!resposta) return;
     if (resposta.ok) {
@@ -119,6 +142,15 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
       return;
     }
     setErro(resposta.mensagem);
+  }
+
+  async function entrarNaFilaDeEspera(vinculo: string | null) {
+    if (!oferta) return;
+    setEnviando(true);
+    const resposta = await entrarNaFila({ prestadorIdentidadeId: empresaIdentidadeId, servicoId: oferta.servicoId, vinculoId: vinculo });
+    setEnviando(false);
+    if (resposta.ok) setEntrouNaFila(true);
+    else setErro(resposta.mensagem);
   }
 
   const voltar: Partial<Record<Etapa, Etapa>> = { servicos: "caminho", profissionais: "caminho", dia: peloProfissional ? "profissionais" : "servicos", cliente: "dia", revisao: recepcao ? "cliente" : "dia" };
@@ -185,6 +217,18 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
               <Texto>
                 <Texto variante="corpoForte">{oferta.nome}</Texto> com {oferta.profissional.nomeExibicao} · {precoEDuracao(oferta)}
               </Texto>
+              {!recepcao &&
+                (entrouNaFila ? (
+                  <Aviso>Você entrou na fila de espera. Acompanhe em Seus agendamentos.</Aviso>
+                ) : (
+                  <View style={estilos.bloco}>
+                    <Texto variante="pequeno" cor="conteudoSuave">
+                      Quer atendimento hoje, sem horário marcado?
+                    </Texto>
+                    <Botao rotulo={`Esperar por ${oferta.profissional.nomeExibicao}`} aparencia="discreto" compacto disabled={enviando} onPress={() => void entrarNaFilaDeEspera(oferta.vinculoId)} />
+                    <Botao rotulo="Qualquer profissional" aparencia="discreto" compacto disabled={enviando} onPress={() => void entrarNaFilaDeEspera(null)} />
+                  </View>
+                ))}
               <Calendario meses={meses} indice={Math.min(indiceMes, meses.length - 1)} aoMudarIndice={setIndiceMes} primeiraData={equipe.primeiraData} ultimaData={equipe.ultimaData} dias={diasDoMes} selecionada={data} aoEscolher={(dia) => void escolherDia(dia)} />
               {data && (
                 <View style={estilos.bloco}>
@@ -228,6 +272,12 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
               <Texto>Quando: {data ? `${rotuloData(data)} às ${horario.hora}` : horario.hora}</Texto>
               <Texto>Valor: {precoEDuracao(oferta)}</Texto>
               {cliente && <Texto>Cliente: {cliente.nomeExibicao}</Texto>}
+              {!recepcao && (
+                <View style={estilos.alternar}>
+                  <Texto style={estilos.flex}>Pode ser com outro profissional</Texto>
+                  <Switch value={podeSerOutro} onValueChange={setPodeSerOutro} />
+                </View>
+              )}
               <CampoTexto rotulo="Observação (opcional)" value={observacao} maxLength={500} multiline onChangeText={setObservacao} />
               <Botao rotulo="Confirmar agendamento" larguraTotal carregando={enviando} textoCarregando="Confirmando…" onPress={() => void confirmar()} />
             </View>
@@ -250,6 +300,7 @@ export function FluxoAgendarEquipe({ empresaIdentidadeId, quem, euIdentidadeId, 
 }
 
 const estilos = StyleSheet.create({
+  alternar: { alignItems: "center", flexDirection: "row", gap: Espaco.dois, minHeight: ALTURA_TOQUE },
   tela: { backgroundColor: Cores.fundo, flex: 1 },
   barra: { alignItems: "center", backgroundColor: Cores.superficie, borderBottomColor: Cores.borda, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: "row", gap: Espaco.dois, paddingHorizontal: Espaco.dois, paddingVertical: Espaco.dois },
   botaoIcone: { alignItems: "center", height: ALTURA_TOQUE, justifyContent: "center", width: ALTURA_TOQUE },

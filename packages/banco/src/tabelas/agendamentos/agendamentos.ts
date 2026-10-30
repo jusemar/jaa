@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { agendas } from "../agendas/agendas.js";
 import { identidades } from "../identidades/identidades.js";
 import { perfisProfissionais } from "../profissionais/perfis-profissionais.js";
@@ -66,6 +66,29 @@ export const agendamentos = pgTable(
     // Cancelamento: quando e por qual lado (o detalhe, com a identidade, está no histórico).
     canceladoEm: timestamp({ withTimezone: true }),
     canceladoPor: papelNoAgendamento(),
+    motivoCancelamento: text(),
+    /*
+     * OPERAÇÃO (0073). Nada é digitado: cada instante é o momento em que alguém agiu, e a ETAPA (chegou, em
+     * atendimento) é derivada deles — `status` segue `confirmado` até o desfecho. Antigos ficam nulos.
+     */
+    chegadaEm: timestamp({ withTimezone: true }),
+    chegadaPor: papelNoAgendamento(),
+    inicioRealEm: timestamp({ withTimezone: true }),
+    inicioRealPor: papelNoAgendamento(),
+    conclusaoRealEm: timestamp({ withTimezone: true }),
+    naoCompareceuEm: timestamp({ withTimezone: true }),
+    // Serviço extra autorizado alonga a reserva: `fim` = início + duração contratada + estes minutos.
+    minutosExtras: integer().notNull().default(0),
+    // Encaixe: o cliente chegou sem hora marcada.
+    encaixe: boolean().notNull().default(false),
+    // Quem administra aceitou passar por cima do próximo compromisso ("pode atrasar"); só o INÍCIO precisa estar livre.
+    riscoAceitoEm: timestamp({ withTimezone: true }),
+    // O cliente aceita qualquer profissional: a empresa pode trocar sem pedir de novo.
+    aceitaOutroProfissional: boolean().notNull().default(false),
+    // Depois de uma troca: quem foi escolhido primeiro (o histórico guarda cada passo).
+    profissionalOriginalId: uuid().references(() => identidades.id, { onDelete: "restrict" }),
+    // "Agendar retorno": de qual atendimento concluído este nasceu.
+    retornoDeId: uuid().references((): AnyPgColumn => agendamentos.id, { onDelete: "set null" }),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp({ withTimezone: true })
       .notNull()
@@ -103,7 +126,17 @@ export const agendamentos = pgTable(
     // Rotina de lembretes: os confirmados que começam nas próximas horas.
     index("agendamentos_confirmados_inicio_idx").on(tabela.inicio).where(sql`${tabela.status} = 'confirmado'`),
     check("agendamentos_fim_depois_do_inicio", sql`${tabela.fim} > ${tabela.inicio}`),
-    check("agendamentos_duracao_coerente", sql`${tabela.duracaoMinutos} between 5 and 720 and ${tabela.fim} = ${tabela.inicio} + make_interval(mins => ${tabela.duracaoMinutos})`),
+    check("agendamentos_duracao_coerente", sql`${tabela.duracaoMinutos} between 5 and 720 and ${tabela.minutosExtras} >= 0 and ${tabela.fim} = ${tabela.inicio} + make_interval(mins => ${tabela.duracaoMinutos} + ${tabela.minutosExtras})`),
+    check(
+      "agendamentos_operacao_coerente",
+      sql`(${tabela.chegadaEm} is null) = (${tabela.chegadaPor} is null) and (${tabela.inicioRealEm} is null) = (${tabela.inicioRealPor} is null)
+        and (${tabela.conclusaoRealEm} is null or ${tabela.status}::text = 'concluido')
+        and (${tabela.naoCompareceuEm} is null or ${tabela.status}::text = 'nao_compareceu')
+        and (${tabela.motivoCancelamento} is null or ${tabela.status}::text = 'cancelado')
+        and (${tabela.status}::text <> 'nao_compareceu' or (${tabela.chegadaEm} is null and ${tabela.inicioRealEm} is null))
+        and (${tabela.status}::text <> 'cancelado' or ${tabela.inicioRealEm} is null)`,
+    ),
+    check("agendamentos_motivo_cancelamento_valido", sql`${tabela.motivoCancelamento} is null or (char_length(${tabela.motivoCancelamento}) between 1 and 200 and ${tabela.motivoCancelamento} = btrim(${tabela.motivoCancelamento}))`),
     check("agendamentos_cancelamento_coerente", sql`(${tabela.status}::text = 'cancelado') = (${tabela.canceladoEm} is not null and ${tabela.canceladoPor} is not null)`),
     check("agendamentos_preco_positivo", sql`${tabela.precoCentavos} > 0`),
     check("agendamentos_alteracao_cliente_valida", sql`${tabela.antecedenciaAlteracaoClienteMinutos} between 0 and 10080`),
@@ -113,7 +146,8 @@ export const agendamentos = pgTable(
 );
 
 // O que aconteceu com o agendamento. `confirmado` = nasceu (confirmação automática).
-export const eventoAgendamento = pgEnum("evento_agendamento", ["confirmado", "reagendado", "cancelado", "concluido", "nao_compareceu"]);
+// `chegou` em diante (0073): a operação do dia; a etapa do atendimento é DERIVADA destes fatos.
+export const eventoAgendamento = pgEnum("evento_agendamento", ["confirmado", "reagendado", "cancelado", "concluido", "nao_compareceu", "chegou", "iniciado", "servico_extra", "profissional_trocado", "risco_aceito"]);
 
 /**
  * HISTÓRICO do agendamento: um evento por mudança, só ACRESCENTADO (o trigger
@@ -136,6 +170,8 @@ export const historicoAgendamento = pgTable(
     fimAnterior: timestamp({ withTimezone: true }),
     inicioNovo: timestamp({ withTimezone: true }),
     fimNovo: timestamp({ withTimezone: true }),
+    // O que mudou além do horário, com o que já é público no agendamento (de/para, serviço extra, como foi aceito).
+    detalhe: text(),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (tabela) => [

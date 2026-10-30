@@ -28,6 +28,7 @@ export async function avisarParte(
     tipo,
     chave,
     anterior,
+    pedido,
   }: {
     agendamento: Pick<AgendamentoRegistro, "id" | "inicio" | "fusoHorario" | "servicoNome">;
     // Lado do destinatário no agendamento (qual detalhe o aviso abre).
@@ -38,6 +39,8 @@ export async function avisarParte(
     chave: string;
     // Reagendamento: o horário de antes.
     anterior?: Date;
+    // Operação: o que se pede ao cliente.
+    pedido?: "antecipar" | "trocar_profissional" | "servico_extra";
   },
 ): Promise<NotificacaoRegistro | null> {
   const antes = anterior ? dataEHora(anterior, agendamento.fusoHorario) : null;
@@ -52,6 +55,7 @@ export async function avisarParte(
       outraParteNome: outraParte.nomeExibicao,
       ...dataEHora(agendamento.inicio, agendamento.fusoHorario),
       ...(antes ? { dataAnterior: antes.data, horaAnterior: antes.hora } : {}),
+      ...(pedido ? { pedido } : {}),
     },
   });
 }

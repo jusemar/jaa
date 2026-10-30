@@ -1,4 +1,4 @@
-import { somarDias, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
+import { dataLocalDoInstante, somarDias, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
@@ -18,6 +18,8 @@ import { useAgendaDaIdentidade } from "../hooks/use-agenda-da-identidade";
 import { adicionarBloqueio, ativarAgenda, buscarAgendaDoDia, buscarResumoDoMes, removerBloqueio } from "../lib/api-agenda";
 import { AtividadesDaAgenda } from "./atividades-da-agenda";
 import { ListaAgenda } from "./lista-agenda";
+import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
+import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
 import { AbasAgenda, LinhaAgendamento, TituloAgenda, VazioAgenda, estilosAgenda } from "./visual-agenda";
 import { ConfiguracaoAgenda, RetornoDaAcao, type ConfiguracaoDaAgenda } from "./configuracao-agenda";
 import { arrumarDia, mesDe, mesVizinho, textoBloqueio, tituloDoDia, type BloqueioDoDia } from "../lib/apresentacao-agenda";
@@ -33,11 +35,12 @@ const MODOS: readonly (readonly [Modo, string])[] = [
   ["anteriores", "Histórico"],
 ];
 
-export type SecaoAgenda = "agenda" | "atividades" | ConfiguracaoDaAgenda;
+export type SecaoAgenda = "agenda" | "fila" | "atividades" | ConfiguracaoDaAgenda;
 
 // Navegação INTERNA da aba: a operação (Agenda), o que ela oferece (Atividades) e a configuração (como na Web).
 export const SECOES_AGENDA: readonly { id: SecaoAgenda; rotulo: string }[] = [
   { id: "agenda", rotulo: "Agenda" },
+  { id: "fila", rotulo: "Fila" },
   { id: "atividades", rotulo: "Atividades" },
   { id: "regras", rotulo: "Regras" },
   { id: "bloqueios", rotulo: "Bloqueios" },
@@ -63,6 +66,9 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
   // "+ Agendar": o dono agenda um cliente (combinou direto com ele). Depois, o dia é relido.
   const [agendando, setAgendando] = useState(false);
   const [versao, setVersao] = useState(0);
+  const [encaixando, setEncaixando] = useState(false);
+  const [imprevisto, setImprevisto] = useState(false);
+  const [aberto, setAberto] = useState<string | null>(null);
 
   if (agenda === undefined)
     return <Tela>{erroCarga ? <Aviso tom="erro">{erroCarga}</Aviso> : <Carregando texto="Carregando a agenda…" />}</Tela>;
@@ -100,6 +106,8 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
       {agenda.ativa ? (
         <View style={estilos.acoes}>
           <Botao rotulo="+ Agendar" onPress={() => setAgendando(true)} />
+          <Botao rotulo="Encaixar" aparencia="secundario" onPress={() => setEncaixando(true)} />
+          <Botao rotulo="Imprevisto" aparencia="discreto" onPress={() => setImprevisto(true)} />
         </View>
       ) : (
         <Cartao style={estilos.cartao} accessibilityRole="summary">
@@ -117,8 +125,26 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
       )}
       <AbasAgenda rotulo="Seções da Agenda" opcoes={SECOES_AGENDA.map((item) => [item.id, item.rotulo] as const)} valor={secao} aoMudar={setSecao} />
       {secao !== "agenda" && <RetornoDaAcao retorno={retorno} />}
+      {secao === "fila" && <FilaDeEspera porta="agenda" empresaIdentidadeId={null} euIdentidadeId={agenda.identidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />}
+      {encaixando && <FluxoEncaixe porta="agenda" empresaIdentidadeId={null} euIdentidadeId={agenda.identidadeId} aoFechar={() => setEncaixando(false)} aoCriar={() => setVersao((atual) => atual + 1)} />}
+      {imprevisto && (
+        <FluxoImprevisto
+          porta="agenda"
+          hoje={dataLocalDoInstante(new Date(), agenda.fusoHorario)}
+          profissionais={[]}
+          aoFechar={() => {
+            setImprevisto(false);
+            setVersao((atual) => atual + 1);
+          }}
+          aoAbrirAgendamento={(id) => {
+            setImprevisto(false);
+            setAberto(id);
+          }}
+        />
+      )}
+      {aberto && <ModalAgendamento papel="profissional" agendamentoId={aberto} aoFechar={() => setAberto(null)} />}
       {secao === "atividades" && <AtividadesDaAgenda {...props} recemAtivada={recemAtivada} />}
-      {secao !== "agenda" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} aoIrParaAtividades={() => setSecao("atividades")} />}
+      {secao !== "agenda" && secao !== "fila" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} aoIrParaAtividades={() => setSecao("atividades")} />}
       {/* Quem tem agenda quer saber de agendamentos com o app fechado: o lugar certo para oferecer. */}
       <CartaoAvisosNoCelular />
       {agendando && ativa && (

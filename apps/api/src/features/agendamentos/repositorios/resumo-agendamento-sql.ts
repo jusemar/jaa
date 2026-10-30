@@ -20,7 +20,13 @@ export function resumoAgendamentoSql(tabelaMensagens = "mensagens"): SQL<ResumoA
       'hora', to_char(agendamento.inicio at time zone agendamento.fuso_horario, 'HH24:MI'),
       'duracaoMinutos', agendamento.duracao_minutos,
       'precoCentavos', agendamento.preco_centavos,
-      'viaEmpresa', agendamento.vinculo_id is not null
+      'viaEmpresa', agendamento.vinculo_id is not null,
+      'etapa', case
+        when agendamento.status <> 'confirmado' then agendamento.status::text
+        when agendamento.inicio_real_em is not null then 'em_atendimento'
+        when agendamento.chegada_em is not null then 'chegou'
+        else 'agendado'
+      end
     )
     from agendamentos agendamento
     where agendamento.id = ${mensagem}.agendamento_id

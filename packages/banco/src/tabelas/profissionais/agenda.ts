@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { check, date, index, integer, pgTable, text, time, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, integer, pgTable, text, time, timestamp, uuid } from "drizzle-orm/pg-core";
 import { agendas } from "../agendas/agendas.js";
+import { vinculosProfissionais } from "../equipe/vinculos-profissionais.js";
 import { perfisProfissionais } from "./perfis-profissionais.js";
 
 /*
@@ -90,6 +91,10 @@ export const bloqueiosAgenda = pgTable(
     horaInicio: time(),
     horaFim: time(),
     motivo: text(),
+    // Imprevisto (0073), não folga planejada: quem bloqueou decide o que fazer com os atendimentos afetados.
+    extraordinario: boolean().notNull().default(false),
+    // Na agenda da EMPRESA, o bloqueio pode ser de UM profissional (o vínculo); sem ele, vale para a empresa toda.
+    vinculoId: uuid().references(() => vinculosProfissionais.id, { onDelete: "cascade" }),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (tabela) => [

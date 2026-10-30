@@ -127,7 +127,7 @@ describe("confirmação", () => {
     assert.equal(resposta.status, 201, JSON.stringify(resposta.corpo));
     const agendamento = agendamentoSchema.parse(resposta.corpo);
     assert.deepEqual(
-      { ...agendamento, id: "x", criadoEm: "x" },
+      { ...agendamento, id: "x", criadoEm: "x", operacao: undefined },
       {
         id: "x",
         criadoEm: "x",
@@ -143,6 +143,7 @@ describe("confirmação", () => {
         cliente: { identidadeId: ana.identidadeId, nomeExibicao: "Ana", nomeUsuario: "ag_ana" },
         empresa: null,
         observacao: "Quero corte baixo.",
+        operacao: undefined,
         papel: "cliente",
         cancelamento: null,
         acoes: ["cancelar", "reagendar"],

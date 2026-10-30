@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { agendaDoDiaSchema, agendamentoSchema, detalheAgendamentoSchema, resumoMesAgendaSchema, diasDisponiveisServicoSchema, diasParaReagendarSchema, disponibilidadeServicoSchema, listaAgendamentosPaginadaSchema, listaAgendamentosSchema, type ErroApi, type PapelNoAgendamento } from "@jaa/contratos";
+import { AVISO_ENCAIXE_COM_RISCO, agendaDoDiaSchema, agendamentoSchema, detalheAgendamentoSchema, resumoMesAgendaSchema, diasDisponiveisServicoSchema, diasParaReagendarSchema, disponibilidadeServicoSchema, listaAgendamentosPaginadaSchema, listaAgendamentosSchema, type ErroApi, type PapelNoAgendamento } from "@jaa/contratos";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
@@ -44,6 +44,10 @@ function concluir(resposta: FastifyReply, resultado: ResultadoGestao | Exclude<A
       return responder(resposta, 409, { codigo: "HORARIO_INDISPONIVEL", mensagem: resultado.mensagem ?? "Esse horário não está mais disponível. Escolha outro." });
     case "dados-invalidos":
       return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
+    case "fora-da-janela":
+      return responder(resposta, 409, { codigo: "FORA_DA_JANELA_DE_CHEGADA", mensagem: "Avise que chegou perto do horário do atendimento." });
+    case "risco":
+      return responder(resposta, 409, { codigo: "ENCAIXE_COM_RISCO", mensagem: AVISO_ENCAIXE_COM_RISCO });
   }
 }
 
@@ -212,7 +216,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
       const quem = lado(requisicao, resposta, papel, naoPessoal);
       const id = quem && idDoAgendamento(requisicao, resposta);
       if (!quem || !id) return resposta;
-      return concluir(resposta, await cancelarAgendamento(comCard, quem, id));
+      return concluir(resposta, await cancelarAgendamento(comCard, quem, id, new Date(), requisicao.body));
     });
 
     servidor.post(`${prefixo}/:agendamentoId/reagendar`, { preHandler: doDono(prefixo) }, async (requisicao, resposta) => {

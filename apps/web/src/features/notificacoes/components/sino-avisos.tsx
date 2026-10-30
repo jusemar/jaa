@@ -65,6 +65,8 @@ export function SinoAvisos({ avisos, compacto = false }: { avisos: Avisos; compa
                       setAberta(false);
                       // Aviso de vínculo: abre a área do lado de quem recebeu (Equipe da empresa ou Empresas da pessoa).
                       if (aviso.vinculo) window.location.hash = aviso.vinculo.lado === "empresa" ? "equipe" : "vinculos";
+                      // Chamada da fila: o aviso já diz tudo; a fila aparece em Seus agendamentos.
+                      else if (aviso.fila) window.location.hash = "perfil";
                       else setAgendamento(aviso.agendamento);
                     }}
                     className="flex w-full flex-col gap-0.5 py-3 text-left hover:bg-realce"

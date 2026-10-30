@@ -74,7 +74,7 @@ async function serializar(banco: Banco, agendamentoId: string, agora: Date, pape
  */
 type Partes = { clienteIdentidadeId: string; profissionalIdentidadeId: string; quemMarca: PapelNoAgendamento };
 
-type Entrada = { idCliente: string; servicoId: string; inicio: Date; observacao: string | null };
+type Entrada = { idCliente: string; servicoId: string; inicio: Date; observacao: string | null; retornoDeId?: string | null };
 
 type Opcoes = { agora?: Date; operadorUsuarioId?: string };
 
@@ -114,15 +114,24 @@ export async function agendarClienteComoProfissional(
 ): Promise<ResultadoConfirmarAgendamento> {
   const lidos = agendarClienteEntradaSchema.safeParse(dadosRecebidos);
   if (!lidos.success) return { tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." };
-  const { idCliente, clienteIdentidadeId, servicoId, inicio, observacao } = lidos.data;
+  const { idCliente, clienteIdentidadeId, servicoId, inicio, observacao, retornoDeId } = lidos.data;
+  if (retornoDeId && !(await retornoValido(dependencias.banco, retornoDeId, clienteIdentidadeId, { papel: "profissional", identidadeId: profissionalIdentidadeId }))) {
+    return { tipo: "dados-invalidos", mensagem: "O retorno precisa partir de um atendimento concluído deste cliente." };
+  }
   if (clienteIdentidadeId === profissionalIdentidadeId) return { tipo: "dados-invalidos", mensagem: "Você não pode agendar um horário com você mesmo." };
   if (!(await ehPessoaComConta(dependencias.banco, clienteIdentidadeId))) return { tipo: "cliente-nao-encontrado" };
   return confirmarEDepois(
     dependencias,
     { clienteIdentidadeId, profissionalIdentidadeId, quemMarca: "profissional" },
-    { idCliente, servicoId, inicio: new Date(inicio), observacao: observacao ?? null },
+    { idCliente, servicoId, inicio: new Date(inicio), observacao: observacao ?? null, retornoDeId: retornoDeId ?? null },
     opcoes,
   );
+}
+
+/** "Agendar retorno": só a partir de um atendimento CONCLUÍDO, do mesmo cliente, do lado de quem marca. */
+export async function retornoValido(banco: Banco, retornoDeId: string, clienteIdentidadeId: string, lado: { papel: PapelNoAgendamento; identidadeId: string }): Promise<boolean> {
+  const original = await buscarAgendamentoComPartes(banco, retornoDeId, lado);
+  return original !== null && original.agendamento.status === "concluido" && original.agendamento.clienteIdentidadeId === clienteIdentidadeId;
 }
 
 async function confirmarEDepois(dependencias: DependenciasCard, partes: Partes, entrada: Entrada, opcoes: Opcoes): Promise<ResultadoConfirmarAgendamento> {
@@ -194,6 +203,7 @@ async function confirmar(
         observacao: entrada.observacao,
         antecedenciaAlteracaoClienteMinutos,
         idCliente,
+        retornoDeId: entrada.retornoDeId ?? null,
       }, { servicoOferecidoId: servico.id });
       // O histórico começa junto, na MESMA transação: não existe agendamento sem o evento de criação.
       await registrarEvento(transacao, { agendamentoId: id, evento: "confirmado", autorIdentidadeId, autorPapel: quemMarca });

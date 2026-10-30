@@ -57,8 +57,8 @@ export function diasParaReagendar(papel: PapelNoAgendamento, id: string, mes: st
   return requisitarApi(`${base(papel)}/${id}/dias?mes=${encodeURIComponent(mes)}`, diasParaReagendarSchema, { headers: cabecalhosIdentidadeAtuante() });
 }
 
-export function mudarAgendamento(papel: PapelNoAgendamento, id: string, acao: AcaoDeMudanca): Promise<RespostaApi<DetalheAgendamento>> {
-  return requisitarApi(`${base(papel)}/${id}/${acao}`, detalheAgendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante() });
+export function mudarAgendamento(papel: PapelNoAgendamento, id: string, acao: AcaoDeMudanca, motivo?: string): Promise<RespostaApi<DetalheAgendamento>> {
+  return requisitarApi(`${base(papel)}/${id}/${acao}`, detalheAgendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante(), ...(motivo ? { body: JSON.stringify({ motivo }) } : {}) });
 }
 
 export function reagendar(papel: PapelNoAgendamento, id: string, inicio: string): Promise<RespostaApi<DetalheAgendamento>> {

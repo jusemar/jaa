@@ -337,6 +337,20 @@ export async function buscarOfertaVigente(banco: Executor, empresaId: string, of
   return linha ?? null;
 }
 
+/** A oferta VIGENTE de um vínculo ativo para um serviço de BASE (trocar profissional, atender da fila). */
+export async function ofertaVigenteDoVinculoParaServico(banco: Executor, vinculoId: string, servicoOferecidoId: string): Promise<OfertaVigenteRegistro | null> {
+  const [linha] = await consultaOfertasVigentes(banco).where(
+    and(eq(vinculosProfissionais.id, vinculoId), eq(vinculosProfissionais.status, "ativo"), eq(servicosPropostaVinculo.servicoOferecidoId, servicoOferecidoId)),
+  );
+  return linha ?? null;
+}
+
+/** De qual serviço de base é uma oferta (de qualquer versão). */
+export async function servicoBaseDaOferta(banco: Executor, ofertaId: string): Promise<string | null> {
+  const [linha] = await banco.select({ id: servicosPropostaVinculo.servicoOferecidoId }).from(servicosPropostaVinculo).where(eq(servicosPropostaVinculo.id, ofertaId));
+  return linha?.id ?? null;
+}
+
 /** Para reagendar um atendimento da empresa: a grade VIGENTE do vínculo (se ele ainda está ativo) e as agendas. */
 export async function contextoDoVinculoParaReagendar(banco: Executor, vinculoId: string) {
   const [linha] = await banco

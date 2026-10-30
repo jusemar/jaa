@@ -3,6 +3,7 @@
 import type { ServicoParaProposta, VinculoProfissional } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Carregando, CampoTexto, Cartao, Secao } from "@/components/ui/primitivos";
+import { FilaDeEspera } from "@/features/atendimentos/components/ferramentas-do-dia";
 import { convidarProfissional, listarVinculos, servicosParaProposta } from "../lib/api-equipe";
 import { rascunhoInicial } from "../lib/equipe";
 import { AgendaDaEquipe } from "./agenda-equipe";
@@ -11,7 +12,7 @@ import { EditorProposta } from "./editor-proposta";
 import { FluxoAgendarEquipe } from "./fluxo-agendar-equipe";
 import { ListaVinculos } from "./lista-vinculos";
 
-type Aba = "agenda" | "profissionais";
+type Aba = "agenda" | "fila" | "profissionais";
 
 /**
  * EQUIPE da empresa (capacidade `equipe`): a Agenda da Equipe e os Profissionais (convites, propostas,
@@ -56,6 +57,7 @@ export function AreaEquipe({ empresaId, empresaIdentidadeId, fusoHorario }: { em
         {(
           [
             ["agenda", "Agenda da equipe"],
+            ["fila", "Fila"],
             ["profissionais", "Profissionais"],
           ] as const
         ).map(([id, rotulo]) => (
@@ -77,7 +79,9 @@ export function AreaEquipe({ empresaId, empresaIdentidadeId, fusoHorario }: { em
         ))}
       </div>
 
-      {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} fusoPadrao={fusoHorario} aoAgendarCliente={() => setAgendando(true)} />}
+      {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} empresaIdentidadeId={empresaIdentidadeId} fusoPadrao={fusoHorario} aoAgendarCliente={() => setAgendando(true)} />}
+
+      {aba === "fila" && <FilaDeEspera porta="equipe" empresaIdentidadeId={empresaIdentidadeId} euIdentidadeId={empresaIdentidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />}
 
       {aba === "profissionais" && aberto && (
         <DetalheVinculoTela

@@ -60,16 +60,20 @@ const precoEDuracao = (servico: Pick<ServicoAgendavel, "precoCentavos" | "duraca
 export function FluxoAgendar({
   profissional,
   cliente: clienteInicial,
+  retorno,
   aoFechar,
   aoAgendar,
 }: {
   profissional: ProfissionalDoAgendar;
   cliente?: ClienteDoAgendar | "escolher" | undefined;
+  // "Agendar retorno": o mesmo serviço já escolhido (dá para trocar voltando) e de qual atendimento nasceu.
+  retorno?: { servicoId: string | null; retornoDeId: string } | undefined;
   aoFechar: () => void;
   // O profissional acabou de agendar alguém (a Agenda aberta se atualiza).
   aoAgendar?: (() => void) | undefined;
 }) {
   const modoProfissional = clienteInicial !== undefined;
+  const servicoDoRetorno = retorno?.servicoId ?? null;
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(clienteInicial === "escolher" || clienteInicial === undefined ? null : clienteInicial);
   const { top, bottom } = useSafeAreaInsets();
   const [agenda, setAgenda] = useState<AgendaPublica | null>(null);
@@ -102,11 +106,16 @@ export function FluxoAgendar({
     if (resposta.ok && resposta.dados.servicos.length > 0) {
       setErroAgenda(null);
       setAgenda(resposta.dados);
+      const doRetorno = servicoDoRetorno ? resposta.dados.servicos.find((item) => item.id === servicoDoRetorno) : null;
+      if (doRetorno) {
+        setServico(doRetorno);
+        setEtapa("dia");
+      }
       return;
     }
     setAgenda(null);
     setErroAgenda(resposta.ok || resposta.status === 404 ? "Este profissional não está recebendo agendamentos no momento." : resposta.mensagem);
-  }, [profissional.identidadeId]);
+  }, [profissional.identidadeId, servicoDoRetorno]);
 
   const carregarHorarios = useCallback(
     async (servicoId: string, dia: string) => {
@@ -168,7 +177,7 @@ export function FluxoAgendar({
     setErroConfirmacao(null);
     const comum = { idCliente, servicoId: servico.id, inicio: horario.inicio, ...(observacao.trim() ? { observacao } : {}) };
     const resposta = cliente
-      ? await agendarCliente({ ...comum, clienteIdentidadeId: cliente.identidadeId })
+      ? await agendarCliente({ ...comum, clienteIdentidadeId: cliente.identidadeId, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) })
       : await confirmarAgendamento({ ...comum, profissionalIdentidadeId: profissional.identidadeId });
     enviandoRef.current = false;
     setEnviando(false);

@@ -35,6 +35,7 @@ export * from "./profissionais/palavras-chave.ts";
 export * from "./profissionais/pesquisa-atividades.ts";
 export * from "./profissionais/agenda.ts";
 export * from "./profissionais/disponibilidade.ts";
+export * from "./agendamentos/atendimento.ts";
 export * from "./agendamentos/agendamento.ts";
 export * from "./agendamentos/agendamento-na-conversa.ts";
 export * from "./agendamentos/agenda-pessoal.ts";

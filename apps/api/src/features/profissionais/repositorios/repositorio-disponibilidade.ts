@@ -68,10 +68,11 @@ export async function buscarPerfilAtivoPorIdentidade(banco: Executor, identidade
 }
 
 /** Bloqueios que alcançam a data local — ou as datas de `data` a `ultimaData` (dia inteiro, período de dias ou horário). */
-export async function listarBloqueiosDaData(banco: Executor, agendaId: string, data: string, ultimaData = data) {
+export async function listarBloqueiosDaData(banco: Executor, agendaId: string, data: string, ultimaData = data, vinculoId?: string) {
   return banco
     .select({ dataInicio: bloqueiosAgenda.dataInicio, dataFim: bloqueiosAgenda.dataFim, horaInicio: bloqueiosAgenda.horaInicio, horaFim: bloqueiosAgenda.horaFim })
     .from(bloqueiosAgenda)
-    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), lte(bloqueiosAgenda.dataInicio, ultimaData), gte(bloqueiosAgenda.dataFim, data)))
+    // Bloqueio de UM profissional na agenda da empresa só pesa para ele.
+    .where(and(eq(bloqueiosAgenda.agendaId, agendaId), lte(bloqueiosAgenda.dataInicio, ultimaData), gte(bloqueiosAgenda.dataFim, data), or(isNull(bloqueiosAgenda.vinculoId), vinculoId ? eq(bloqueiosAgenda.vinculoId, vinculoId) : undefined)))
     .then((linhas) => linhas.map((linha) => ({ ...linha, horaInicio: linha.horaInicio?.slice(0, 5) ?? null, horaFim: linha.horaFim?.slice(0, 5) ?? null })));
 }

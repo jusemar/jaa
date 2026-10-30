@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { dataLocalSchema } from "../pedidos/periodo-pedidos.ts";
 import { diasDisponiveisServicoSchema } from "../profissionais/disponibilidade.ts";
+import { etapaDoAtendimento, eventoHistoricoOperacionalSchema, operacaoAtendimentoSchema, observacaoInternaSchema, podeConcluir, podeMarcarNaoCompareceu } from "./atendimento.ts";
 
 /*
  * AGENDAMENTO JAA — o cliente reserva um horário de um SERVIÇO OFERECIDO de um profissional.
@@ -69,7 +70,7 @@ export const acaoAgendamentoSchema = z.enum(ACOES_AGENDAMENTO);
 
 export type AcaoAgendamento = z.infer<typeof acaoAgendamentoSchema>;
 
-type AgendamentoParaAcoes = { status: StatusAgendamento; inicio: Date; antecedenciaAlteracaoClienteMinutos: number };
+type AgendamentoParaAcoes = { status: StatusAgendamento; inicio: Date; fim?: Date; antecedenciaAlteracaoClienteMinutos: number; chegadaEm?: Date | null; inicioRealEm?: Date | null };
 
 /** Último instante em que o CLIENTE ainda altera (cancelar/reagendar): início − antecedência do snapshot. */
 export const limiteAlteracaoCliente = (agendamento: Pick<AgendamentoParaAcoes, "inicio" | "antecedenciaAlteracaoClienteMinutos">): Date =>
@@ -77,16 +78,27 @@ export const limiteAlteracaoCliente = (agendamento: Pick<AgendamentoParaAcoes, "
 
 /** O lado pode ainda cancelar/reagendar AGORA? (Antes do início sempre; o cliente, até o seu prazo.) */
 export function podeAlterarAgendamento(agendamento: AgendamentoParaAcoes, papel: PapelNoAgendamento, agora: Date): boolean {
-  if (agendamento.status !== "confirmado" || agora.getTime() >= agendamento.inicio.getTime()) return false;
+  // Em atendimento não há mais o que cancelar ou mudar de horário.
+  if (agendamento.status !== "confirmado" || agendamento.inicioRealEm || agora.getTime() >= agendamento.inicio.getTime()) return false;
   return papel !== "cliente" || agora.getTime() <= limiteAlteracaoCliente(agendamento).getTime();
 }
 
 export function acoesPermitidas(agendamento: AgendamentoParaAcoes, papel: PapelNoAgendamento, agora: Date): AcaoAgendamento[] {
   if (agendamento.status !== "confirmado") return [];
   if (podeAlterarAgendamento(agendamento, papel, agora)) return ["cancelar", "reagendar"];
-  if (papel !== "cliente" && agendamento.inicio.getTime() <= agora.getTime()) return ["concluir", "nao_compareceu"];
-  return [];
+  if (papel === "cliente") return [];
+  const fatos = { ...agendamento, fim: agendamento.fim ?? agendamento.inicio };
+  const acoes: AcaoAgendamento[] = [];
+  // Passou do horário com o cliente presente e sem iniciar: quem administra ainda pode cancelar (imprevisto).
+  if (etapaDoAtendimento(fatos) === "chegou") acoes.push("cancelar");
+  if (podeConcluir(fatos, agora)) acoes.push("concluir");
+  if (podeMarcarNaoCompareceu(fatos, agora)) acoes.push("nao_compareceu");
+  return acoes;
 }
+
+/** Quem administra pode cancelar agora? (Antes do início, ou com o cliente presente e o atendimento não iniciado.) */
+export const provedorPodeCancelar = (agendamento: AgendamentoParaAcoes, agora: Date) =>
+  podeAlterarAgendamento(agendamento, "profissional", agora) || (agendamento.status === "confirmado" && !agendamento.inicioRealEm && Boolean(agendamento.chegadaEm));
 
 /** O agendamento ainda prende o horário do profissional? (Cancelado libera.) */
 export const statusOcupaHorario = (status: StatusAgendamento) => status !== "cancelado";
@@ -132,6 +144,8 @@ export const agendarClienteEntradaSchema = z
     servicoId: z.uuid(),
     inicio: z.iso.datetime({ offset: true }),
     observacao: observacaoAgendamentoSchema.optional(),
+    // "Agendar retorno": o atendimento concluído de onde este nasceu.
+    retornoDeId: z.uuid().optional(),
   })
   .strict();
 
@@ -172,6 +186,8 @@ export const agendamentoSchema = z
      * promete o que já não vale.
      */
     alteracaoClienteAte: z.object({ instante: z.iso.datetime(), ateOInicio: z.boolean() }).strict().nullable(),
+    // A operação do dia (etapa, tempos reais, extras, ofertas). Campo novo: apps antigos o ignoram.
+    operacao: operacaoAtendimentoSchema.optional(),
   })
   .strict();
 
@@ -200,7 +216,15 @@ export const eventoHistoricoAgendamentoSchema = z
 
 export type EventoHistoricoAgendamento = z.infer<typeof eventoHistoricoAgendamentoSchema>;
 
-export const detalheAgendamentoSchema = z.object({ agendamento: agendamentoSchema, historico: z.array(eventoHistoricoAgendamentoSchema) }).strict();
+export const detalheAgendamentoSchema = z
+  .object({
+    agendamento: agendamentoSchema,
+    // Só os eventos que o app 0.7.0 conhece (ele não saberia descrever os novos).
+    historico: z.array(eventoHistoricoAgendamentoSchema),
+    // Todos, com os da operação: é o que os apps atuais mostram.
+    historicoOperacional: z.array(eventoHistoricoOperacionalSchema).optional(),
+  })
+  .strict();
 
 export type DetalheAgendamento = z.infer<typeof detalheAgendamentoSchema>;
 
@@ -322,3 +346,17 @@ export const resumoMesAgendaSchema = z
 export type ResumoMesAgenda = z.infer<typeof resumoMesAgendaSchema>;
 
 export const consultaResumoMesSchema = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês no formato AAAA-MM.") }).strict();
+
+/** O atendimento depois de um bloqueio extraordinário: nada é cancelado; quem bloqueou decide o que fazer. */
+export const resultadoBloqueioExtraordinarioSchema = z.object({ bloqueioId: z.uuid(), afetados: z.array(agendamentoSchema) }).strict();
+export type ResultadoBloqueioExtraordinario = z.infer<typeof resultadoBloqueioExtraordinarioSchema>;
+
+/** HISTÓRICO DO CLIENTE com quem pergunta: só os atendimentos DELE com esta empresa/profissional. */
+export const historicoClienteSchema = z
+  .object({
+    itens: z.array(z.object({ agendamento: agendamentoSchema, observacoes: z.array(observacaoInternaSchema) }).strict()),
+    pagina: z.number().int(),
+    temMais: z.boolean(),
+  })
+  .strict();
+export type HistoricoCliente = z.infer<typeof historicoClienteSchema>;

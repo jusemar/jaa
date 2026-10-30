@@ -1,9 +1,15 @@
 import type { Banco } from "@jaa/banco";
+import { agendamentos } from "@jaa/banco/schema";
+import { and, desc, eq, isNotNull, lt, ne } from "drizzle-orm";
 import {
   TAMANHO_PAGINA_AGENDAMENTOS,
   consultaDiasDisponiveisSchema,
   consultaDisponibilidadeSchema,
+  cancelarAtendimentoEntradaSchema,
   podeAlterarAgendamento,
+  podeConcluir,
+  podeMarcarNaoCompareceu,
+  provedorPodeCancelar,
   consultaListaAgendamentosSchema,
   dataLocalDoInstante,
   reagendarAgendamentoEntradaSchema,
@@ -21,7 +27,7 @@ import { restricaoViolada } from "../../profissionais/repositorios/repositorio-o
 import { avisarParte, publicarAvisos } from "../lib/avisos-agendamento.js";
 import { publicarCardDoAgendamento, type DependenciasCard } from "../lib/card-na-conversa.js";
 import type { NotificacaoRegistro } from "../../notificacoes/repositorios/repositorio-notificacoes.js";
-import { serializarAgendamento, serializarHistorico } from "../lib/serializar-agendamento.js";
+import { serializarAgendamento, serializarHistorico, serializarHistoricoOperacional } from "../lib/serializar-agendamento.js";
 import {
   atualizarAgendamento,
   buscarAgendamentoComPartes,
@@ -34,6 +40,18 @@ import {
   type AgendamentoComPartes,
   type Executor,
 } from "../repositorios/repositorio-agendamentos.js";
+
+/** Atraso que afeta o atendimento: outro, antes dele na mesma agenda, ainda em atendimento além do previsto. */
+async function atrasoQueAfeta(banco: Executor, agendamento: { id: string; agendaId: string; inicio: Date; status: string; inicioRealEm: Date | null }, agora: Date): Promise<number | null> {
+  if (agendamento.status !== "confirmado" || agendamento.inicioRealEm) return null;
+  const [linha] = await banco
+    .select({ fim: agendamentos.fim })
+    .from(agendamentos)
+    .where(and(eq(agendamentos.agendaId, agendamento.agendaId), eq(agendamentos.status, "confirmado"), isNotNull(agendamentos.inicioRealEm), lt(agendamentos.fim, agora), lt(agendamentos.inicio, agendamento.inicio), ne(agendamentos.id, agendamento.id)))
+    .orderBy(desc(agendamentos.fim))
+    .limit(1);
+  return linha ? Math.floor((agora.getTime() - linha.fim.getTime()) / 60_000) : null;
+}
 
 /*
  * GESTÃO DO AGENDAMENTO — ver, cancelar, reagendar e encerrar. Sempre de UM LADO: `papel` vem da ROTA
@@ -58,7 +76,7 @@ import {
  * EMPRESA, também a empresa. Para o cliente, a "outra parte" do texto é quem o atende (a empresa, quando foi
  * por ela); para o profissional e a empresa, é o cliente.
  */
-function partesDoAviso(atual: AgendamentoComPartes, quemAgiu: PapelNoAgendamento) {
+export function partesDoAviso(atual: AgendamentoComPartes, quemAgiu: PapelNoAgendamento) {
   const empresa = atual.empresa?.identidadeId ? { identidadeId: atual.empresa.identidadeId, nomeExibicao: atual.empresa.nomeExibicao ?? "" } : null;
   const partes: Array<{ para: PapelNoAgendamento; destinatario: { identidadeId: string; nomeExibicao: string }; outraParte: { identidadeId: string; nomeExibicao: string } }> = [
     { para: "cliente", destinatario: atual.cliente, outraParte: empresa ?? atual.profissional },
@@ -73,13 +91,13 @@ function partesDoAviso(atual: AgendamentoComPartes, quemAgiu: PapelNoAgendamento
  * grade VIGENTE do vínculo (que precisa continuar ativo) com as regras da empresa e a ocupação da pessoa.
  * Sempre com a duração CONTRATADA (snapshot). null = não há mais para onde mover.
  */
-async function motorDoAgendamento(banco: Executor, linha: AgendamentoComPartes): Promise<ServicoDoMotor | null> {
+export async function motorDoAgendamento(banco: Executor, linha: AgendamentoComPartes): Promise<ServicoDoMotor | null> {
   const { agendamento } = linha;
   if (agendamento.vinculoId) {
     const vinculo = await contextoDoVinculoParaReagendar(banco, agendamento.vinculoId);
     if (!vinculo || vinculo.status !== "ativo" || !vinculo.propostaId) return null;
     return {
-      oferta: { propostaId: vinculo.propostaId, agendaEmpresaId: vinculo.agendaEmpresaId, fusoProfissional: vinculo.fusoProfissional },
+      oferta: { propostaId: vinculo.propostaId, agendaEmpresaId: vinculo.agendaEmpresaId, fusoProfissional: vinculo.fusoProfissional, vinculoId: agendamento.vinculoId },
       agendaId: agendamento.agendaId,
       fusoHorario: vinculo.fusoHorario,
       duracaoMinutos: agendamento.duracaoMinutos,
@@ -92,7 +110,7 @@ async function motorDoAgendamento(banco: Executor, linha: AgendamentoComPartes):
 
 const SEM_PARA_ONDE_MOVER = "Este serviço não está recebendo agendamentos no momento.";
 
-type Lado = { papel: PapelNoAgendamento; identidadeId: string };
+export type Lado = { papel: PapelNoAgendamento; identidadeId: string };
 
 type Erro =
   | { tipo: "nao-encontrado" }
@@ -101,28 +119,40 @@ type Erro =
   // Cliente depois do seu prazo, ou profissional a partir do início: não cancela nem reagenda.
   | { tipo: "prazo-encerrado" }
   | { tipo: "horario-indisponivel"; mensagem?: string }
-  | { tipo: "dados-invalidos"; mensagem: string };
+  | { tipo: "dados-invalidos"; mensagem: string }
+  // O cliente tentou "Cheguei" longe do horário.
+  | { tipo: "fora-da-janela" }
+  // O encaixe/extra passa por cima do próximo compromisso: quem administra precisa confirmar.
+  | { tipo: "risco"; proximoCompromisso: string | null };
 
 export type ResultadoGestao = { tipo: "ok"; detalhe: DetalheAgendamento } | Erro;
 
 const RESTRICAO_CONFLITO = "agendamentos_sem_conflito";
 
-class Interromper extends Error {
+export class Interromper extends Error {
   constructor(readonly erro: Erro) {
     super(erro.tipo);
   }
 }
 
 async function detalhe(banco: Executor, linha: AgendamentoComPartes, papel: PapelNoAgendamento, agora: Date): Promise<DetalheAgendamento> {
+  const eventos = await listarHistorico(banco, linha.agendamento.id);
   return {
     agendamento: serializarAgendamento(linha, papel, agora),
-    historico: serializarHistorico(await listarHistorico(banco, linha.agendamento.id), linha.agendamento.fusoHorario),
+    historico: serializarHistorico(eventos, linha.agendamento.fusoHorario),
+    historicoOperacional: serializarHistoricoOperacional(eventos, linha.agendamento.fusoHorario),
   };
 }
 
 async function detalheAtual(banco: Banco, agendamentoId: string, lado: Lado, agora: Date): Promise<ResultadoGestao> {
   const linha = await buscarAgendamentoComPartes(banco, agendamentoId, lado);
-  return linha ? { tipo: "ok", detalhe: await detalhe(banco, linha, lado.papel, agora) } : { tipo: "nao-encontrado" };
+  if (!linha) return { tipo: "nao-encontrado" };
+  const pronto = await detalhe(banco, linha, lado.papel, agora);
+  // Alguém antes dele passou do previsto na mesma agenda: só QUANTO, nunca quem.
+  const atraso = await atrasoQueAfeta(banco, linha.agendamento, agora);
+  const operacao = pronto.agendamento.operacao;
+  if (atraso !== null && operacao && operacao.atrasoMinutos === null) pronto.agendamento.operacao = { ...operacao, atrasoMinutos: atraso };
+  return { tipo: "ok", detalhe: pronto };
 }
 
 export function obterAgendamento(banco: Banco, lado: Lado, agendamentoId: string, agora = new Date()): Promise<ResultadoGestao> {
@@ -230,7 +260,7 @@ export async function diasParaReagendar(
  * Executa uma mudança numa transação com o agendamento travado; erro de regra desfaz tudo. `alterar`
  * devolve se mudou algo (repetição = false).
  */
-async function mudar(
+export async function mudar(
   dependencias: DependenciasCard,
   lado: Lado,
   agendamentoId: string,
@@ -262,15 +292,20 @@ async function mudar(
   return detalheAtual(banco, agendamentoId, lado, agora);
 }
 
-export function cancelarAgendamento(dependencias: DependenciasCard, lado: Lado, agendamentoId: string, agora = new Date()): Promise<ResultadoGestao> {
+export function cancelarAgendamento(dependencias: DependenciasCard, lado: Lado, agendamentoId: string, agora = new Date(), entrada?: unknown): Promise<ResultadoGestao> {
+  const lida = cancelarAtendimentoEntradaSchema.safeParse(entrada ?? {});
+  if (!lida.success) return Promise.resolve({ tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Motivo inválido." });
+  const motivo = lida.data.motivo || null;
   return mudar(dependencias, lado, agendamentoId, agora, async (transacao, atual, avisos) => {
     const { agendamento } = atual;
     // Duplo toque: já cancelado volta como está, sem evento repetido.
     if (agendamento.status === "cancelado") return false;
     if (agendamento.status !== "confirmado") throw new Interromper({ tipo: "transicao-invalida" });
     // Conferido com o agendamento TRAVADO: o prazo é o do snapshot dele, no instante deste pedido.
-    if (!podeAlterarAgendamento(agendamento, lado.papel, agora)) throw new Interromper({ tipo: "prazo-encerrado" });
-    await atualizarAgendamento(transacao, agendamento.id, { status: "cancelado", canceladoEm: agora, canceladoPor: lado.papel });
+    if (agendamento.inicioRealEm) throw new Interromper({ tipo: "transicao-invalida" });
+    const pode = lado.papel === "cliente" ? podeAlterarAgendamento(agendamento, lado.papel, agora) : provedorPodeCancelar(agendamento, agora);
+    if (!pode) throw new Interromper({ tipo: "prazo-encerrado" });
+    await atualizarAgendamento(transacao, agendamento.id, { status: "cancelado", canceladoEm: agora, canceladoPor: lado.papel, motivoCancelamento: motivo });
     await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: "cancelado", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel });
     for (const parte of partesDoAviso(atual, lado.papel)) avisos.push(await avisarParte(transacao, { agendamento, ...parte, tipo: "agendamento_cancelado", chave: "cancelado" }));
     return true;
@@ -283,8 +318,12 @@ export function encerrarAgendamento(dependencias: DependenciasCard, lado: Lado, 
   return mudar(dependencias, lado, agendamentoId, agora, async (transacao, { agendamento }) => {
     if (agendamento.status === final) return false;
     if (agendamento.status !== "confirmado") throw new Interromper({ tipo: "transicao-invalida" });
-    if (agendamento.inicio.getTime() > agora.getTime()) throw new Interromper({ tipo: "ainda-nao-comecou" });
-    await atualizarAgendamento(transacao, agendamento.id, { status: final });
+    // Em atendimento conclui a qualquer hora; a falta só com a tolerância vencida e sem chegada registrada.
+    if (final === "concluido" ? !podeConcluir(agendamento, agora) : !podeMarcarNaoCompareceu(agendamento, agora)) {
+      if (final === "nao_compareceu" && (agendamento.chegadaEm || agendamento.inicioRealEm)) throw new Interromper({ tipo: "transicao-invalida" });
+      throw new Interromper({ tipo: "ainda-nao-comecou" });
+    }
+    await atualizarAgendamento(transacao, agendamento.id, final === "concluido" ? { status: final, conclusaoRealEm: agora } : { status: final, naoCompareceuEm: agora });
     await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: final, autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel });
     return true;
   });
@@ -309,7 +348,7 @@ export async function reagendarAgendamento(dependencias: DependenciasCard, lado:
     // As MESMAS regras da consulta (`regrasDoLado`): o horário que a tela ofereceu é o que vale aqui.
     const livres = await horariosLivresDoServico(transacao, contratado, data, agora, agendamento.id, regrasDoLado(lado));
     if (!livres.some((horario) => horario.inicio.getTime() === novoInicio.getTime())) throw new Interromper({ tipo: "horario-indisponivel" });
-    const novoFim = new Date(novoInicio.getTime() + agendamento.duracaoMinutos * 60_000);
+    const novoFim = new Date(novoInicio.getTime() + (agendamento.duracaoMinutos + agendamento.minutosExtras) * 60_000);
     await atualizarAgendamento(transacao, agendamento.id, { inicio: novoInicio, fim: novoFim });
     const eventoId = await registrarEvento(transacao, {
       agendamentoId: agendamento.id,

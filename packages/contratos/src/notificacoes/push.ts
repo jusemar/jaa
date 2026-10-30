@@ -104,6 +104,13 @@ export const dadosPushSchema = z.discriminatedUnion("evento", [
     vinculoId: z.uuid(),
     lado: ladoVinculoSchema,
   }),
+  // 0073: chamada da fila de espera.
+  z.object({
+    v: z.literal(1),
+    evento: z.literal("fila"),
+    identidadeId: z.uuid(),
+    filaId: z.uuid(),
+  }),
   // 0072: agendamento visto pelo lado da EMPRESA (marcado pela equipe dela).
   z.object({
     v: z.literal(1),

@@ -1,4 +1,5 @@
 import { ROTULO_STATUS_AGENDAMENTO, formatarDuracaoMinutos, horarioLocal, type Agendamento, type StatusAgendamento } from "@jaa/contratos";
+import { rotuloEtapa } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icone } from "@/components/ui/icone";
@@ -93,6 +94,11 @@ export function LinhaAgendamento({ agendamento, aberto, aoTocar, children }: { a
             </Texto>
             <SeloStatusAgenda status={agendamento.status} />
           </View>
+          {rotuloEtapa(agendamento.operacao?.etapa, "profissional") && (
+            <Texto variante="pequenoForte" cor="marca">
+              {rotuloEtapa(agendamento.operacao?.etapa, "profissional")}
+            </Texto>
+          )}
           <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
             {agendamento.servico.nome} · {formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)} · {formatarPrecoCentavos(agendamento.servico.precoCentavos)}
           </Texto>

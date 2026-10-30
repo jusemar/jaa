@@ -1,5 +1,6 @@
 "use client";
 
+import { rotuloEtapa } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { ROTULO_STATUS_AGENDAMENTO, formatarDuracaoMinutos, horarioLocal, type Agendamento, type StatusAgendamento } from "@jaa/contratos";
 import type { ReactNode } from "react";
 import { IconeSetaBaixo } from "@/components/ui/icones";
@@ -90,6 +91,7 @@ export function LinhaAgendamento({ agendamento, aoAbrir }: { agendamento: Agenda
         <span className="flex flex-wrap items-center gap-2">
           <span className={`font-semibold ${agendamento.status === "cancelado" ? "text-conteudo-suave line-through" : "text-conteudo"}`}>{agendamento.cliente.nomeExibicao}</span>
           <SeloStatusAgenda status={agendamento.status} />
+          {rotuloEtapa(agendamento.operacao?.etapa, "profissional") && <span data-etapa-agenda className="text-xs font-semibold text-marca">{rotuloEtapa(agendamento.operacao?.etapa, "profissional")}</span>}
         </span>
         <span className="truncate text-sm text-conteudo-suave">
           {agendamento.servico.nome} · {formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)} · {formatarPrecoCentavos(agendamento.servico.precoCentavos)}

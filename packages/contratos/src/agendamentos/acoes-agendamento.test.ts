@@ -26,7 +26,8 @@ describe("ações do agendamento: prazo do cliente e início para o profissional
 
   it("profissional: altera até antes do início (o prazo do cliente não vale para ele); do início em diante, conclui ou não compareceu", () => {
     assert.deepEqual(acoesPermitidas(agendamento(1440), "profissional", as("09:59")), ["cancelar", "reagendar"]);
-    assert.deepEqual(acoesPermitidas(agendamento(1440), "profissional", as("10:00")), ["concluir", "nao_compareceu"]);
+    assert.deepEqual(acoesPermitidas(agendamento(1440), "profissional", as("10:00")), ["concluir"], "não compareceu só depois da tolerância");
+    assert.deepEqual(acoesPermitidas(agendamento(1440), "profissional", as("10:15")), ["concluir", "nao_compareceu"]);
     assert.deepEqual(acoesPermitidas(agendamento(1440), "profissional", as("12:00")), ["concluir", "nao_compareceu"]);
     assert.equal(podeAlterarAgendamento(agendamento(0), "profissional", as("10:00")), false);
   });

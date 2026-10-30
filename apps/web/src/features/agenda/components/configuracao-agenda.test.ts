@@ -29,7 +29,7 @@ const props = { agenda, aplicar: async () => null, pendente: null };
 
 describe("configuração da Agenda em seções", () => {
   it("a área Agenda tem a operação e, ao lado, Atividades, Regras, Bloqueios e Lembretes", () => {
-    assert.deepEqual(SECOES_AGENDA.map((secao) => secao.id), ["agenda", "atividades", "regras", "bloqueios", "lembretes"]);
+    assert.deepEqual(SECOES_AGENDA.map((secao) => secao.id), ["agenda", "fila", "atividades", "regras", "bloqueios", "lembretes"]);
     const area = fonte("./area-agenda.tsx");
     // A operação continua inteira: Dia (hoje), Próximos (com Anteriores), Mês e "+ Agendar".
     for (const trecho of ['["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', '["anteriores", "Histórico"]', "data-agendar-cliente", "Bloquear horário"]) assert.ok(area.includes(trecho), trecho);

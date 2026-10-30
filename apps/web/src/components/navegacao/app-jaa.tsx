@@ -472,7 +472,7 @@ export function AppJaa({
                 )}
 
                 {areaAtiva === "agenda" && comAgendaPossivel && (
-                  <AreaAgenda key={`${ativa.identidadeId}:${secaoAgendaPedida ?? "agenda"}`} secaoInicial={secaoAgendaPedida} recemAtivada={agendaRecemAtivada} />
+                  <AreaAgenda key={`${ativa.identidadeId}:${secaoAgendaPedida ?? "agenda"}`} euIdentidadeId={ativa.identidadeId} secaoInicial={secaoAgendaPedida} recemAtivada={agendaRecemAtivada} />
                 )}
 
                 {areaAtiva === "perfil" && (

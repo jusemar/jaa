@@ -28,13 +28,13 @@ export function AgendamentoNaConversaApresentacao({ resumo, rodape, aoVer }: { r
   const tom = TOM[resumo.status];
   const cancelado = resumo.status === "cancelado";
   return (
-    <section data-card-agendamento={resumo.id} data-status={resumo.status} aria-label={tituloCardAgendamento(resumo.status)} className="flex w-full flex-col gap-3 rounded-jaa border border-borda bg-superficie p-3.5 shadow-balao">
+    <section data-card-agendamento={resumo.id} data-status={resumo.status} aria-label={tituloCardAgendamento(resumo.status, resumo.etapa)} className="flex w-full flex-col gap-3 rounded-jaa border border-borda bg-superficie p-3.5 shadow-balao">
       <h4 className="flex items-center gap-2.5 text-sm font-semibold">
         <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${tom.icone}`} aria-hidden="true">
           <IconeCalendario className="h-4 w-4" />
         </span>
         <span data-titulo-card className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${tom.titulo}`}>
-          {tituloCardAgendamento(resumo.status)}
+          {tituloCardAgendamento(resumo.status, resumo.etapa)}
         </span>
       </h4>
       <dl className="flex flex-col gap-0.5 text-sm">

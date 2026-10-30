@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { check, index, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agendamentos } from "../agendamentos/agendamentos.js";
+import { entradasFilaEspera } from "../agendamentos/atendimentos.js";
 import { vinculosProfissionais } from "../equipe/vinculos-profissionais.js";
 import { identidades } from "../identidades/identidades.js";
 
@@ -15,6 +16,10 @@ export const tipoNotificacao = pgEnum("tipo_notificacao", [
   "vinculo_aceito",
   "vinculo_recusado",
   "vinculo_encerrado",
+  // Operação do atendimento e fila (0073).
+  "agendamento_resposta_pedida",
+  "agendamento_atraso",
+  "fila_chamada",
 ]);
 
 /**
@@ -38,6 +43,7 @@ export const notificacoes = pgTable(
     // Exatamente um assunto: um agendamento ou (0072) um vínculo profissional ↔ empresa.
     agendamentoId: uuid().references(() => agendamentos.id, { onDelete: "cascade" }),
     vinculoId: uuid().references(() => vinculosProfissionais.id, { onDelete: "cascade" }),
+    filaId: uuid().references(() => entradasFilaEspera.id, { onDelete: "cascade" }),
     chave: text().notNull(),
     dados: jsonb().notNull(),
     lidaEm: timestamp({ withTimezone: true }),
@@ -46,7 +52,8 @@ export const notificacoes = pgTable(
   (tabela) => [
     uniqueIndex("notificacoes_ocorrencia_unica").on(tabela.identidadeId, tabela.agendamentoId, tabela.chave),
     uniqueIndex("notificacoes_ocorrencia_vinculo_unica").on(tabela.identidadeId, tabela.vinculoId, tabela.chave).where(sql`${tabela.vinculoId} is not null`),
-    check("notificacoes_um_assunto", sql`(${tabela.agendamentoId} is null) <> (${tabela.vinculoId} is null)`),
+    uniqueIndex("notificacoes_ocorrencia_fila_unica").on(tabela.identidadeId, tabela.filaId, tabela.chave).where(sql`${tabela.filaId} is not null`),
+    check("notificacoes_um_assunto", sql`num_nonnulls(${tabela.agendamentoId}, ${tabela.vinculoId}, ${tabela.filaId}) = 1`),
     check(
       "notificacoes_tipo_do_assunto",
       sql`(${tabela.vinculoId} is not null) = (${tabela.tipo}::text in ('vinculo_proposta', 'vinculo_aceito', 'vinculo_recusado', 'vinculo_encerrado'))`,

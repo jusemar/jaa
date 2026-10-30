@@ -28,6 +28,12 @@ export const codigoErroApiSchema = z.enum([
   "PROPOSTA_INVALIDA",
   "ACAO_DE_VINCULO_INVALIDA",
   "OFERTA_NAO_ENCONTRADA",
+  // Operação do atendimento (encaixe, fila, ofertas ao cliente).
+  "ENCAIXE_COM_RISCO",
+  "ENTRADA_FILA_NAO_ENCONTRADA",
+  "JA_ESTA_NA_FILA",
+  "FILA_VAZIA",
+  "FORA_DA_JANELA_DE_CHEGADA",
   "PRODUTO_NAO_ENCONTRADO",
   "CATEGORIA_NAO_ENCONTRADA",
   "CATEGORIA_NOME_EM_USO",

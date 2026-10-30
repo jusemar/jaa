@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { garantirContato } from "../../contatos/repositorios/repositorio-contatos.js";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import { empresaTemCapacidade } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
+import { retornoValido } from "../../agendamentos/casos-de-uso/confirmar-agendamento.js";
 import { avisarParte, publicarAvisos } from "../../agendamentos/lib/avisos-agendamento.js";
 import { gravarCardDoAgendamento, publicarCardDoAgendamento, type DependenciasCard } from "../../agendamentos/lib/card-na-conversa.js";
 import { serializarAgendamento } from "../../agendamentos/lib/serializar-agendamento.js";
@@ -50,7 +51,7 @@ export type ResultadoAgendarNaEquipe =
   | { tipo: "comunicacao-bloqueada" }
   | { tipo: "cliente-nao-encontrado" };
 
-type Entrada = { idCliente: string; ofertaId: string; inicio: Date; observacao: string | null };
+type Entrada = { idCliente: string; ofertaId: string; inicio: Date; observacao: string | null; aceitaOutroProfissional?: boolean | undefined; retornoDeId?: string | null | undefined };
 type Partes = { empresaId: string; empresaIdentidadeId: string; clienteIdentidadeId: string; quemMarca: Extract<PapelNoAgendamento, "cliente" | "empresa">; operadorUsuarioId?: string | undefined };
 
 class HorarioIndisponivel extends Error {}
@@ -63,7 +64,7 @@ const RESTRICAO_TENTATIVA = "agendamentos_id_cliente_por_identidade_unico";
 
 /** O motor da OFERTA: grade do vínculo, regras da empresa, ocupação física da pessoa. */
 export const motorDaOferta = (oferta: OfertaVigenteRegistro): ServicoDoMotor => ({
-  oferta: { propostaId: oferta.propostaId, agendaEmpresaId: oferta.agendaEmpresaId, fusoProfissional: oferta.fusoProfissional },
+  oferta: { propostaId: oferta.propostaId, agendaEmpresaId: oferta.agendaEmpresaId, fusoProfissional: oferta.fusoProfissional, vinculoId: oferta.vinculoId },
   agendaId: oferta.agendaId,
   fusoHorario: oferta.fusoHorario,
   duracaoMinutos: oferta.duracaoMinutos,
@@ -97,13 +98,13 @@ async function repeticao(banco: Banco, existente: AgendamentoRegistro, partes: P
 export async function agendarNaEmpresa(dependencias: DependenciasCard, clienteIdentidadeId: string, dadosRecebidos: unknown, opcoes: { agora?: Date; operadorUsuarioId?: string } = {}): Promise<ResultadoAgendarNaEquipe> {
   const lidos = agendarNaEmpresaEntradaSchema.safeParse(dadosRecebidos);
   if (!lidos.success) return { tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." };
-  const { idCliente, empresaIdentidadeId, ofertaId, inicio, observacao } = lidos.data;
+  const { idCliente, empresaIdentidadeId, ofertaId, inicio, observacao, aceitaOutroProfissional } = lidos.data;
   const empresa = await empresaQueAgendaPelaEquipe(dependencias.banco, empresaIdentidadeId);
   if (!empresa) return { tipo: "oferta-nao-encontrada" };
   return confirmar(
     dependencias,
     { empresaId: empresa.empresaId, empresaIdentidadeId: empresa.identidadeId, clienteIdentidadeId, quemMarca: "cliente", operadorUsuarioId: opcoes.operadorUsuarioId },
-    { idCliente, ofertaId, inicio: new Date(inicio), observacao: observacao ?? null },
+    { idCliente, ofertaId, inicio: new Date(inicio), observacao: observacao ?? null, aceitaOutroProfissional },
     opcoes.agora ?? new Date(),
   );
 }
@@ -114,15 +115,18 @@ export async function agendarClienteNaEquipe(dependencias: DependenciasCard, usu
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-equipe"))) return { tipo: "nao-encontrado" };
   const lidos = agendarClienteNaEquipeEntradaSchema.safeParse(dadosRecebidos);
   if (!lidos.success) return { tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." };
-  const { idCliente, clienteIdentidadeId, ofertaId, inicio, observacao } = lidos.data;
+  const { idCliente, clienteIdentidadeId, ofertaId, inicio, observacao, aceitaOutroProfissional, retornoDeId } = lidos.data;
   // Cliente = PESSOA com conta (nem empresa, nem visitante). Sem conta, ninguém é criado aqui.
   if (!(await ehPessoaComConta(banco, clienteIdentidadeId))) return { tipo: "cliente-nao-encontrado" };
   const empresa = await identidadeDaEmpresa(banco, empresaId);
   if (!empresa) return { tipo: "nao-encontrado" };
+  if (retornoDeId && !(await retornoValido(banco, retornoDeId, clienteIdentidadeId, { papel: "empresa", identidadeId: empresa.id }))) {
+    return { tipo: "dados-invalidos", mensagem: "O retorno precisa partir de um atendimento concluído deste cliente." };
+  }
   return confirmar(
     dependencias,
     { empresaId, empresaIdentidadeId: empresa.id, clienteIdentidadeId, quemMarca: "empresa", operadorUsuarioId: usuarioId },
-    { idCliente, ofertaId, inicio: new Date(inicio), observacao: observacao ?? null },
+    { idCliente, ofertaId, inicio: new Date(inicio), observacao: observacao ?? null, aceitaOutroProfissional, retornoDeId: retornoDeId ?? null },
     agora,
   );
 }
@@ -168,6 +172,8 @@ async function confirmar(dependencias: DependenciasCard, partes: Partes, entrada
           observacao: entrada.observacao,
           antecedenciaAlteracaoClienteMinutos,
           idCliente: entrada.idCliente,
+          aceitaOutroProfissional: entrada.aceitaOutroProfissional ?? false,
+          retornoDeId: entrada.retornoDeId ?? null,
         },
         { vinculoId: oferta.vinculoId, servicoVinculoId: oferta.id, agendaId: oferta.agendaId },
       );

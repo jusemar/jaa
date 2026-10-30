@@ -80,6 +80,8 @@ export function SinoAvisos() {
                     setAberta(false);
                     // Aviso de vínculo: a área do lado de quem recebeu (Equipe da empresa ou Empresas da pessoa).
                     if (item.vinculo) router.navigate(item.vinculo.lado === "empresa" ? "/equipe" : "/vinculos");
+                    // Chamada da fila: o aviso já diz tudo; a fila aparece em Seus agendamentos.
+                    else if (item.fila) router.navigate("/perfil");
                     else setAgendamento(item.agendamento);
                   }}
                   style={({ pressed }) => [estilos.aviso, pressed && estilos.pressionado]}

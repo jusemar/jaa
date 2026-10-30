@@ -88,7 +88,7 @@ export async function obterAgendaPublicaDaIdentidade(banco: Banco, identidadeId:
  */
 export type ServicoDoMotor =
   | (Pick<ServicoAgendavelRegistro, "agendaId" | "servicoPerfilId" | "fusoHorario" | "duracaoMinutos"> & { oferta?: undefined })
-  | { oferta: { propostaId: string; agendaEmpresaId: string; fusoProfissional: string }; agendaId: string; fusoHorario: string; duracaoMinutos: number };
+  | { oferta: { propostaId: string; agendaEmpresaId: string; fusoProfissional: string; vinculoId: string }; agendaId: string; fusoHorario: string; duracaoMinutos: number };
 
 /**
  * Os horários livres de um serviço agendável numa data LOCAL do profissional — a ÚNICA montagem do
@@ -175,12 +175,13 @@ async function insumosDaOferta(
   ate: Date,
   ignorarAgendamentoId: string | undefined,
 ) {
-  const { propostaId, agendaEmpresaId, fusoProfissional } = servico.oferta;
+  const { propostaId, agendaEmpresaId, fusoProfissional, vinculoId } = servico.oferta;
   const [regras, daPessoa, periodos, bloqueiosEmpresa, agendados, bloqueiosPessoa] = await Promise.all([
     lerConfiguracaoAgenda(banco, agendaEmpresaId),
     lerConfiguracaoAgenda(banco, servico.agendaId),
     listarPeriodosDaProposta(banco, propostaId),
-    listarBloqueiosDaData(banco, agendaEmpresaId, primeiraData, ultimaData),
+    // Os da empresa inteira e os deste profissional na empresa (nunca os de outro vínculo).
+    listarBloqueiosDaData(banco, agendaEmpresaId, primeiraData, ultimaData, vinculoId),
     listarOcupacoesDaAgenda(banco, servico.agendaId, de, ate, ignorarAgendamentoId),
     listarBloqueiosDaData(banco, servico.agendaId, somarDias(primeiraData, -1), somarDias(ultimaData, 1)),
   ]);
@@ -192,7 +193,7 @@ async function insumosDaOferta(
  * Bloqueio da PESSOA visto de fora: um trecho de tempo ocupado. O motor soma o intervalo depois de cada
  * ocupação; o bloqueio não tem intervalo próprio, então o fim é descontado dele antes.
  */
-function bloqueiosComoOcupacoes(
+export function bloqueiosComoOcupacoes(
   bloqueios: ReadonlyArray<{ dataInicio: string; dataFim: string; horaInicio: string | null; horaFim: string | null }>,
   fuso: string,
   intervaloMinutos: number,

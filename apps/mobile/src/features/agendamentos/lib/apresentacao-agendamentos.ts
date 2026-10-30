@@ -5,7 +5,7 @@ import {
   rotuloData,
   type AcaoAgendamento,
   type Agendamento,
-  type EventoHistoricoAgendamento,
+  type EventoHistoricoOperacional,
   type StatusAgendamento,
 } from "@jaa/contratos";
 
@@ -51,7 +51,7 @@ const dataHora = (iso: string, fuso: string) => {
 const PELO = { cliente: "pelo cliente", profissional: "pelo profissional", empresa: "pela empresa" } as const;
 
 /** Uma linha por evento: o que aconteceu, por qual lado e quando. */
-export function descreverEvento(evento: EventoHistoricoAgendamento, fuso: string): { titulo: string; quando: string } {
+export function descreverEvento(evento: Omit<EventoHistoricoOperacional, "detalhe"> & { detalhe?: string | null }, fuso: string): { titulo: string; quando: string } {
   const quando = dataHora(evento.em, fuso);
   switch (evento.evento) {
     case "confirmado":
@@ -67,6 +67,16 @@ export function descreverEvento(evento: EventoHistoricoAgendamento, fuso: string
       return { titulo: "Marcado como concluído", quando };
     case "nao_compareceu":
       return { titulo: "Marcado como não compareceu", quando };
+    case "chegou":
+      return { titulo: evento.por === "cliente" ? "Cliente avisou que chegou" : `Chegada registrada ${PELO[evento.por]}`, quando };
+    case "iniciado":
+      return { titulo: `Atendimento iniciado ${PELO[evento.por]}`, quando };
+    case "servico_extra":
+      return { titulo: `Serviço extra: ${evento.detalhe ?? ""}`, quando };
+    case "profissional_trocado":
+      return { titulo: `Profissional trocado. ${evento.detalhe ?? ""}`, quando };
+    case "risco_aceito":
+      return { titulo: "Encaixe confirmado com aviso de atraso", quando };
   }
 }
 
