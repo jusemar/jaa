@@ -108,6 +108,13 @@ export const eventoNotificacaoJaaSchema = z.object({ notificacao: notificacaoSch
 export type EventoNotificacaoJaa = z.infer<typeof eventoNotificacaoJaaSchema>;
 
 /**
+ * O MESMO aviso, para os apps a partir da 0072: avisos de VÍNCULO e de agendamento pelo lado da EMPRESA
+ * (equipe). Evento separado porque o app 0.7.0 só conhece `notificacao:jaa` com agendamento — ele
+ * simplesmente não escuta este. Os apps novos escutam os dois.
+ */
+export const EVENTO_NOTIFICACAO_EQUIPE = "notificacao:equipe";
+
+/**
  * Status do PEDIDO mudou (empresa avançou ou cancelou), emitido após o commit. Vai só para as
  * identidades com relação real com o pedido: o cliente dono e a identidade da empresa.
  * NÃO é mensagem: não cria mensagem nova, não reordena a conversa e não altera não lidas — o cliente
@@ -280,6 +287,7 @@ export interface EventosRealtimeServidorParaCliente {
   [EVENTO_CONVERSA_NAO_LIDAS]: (evento: EventoConversaNaoLidas) => void;
   [EVENTO_NOTIFICACAO_NOVA_MENSAGEM]: (evento: EventoNotificacaoNovaMensagem) => void;
   [EVENTO_NOTIFICACAO_JAA]: (evento: EventoNotificacaoJaa) => void;
+  [EVENTO_NOTIFICACAO_EQUIPE]: (evento: EventoNotificacaoJaa) => void;
   [EVENTO_MENSAGENS_ENTREGUES]: (evento: EventoMensagensEntregues) => void;
   [EVENTO_MENSAGENS_LIDAS]: (evento: EventoMensagensLidas) => void;
   [EVENTO_PEDIDO_STATUS_ATUALIZADO]: (evento: EventoPedidoStatusAtualizado) => void;

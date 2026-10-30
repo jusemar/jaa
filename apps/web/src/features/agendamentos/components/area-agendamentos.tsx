@@ -201,6 +201,19 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
             <dd className="text-conteudo">
               {outra.nomeExibicao} <span className="text-conteudo-suave">@{outra.nomeUsuario}</span>
             </dd>
+            {/* Marcado por uma empresa (equipe): de qual, e — para a empresa — quem atende. */}
+            {agendamento.empresa && papel !== "empresa" && (
+              <>
+                <dt className="text-conteudo-suave">Empresa</dt>
+                <dd className="text-conteudo">{agendamento.empresa.nomeExibicao}</dd>
+              </>
+            )}
+            {papel === "empresa" && (
+              <>
+                <dt className="text-conteudo-suave">Profissional</dt>
+                <dd className="text-conteudo">{agendamento.profissional.nomeExibicao}</dd>
+              </>
+            )}
             <dt className="text-conteudo-suave">Serviço</dt>
             <dd className="text-conteudo">
               {agendamento.servico.nome} · {agendamento.atividade.nome}

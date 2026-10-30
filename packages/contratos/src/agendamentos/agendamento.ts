@@ -41,8 +41,11 @@ export function podeMudarStatusAgendamento(de: StatusAgendamento, para: StatusAg
   return TRANSICOES_STATUS_AGENDAMENTO[de].includes(para);
 }
 
-// Quem age (sempre derivado da sessão e da rota, nunca do corpo).
-export const PAPEIS_NO_AGENDAMENTO = ["cliente", "profissional"] as const;
+/*
+ * Quem age (sempre derivado da sessão e da rota, nunca do corpo). `empresa` (0072) = a empresa pela qual
+ * o atendimento foi marcado (vínculo profissional ↔ empresa): administra como o prestador.
+ */
+export const PAPEIS_NO_AGENDAMENTO = ["cliente", "profissional", "empresa"] as const;
 
 export const papelNoAgendamentoSchema = z.enum(PAPEIS_NO_AGENDAMENTO);
 
@@ -75,13 +78,13 @@ export const limiteAlteracaoCliente = (agendamento: Pick<AgendamentoParaAcoes, "
 /** O lado pode ainda cancelar/reagendar AGORA? (Antes do início sempre; o cliente, até o seu prazo.) */
 export function podeAlterarAgendamento(agendamento: AgendamentoParaAcoes, papel: PapelNoAgendamento, agora: Date): boolean {
   if (agendamento.status !== "confirmado" || agora.getTime() >= agendamento.inicio.getTime()) return false;
-  return papel === "profissional" || agora.getTime() <= limiteAlteracaoCliente(agendamento).getTime();
+  return papel !== "cliente" || agora.getTime() <= limiteAlteracaoCliente(agendamento).getTime();
 }
 
 export function acoesPermitidas(agendamento: AgendamentoParaAcoes, papel: PapelNoAgendamento, agora: Date): AcaoAgendamento[] {
   if (agendamento.status !== "confirmado") return [];
   if (podeAlterarAgendamento(agendamento, papel, agora)) return ["cancelar", "reagendar"];
-  if (papel === "profissional" && agendamento.inicio.getTime() <= agora.getTime()) return ["concluir", "nao_compareceu"];
+  if (papel !== "cliente" && agendamento.inicio.getTime() <= agora.getTime()) return ["concluir", "nao_compareceu"];
   return [];
 }
 
@@ -134,7 +137,8 @@ export const agendarClienteEntradaSchema = z
 
 export type AgendarClienteEntrada = z.input<typeof agendarClienteEntradaSchema>;
 
-const parteSchema = z.object({ identidadeId: z.uuid(), nomeExibicao: z.string(), nomeUsuario: z.string() }).strict();
+export const parteAgendamentoSchema = z.object({ identidadeId: z.uuid(), nomeExibicao: z.string(), nomeUsuario: z.string() }).strict();
+const parteSchema = parteAgendamentoSchema;
 
 /**
  * O agendamento como CLIENTE e PROFISSIONAL o veem (cada um só os seus). Seguro: nada de id de perfil,
@@ -155,6 +159,8 @@ export const agendamentoSchema = z
     atividade: z.object({ nome: z.string() }).strict(),
     profissional: parteSchema,
     cliente: parteSchema,
+    // Marcado por uma EMPRESA (vínculo profissional ↔ empresa): qual. null = atendimento direto com o profissional.
+    empresa: parteSchema.nullable().optional(),
     observacao: z.string().nullable(),
     criadoEm: z.iso.datetime(),
     papel: papelNoAgendamentoSchema,

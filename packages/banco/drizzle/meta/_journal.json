@@ -505,6 +505,13 @@
       "when": 1793233853007,
       "tag": "0071_modalidade_do_pedido",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1793316787947,
+      "tag": "0072_vinculos_profissionais_empresa",
+      "breakpoints": true
     }
   ]
 }

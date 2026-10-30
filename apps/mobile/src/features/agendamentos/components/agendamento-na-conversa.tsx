@@ -1,4 +1,4 @@
-import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
+import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, type PapelNoAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
 import { useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,7 +29,7 @@ export function AgendamentoNaConversa({
   aoPedirAcoes,
 }: {
   resumo: ResumoAgendamentoNaConversa;
-  papel: "cliente" | "profissional";
+  papel: PapelNoAgendamento;
   // Horário e estado da mensagem (o mesmo rodapé do balão).
   rodape?: ReactNode;
   aoPedirAcoes?: (() => void) | undefined;
@@ -83,7 +83,7 @@ export function AgendamentoNaConversa({
 }
 
 /** O detalhe de sempre (histórico e ações do servidor) numa folha por cima da tela: card e avisos. */
-export function ModalAgendamento({ papel, agendamentoId, aoFechar }: { papel: "cliente" | "profissional"; agendamentoId: string; aoFechar: () => void }) {
+export function ModalAgendamento({ papel, agendamentoId, aoFechar }: { papel: PapelNoAgendamento; agendamentoId: string; aoFechar: () => void }) {
   const { top } = useSafeAreaInsets();
   return (
     <Modal visible animationType="slide" onRequestClose={aoFechar} statusBarTranslucent>

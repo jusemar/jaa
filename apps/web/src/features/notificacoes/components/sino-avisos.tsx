@@ -53,7 +53,7 @@ export function SinoAvisos({ avisos, compacto = false }: { avisos: Avisos; compa
       {aberta && (
         <Folha rotulo="Avisos" titulo="Avisos" aoFechar={() => setAberta(false)}>
           {avisos.itens.length === 0 ? (
-            <EstadoVazio titulo="Nenhum aviso por aqui" descricao="Avisos de agendamentos (novos, reagendados, cancelados e lembretes) aparecem aqui." />
+            <EstadoVazio titulo="Nenhum aviso por aqui" descricao="Avisos de agendamentos (novos, reagendados, cancelados e lembretes) e de empresas em que você atende aparecem aqui." />
           ) : (
             <ul data-lista-avisos className="flex flex-col divide-y divide-borda">
               {avisos.itens.map((aviso) => (
@@ -63,7 +63,9 @@ export function SinoAvisos({ avisos, compacto = false }: { avisos: Avisos; compa
                     data-aviso={aviso.id}
                     onClick={() => {
                       setAberta(false);
-                      setAgendamento(aviso.agendamento);
+                      // Aviso de vínculo: abre a área do lado de quem recebeu (Equipe da empresa ou Empresas da pessoa).
+                      if (aviso.vinculo) window.location.hash = aviso.vinculo.lado === "empresa" ? "equipe" : "vinculos";
+                      else setAgendamento(aviso.agendamento);
                     }}
                     className="flex w-full flex-col gap-0.5 py-3 text-left hover:bg-realce"
                   >

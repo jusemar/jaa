@@ -251,7 +251,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
         const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
         const id = quem && idDoAgendamento(requisicao, resposta);
         if (!quem || !id) return resposta;
-        return concluir(resposta, await encerrarAgendamento(comCard, quem.identidadeId, id, final));
+        return concluir(resposta, await encerrarAgendamento(comCard, quem, id, final));
       });
     }
   }

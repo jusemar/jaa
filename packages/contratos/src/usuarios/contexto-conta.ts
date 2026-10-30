@@ -76,8 +76,25 @@ export const capacidadeAgendaSchema = z.object({
   resumo: z.object({ proximos: z.number().int().min(0) }),
 });
 
+/*
+ * VÍNCULO PROFISSIONAL ↔ EMPRESA (0072): a pessoa atende (ou está negociando atender) por empresas. Ativa =
+ * pelo menos um vínculo ativo; pendente = só negociações em aberto; sem nenhum em aberto = ausente. É só o
+ * que faz a área "Empresas" aparecer — a API autoriza cada chamada.
+ */
+export const capacidadeVinculoProfissionalSchema = z.object({
+  tipo: z.literal("vinculo_profissional"),
+  estado: z.enum(["ativa", "pendente"]),
+  resumo: z.object({ ativos: z.number().int().min(0), emNegociacao: z.number().int().min(0) }),
+});
+
 // Capacidades que ESTA versão do contrato conhece (é o que a API monta).
-export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema, capacidadeAgendaProfissionalSchema, capacidadeAgendaSchema]);
+export const capacidadeContaSchema = z.discriminatedUnion("tipo", [
+  capacidadeEntregadorEmpresaSchema,
+  capacidadePerfilProfissionalSchema,
+  capacidadeAgendaProfissionalSchema,
+  capacidadeAgendaSchema,
+  capacidadeVinculoProfissionalSchema,
+]);
 
 export type CapacidadeConta = z.infer<typeof capacidadeContaSchema>;
 

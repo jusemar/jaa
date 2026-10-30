@@ -153,6 +153,18 @@ export default function LayoutAbas() {
           <NativeTabs.Trigger.Icon sf="calendar" md="calendar_month" />
         </NativeTabs.Trigger>
 
+        {/* Equipe da empresa: profissionais vinculados e a Agenda da Equipe — com a capacidade `equipe`. Ícone já usado no app. */}
+        <NativeTabs.Trigger name="equipe" hidden={!naBarra("equipe")}>
+          <NativeTabs.Trigger.Label>Equipe</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf="person.2.fill" md="group" />
+        </NativeTabs.Trigger>
+
+        {/* Empresas em que a PESSOA atende (vínculo profissional ↔ empresa): convites, propostas e condições. */}
+        <NativeTabs.Trigger name="vinculos" hidden={!naBarra("vinculos")}>
+          <NativeTabs.Trigger.Label>Empresas</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon sf="briefcase.fill" md="work" />
+        </NativeTabs.Trigger>
+
         <NativeTabs.Trigger name="perfil" hidden={!naBarra("perfil")}>
           <NativeTabs.Trigger.Label>Perfil</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon sf="person.fill" md="person" />

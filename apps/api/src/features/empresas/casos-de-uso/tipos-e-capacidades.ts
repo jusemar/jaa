@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { agendas, gruposOpcoesProduto, identidades, pedidos, produtos, saidasEntrega } from "@jaa/banco/schema";
+import { agendas, gruposOpcoesProduto, identidades, pedidos, produtos, saidasEntrega, vinculosProfissionais } from "@jaa/banco/schema";
 import {
   capacidadesNaCriacao,
   comDependencias,
@@ -11,7 +11,7 @@ import {
   type CatalogoTiposEmpresa,
   type ModalidadePedido,
 } from "@jaa/contratos";
-import { and, eq, notInArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { autorizarEmpresa } from "../lib/autorizacao-empresas.js";
 import { buscarEmpresaDoUsuario, type EmpresaDoMembroRegistro } from "../repositorios/repositorio-empresas.js";
 import {
@@ -209,6 +209,15 @@ async function usoDaCapacidade(banco: Executor, empresaId: string, capacidade: C
         ? "A agenda da empresa está ativa. Desative a agenda antes de desligar."
         : null;
     case "equipe":
-      return null;
+      // Desligar a equipe não pode deixar profissional em negociação ou atendendo sem a área que os administra.
+      return (await existe(
+        banco
+          .select({ id: vinculosProfissionais.id })
+          .from(vinculosProfissionais)
+          .where(and(eq(vinculosProfissionais.empresaId, empresaId), inArray(vinculosProfissionais.status, ["em_negociacao", "ativo"])))
+          .limit(1),
+      ))
+        ? "Há profissionais com vínculo ativo ou em negociação. Encerre os vínculos antes de desligar."
+        : null;
   }
 }

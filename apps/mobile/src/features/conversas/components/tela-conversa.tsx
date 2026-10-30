@@ -40,6 +40,8 @@ import { escolhasDaMontagem, itensParaPedido, quantidadeTotal, type Carrinho, ty
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { useTemEquipe } from "@/features/equipe/hooks/use-tem-equipe";
 import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
 import { useModalidadePedido } from "@/features/carrinho/hooks/use-modalidade-pedido";
 import { ehEmpresaFechada, motivoDoBloqueio } from "@/features/catalogo/lib/funcionamento";
@@ -215,7 +217,7 @@ function Conversa({
   const [catalogoAberto, setCatalogoAberto] = useState(false);
   // "Agendar" só aparece para uma PESSOA com agenda pública de verdade (o servidor decide).
   // "com-outro": marcar com a outra pessoa (ela tem agenda); "na-minha-agenda": agendá-la como meu cliente.
-  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda">(false);
+  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda" | "equipe">(false);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
   // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
   const suporte = useSuporte();
@@ -711,15 +713,17 @@ function Conversa({
   const { capacidades } = useContextoConta();
   const { ativa } = useIdentidadeAtiva();
   const possoAgendarOutro = outro.tipo === "pessoal" && ativa?.identidadeId === identidadeId && Boolean(capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva);
+  // A outra é uma EMPRESA que agenda pela equipe (vínculos ativos): o servidor decide.
+  const temEquipe = useTemEquipe(tipoIdentidade === "pessoal" && outro.tipo === "empresarial" ? outro.identidadeId : null);
   function tocarAgendar() {
-    if (temAgenda && possoAgendarOutro) {
-      // Os dois têm agenda: uma escolha curta decide o sentido.
-      Alert.alert("Agendar", undefined, [
-        { text: `${outro.nomeExibicao} na sua Agenda`, onPress: () => setAgendarAberto("na-minha-agenda") },
-        { text: `Marcar horário com ${outro.nomeExibicao}`, onPress: () => setAgendarAberto("com-outro") },
-        { text: "Voltar", style: "cancel" },
-      ]);
-    } else setAgendarAberto(possoAgendarOutro ? "na-minha-agenda" : "com-outro");
+    const opcoes = [
+      ...(possoAgendarOutro ? [{ text: `${outro.nomeExibicao} na sua Agenda`, onPress: () => setAgendarAberto("na-minha-agenda") }] : []),
+      ...(temAgenda ? [{ text: `Marcar horário com ${outro.nomeExibicao}`, onPress: () => setAgendarAberto("com-outro") }] : []),
+      ...(temEquipe ? [{ text: `Agendar com a equipe de ${outro.nomeExibicao}`, onPress: () => setAgendarAberto("equipe") }] : []),
+    ];
+    // Mais de um sentido possível: uma escolha curta decide.
+    if (opcoes.length > 1) Alert.alert("Agendar", undefined, [...opcoes, { text: "Voltar", style: "cancel" }]);
+    else opcoes[0]?.onPress();
   }
   const itensNoCarrinho = quantidadeTotal(carrinho);
   /*
@@ -857,6 +861,9 @@ function Conversa({
           aoFechar={() => setAgendarAberto(false)}
         />
       )}
+      {agendarAberto === "equipe" && (
+        <FluxoAgendarEquipe empresaIdentidadeId={outro.identidadeId} quem={{ quem: "cliente", empresaIdentidadeId: outro.identidadeId }} euIdentidadeId={identidadeId} aoFechar={() => setAgendarAberto(false)} />
+      )}
       <CabecalhoConversa
         outraIdentidade={outro}
         presenca={atividade.presenca}
@@ -866,7 +873,7 @@ function Conversa({
         acoes={
           <>
             {/* "Agendar": com a outra pessoa (ela tem agenda) e/ou ela na minha Agenda (eu tenho). */}
-            {(temAgenda || possoAgendarOutro) && (
+            {(temAgenda || possoAgendarOutro || temEquipe) && (
               <BotaoCabecalho ativo={false} titulo="Agendar" aoTocar={tocarAgendar}>
                 <Icone nome="calendario" cor="marca" />
               </BotaoCabecalho>

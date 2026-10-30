@@ -25,7 +25,8 @@ import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
 
 export type AcaoDeMudanca = "cancelar" | "concluir" | "nao-compareceu";
 
-const base = (papel: PapelNoAgendamento) => (papel === "cliente" ? "/agendamentos" : "/agenda/agendamentos");
+// Empresa = atendimento marcado POR ELA (equipe): a identidade empresarial atuante administra só os dela.
+const base = (papel: PapelNoAgendamento) => (papel === "cliente" ? "/agendamentos" : papel === "empresa" ? "/equipe/agendamentos" : "/agenda/agendamentos");
 
 export function listarAgendamentos(papel: PapelNoAgendamento, situacao: "proximos" | "anteriores", pagina = 0): Promise<RespostaApi<ListaAgendamentos>> {
   return requisitarApi(`${base(papel)}?situacao=${situacao}&pagina=${pagina}`, listaAgendamentosSchema, { headers: cabecalhosIdentidadeAtuante() });

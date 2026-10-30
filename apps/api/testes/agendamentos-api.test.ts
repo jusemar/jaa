@@ -141,6 +141,7 @@ describe("confirmação", () => {
         atividade: { nome: "Cabeleireiro" },
         profissional: { identidadeId: lia.identidadeId, nomeExibicao: "Lia", nomeUsuario: "ag_lia" },
         cliente: { identidadeId: ana.identidadeId, nomeExibicao: "Ana", nomeUsuario: "ag_ana" },
+        empresa: null,
         observacao: "Quero corte baixo.",
         papel: "cliente",
         cancelamento: null,

@@ -1,4 +1,6 @@
 import type { Banco } from "@jaa/banco";
+import { vinculosProfissionais } from "@jaa/banco/schema";
+import { and, count, eq, inArray } from "drizzle-orm";
 import {
   VERSAO_CONTEXTO_CONTA,
   situacaoDoPerfil,
@@ -77,6 +79,19 @@ async function capacidadeAgenda(banco: Banco, identidadeId: string, agora: Date)
   return { tipo: "agenda", estado: agenda.ativa ? "ativa" : "inativa", identidadeId, resumo: { proximos } };
 }
 
+// Vínculos de atendimento com empresas (negociando ou ativos); só os finalizados (ou nenhum) = ausente.
+async function capacidadeVinculoProfissional(banco: Banco, identidadePessoalId: string): Promise<CapacidadeConta | null> {
+  const linhas = await banco
+    .select({ status: vinculosProfissionais.status, total: count() })
+    .from(vinculosProfissionais)
+    .where(and(eq(vinculosProfissionais.profissionalIdentidadeId, identidadePessoalId), inArray(vinculosProfissionais.status, ["em_negociacao", "ativo"])))
+    .groupBy(vinculosProfissionais.status);
+  const ativos = linhas.find((linha) => linha.status === "ativo")?.total ?? 0;
+  const emNegociacao = linhas.find((linha) => linha.status === "em_negociacao")?.total ?? 0;
+  if (ativos === 0 && emNegociacao === 0) return null;
+  return { tipo: "vinculo_profissional", estado: ativos > 0 ? "ativa" : "pendente", resumo: { ativos, emNegociacao } };
+}
+
 export async function montarContextoConta(
   banco: Banco,
   usuarioId: string,
@@ -93,11 +108,12 @@ export async function montarContextoConta(
   }
 
   const agora = new Date();
-  const [identidadesOperaveis, entregador, perfilProfissional, agendaProfissional] = await Promise.all([
+  const [identidadesOperaveis, entregador, perfilProfissional, agendaProfissional, vinculoProfissional] = await Promise.all([
     listarIdentidadesOperaveis(banco, usuarioId),
     capacidadeEntregadorEmpresa(banco, usuarioId),
     capacidadePerfilProfissional(banco, pessoal.id),
     capacidadeAgendaProfissional(banco, pessoal.id, agora),
+    capacidadeVinculoProfissional(banco, pessoal.id),
   ]);
   // Uma por identidade operável (a pessoal vem primeiro): poucas por conta, cada uma consulta curta.
   const agendas = await Promise.all(identidadesOperaveis.map((identidade) => capacidadeAgenda(banco, identidade.identidadeId, agora)));
@@ -107,6 +123,6 @@ export async function montarContextoConta(
     conta: { ...conta, cadastroCompleto: true },
     identidadePessoal: serializarIdentidadePessoal(pessoal),
     identidadesOperaveis: await comFotos(banco, identidadesOperaveis, urlPublica),
-    capacidades: [entregador, perfilProfissional, agendaProfissional, ...agendas].filter((capacidade) => capacidade !== null),
+    capacidades: [entregador, perfilProfissional, agendaProfissional, ...agendas, vinculoProfissional].filter((capacidade) => capacidade !== null),
   };
 }

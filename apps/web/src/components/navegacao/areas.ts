@@ -5,6 +5,7 @@ import {
   IconeCalendario,
   IconeConversa,
   IconeEntrega,
+  IconeLoja,
   IconeMaleta,
   IconeMapa,
   IconePedidos,
@@ -45,6 +46,12 @@ export const AREA_PROFISSIONAL: AreaApp = { id: "profissional", rotulo: "Profiss
 
 export const AREA_AGENDA: AreaApp = { id: "agenda", rotulo: "Agenda", Icone: IconeCalendario, descricao: "Seus atendimentos, regras e bloqueios" };
 
+// Empresas em que a PESSOA atende (vínculo profissional ↔ empresa): convites, propostas e condições.
+export const AREA_VINCULOS: AreaApp = { id: "vinculos", rotulo: "Empresas", Icone: IconeLoja, descricao: "Empresas em que você atende: convites, propostas e condições" };
+
+// Equipe da empresa (capacidade `equipe`): profissionais vinculados e a Agenda da Equipe.
+export const AREA_EQUIPE: AreaApp = { id: "equipe", rotulo: "Equipe", Icone: IconePessoas, descricao: "Profissionais da empresa e a agenda da equipe" };
+
 export const AREAS_EMPRESARIAIS: AreaApp[] = [
   { id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Conversas da empresa" },
   { id: "pedidos", rotulo: "Pedidos", Icone: IconePedidos, descricao: "Pedidos recebidos e a próxima ação de cada um" },
@@ -66,6 +73,8 @@ export interface CapacidadesNavegacao {
   agenda?: boolean;
   // A agenda está recebendo agendamentos (a área existe também desativada: histórico e reativar).
   agendaAtiva?: boolean;
+  // Atende (ou negocia atender) por empresas: a área "Empresas".
+  vinculos?: boolean;
 }
 
 /**
@@ -84,7 +93,7 @@ export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] |
   if (capacidades === null) return { entregas: true };
   const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
   const agenda = identidadeAtuanteId ? capacidades.find((capacidade) => capacidade.tipo === "agenda" && capacidade.identidadeId === identidadeAtuanteId) : undefined;
-  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
+  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa", vinculos: tem("vinculo_profissional") };
 }
 
 /*
@@ -107,7 +116,9 @@ export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacid
       .map((area) => (area.id === "produtos" ? { ...area, rotulo: rotuloProdutos } : area));
     // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade.
     const agenda = capacidades.agenda && daEmpresa.includes("agenda") ? [AREA_AGENDA] : [];
-    return [...operacao, ...agenda, ...AREAS_EMPRESARIAIS.filter((area) => area.id === "perfil")];
+    // A Equipe (profissionais e a agenda de todos), logo depois da Agenda da empresa.
+    const equipe = daEmpresa.includes("equipe") ? [AREA_EQUIPE] : [];
+    return [...operacao, ...agenda, ...equipe, ...AREAS_EMPRESARIAIS.filter((area) => area.id === "perfil")];
   }
   const [conversas, contatos] = AREAS_PESSOAIS as [AreaApp, AreaApp, AreaApp];
   return [
@@ -116,6 +127,7 @@ export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacid
     ...(capacidades.entregas ? [AREA_ENTREGAS] : []),
     ...(capacidades.profissional ? [AREA_PROFISSIONAL] : []),
     ...(capacidades.agenda ? [AREA_AGENDA] : []),
+    ...(capacidades.vinculos ? [AREA_VINCULOS] : []),
     PERFIL,
   ];
 }

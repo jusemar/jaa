@@ -38,6 +38,8 @@ export * from "./profissionais/disponibilidade.ts";
 export * from "./agendamentos/agendamento.ts";
 export * from "./agendamentos/agendamento-na-conversa.ts";
 export * from "./agendamentos/agenda-pessoal.ts";
+export * from "./equipe/vinculo-profissional.ts";
+export * from "./equipe/agenda-equipe.ts";
 export * from "./usuarios/conta-atual.ts";
 export * from "./usuarios/contexto-conta.ts";
 export * from "./visitantes/visitante.ts";

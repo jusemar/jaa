@@ -209,7 +209,7 @@ describe("profissional agenda o cliente", () => {
     assert.equal(um.corpo.id, dois.corpo.id);
     const id = String(um.corpo.id);
     assert.equal((await ctx.banco.select({ total: count() }).from(mensagens).where(eq(mensagens.agendamentoId, id)))[0]?.total, 1);
-    assert.equal((await avisosDe(beto)).filter((aviso) => aviso.agendamento.id === id).length, 1);
+    assert.equal((await avisosDe(beto)).filter((aviso) => aviso.agendamento!.id === id).length, 1);
   });
 });
 
@@ -229,12 +229,12 @@ describe("o mesmo agendamento de sempre", () => {
   it("aviso para a cliente ('Lia marcou…'); a profissional não é avisada da própria ação", async () => {
     const resposta = await agendar(lia, beto, instante("16:00"));
     const id = String(resposta.corpo.id);
-    const doBeto = (await avisosDe(beto)).filter((aviso) => aviso.agendamento.id === id);
+    const doBeto = (await avisosDe(beto)).filter((aviso) => aviso.agendamento!.id === id);
     assert.deepEqual(
-      doBeto.map((aviso) => [aviso.tipo, aviso.texto, aviso.agendamento.papel]),
+      doBeto.map((aviso) => [aviso.tipo, aviso.texto, aviso.agendamento!.papel]),
       [["agendamento_novo", `Lia marcou Corte para ${proximaTerca().slice(8, 10)}/${proximaTerca().slice(5, 7)} às 16:00.`, "cliente"]],
     );
-    assert.equal((await avisosDe(lia)).filter((aviso) => aviso.agendamento.id === id).length, 0);
+    assert.equal((await avisosDe(lia)).filter((aviso) => aviso.agendamento!.id === id).length, 0);
   });
 
   it("histórico: agendado pelo profissional; lembretes e contato como sempre", async () => {

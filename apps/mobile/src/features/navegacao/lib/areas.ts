@@ -8,7 +8,7 @@ import { capacidadesDaEmpresaOperavel, rotuloDoCatalogo, segmentoDaEmpresaOperav
  * só conversa. Não é filtro de permissão: a API autoriza cada chamada de qualquer forma.
  */
 
-export type IdArea = "conversas" | "contatos" | "entregas" | "profissional" | "agenda" | "perfil" | "pedidos" | "produtos" | "logistica";
+export type IdArea = "conversas" | "contatos" | "entregas" | "profissional" | "agenda" | "vinculos" | "perfil" | "pedidos" | "produtos" | "logistica" | "equipe";
 
 // A ROTA (arquivo em `app/(abas)`) de cada área.
 export const ROTA_DA_AREA: Record<IdArea, string> = {
@@ -17,10 +17,12 @@ export const ROTA_DA_AREA: Record<IdArea, string> = {
   entregas: "entrega",
   profissional: "profissional",
   agenda: "agenda",
+  vinculos: "vinculos",
   perfil: "perfil",
   pedidos: "pedidos",
   produtos: "produtos",
   logistica: "logistica",
+  equipe: "equipe",
 };
 
 export const ROTULO_DA_AREA: Record<IdArea, string> = {
@@ -29,10 +31,12 @@ export const ROTULO_DA_AREA: Record<IdArea, string> = {
   entregas: "Entregas",
   profissional: "Profissional",
   agenda: "Agenda",
+  vinculos: "Empresas",
   perfil: "Perfil",
   pedidos: "Pedidos",
   produtos: "Produtos",
   logistica: "Logística",
+  equipe: "Equipe",
 };
 
 export const DESCRICAO_DA_AREA: Record<IdArea, string> = {
@@ -41,10 +45,12 @@ export const DESCRICAO_DA_AREA: Record<IdArea, string> = {
   entregas: "Convites e entregas atribuídas a você",
   profissional: "Suas atividades, onde você atende e como encontram você",
   agenda: "Seus atendimentos, regras e bloqueios",
+  vinculos: "Empresas em que você atende: convites, propostas e condições",
   perfil: "Seu perfil, status, privacidade e conta",
   pedidos: "Pedidos recebidos e a próxima ação de cada um",
   produtos: "Catálogo e categorias da empresa",
   logistica: "Entregadores, saídas, base e zonas",
+  equipe: "Profissionais da empresa e a agenda da equipe",
 };
 
 export interface CapacidadesNavegacao {
@@ -53,6 +59,8 @@ export interface CapacidadesNavegacao {
   agenda?: boolean;
   // A agenda está recebendo agendamentos (a aba existe também desativada: histórico e reativar).
   agendaAtiva?: boolean;
+  // Atende (ou negocia atender) por empresas: a área "Empresas".
+  vinculos?: boolean;
 }
 
 /**
@@ -67,7 +75,7 @@ export function capacidadesDeNavegacao(capacidades: readonly CapacidadeConta[] |
   if (capacidades === null) return { entregas: true };
   const tem = (tipo: CapacidadeConta["tipo"]) => capacidades.some((capacidade) => capacidade.tipo === tipo);
   const agenda = identidadeAtuanteId ? capacidades.find((capacidade) => capacidade.tipo === "agenda" && capacidade.identidadeId === identidadeAtuanteId) : undefined;
-  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa" };
+  return { entregas: tem("entregador_empresa"), profissional: tem("perfil_profissional"), agenda: Boolean(agenda), agendaAtiva: agenda?.estado === "ativa", vinculos: tem("vinculo_profissional") };
 }
 
 // Só o que decide a navegação: o tipo da identidade atuante, se ela é OFICIAL e as capacidades da empresa (leitura tolerante).
@@ -75,7 +83,7 @@ type EmpresaParaAreas = { capacidades?: readonly string[] | undefined; segmento?
 type IdentidadeParaAreas = { tipo: "pessoal" } | { tipo: "empresarial"; oficial?: string | undefined; empresa?: EmpresaParaAreas };
 
 // Área da empresa → capacidade que ela exige (mesma tabela da Web). Conversas e Perfil são de toda empresa.
-const CAPACIDADE_DA_AREA: Partial<Record<IdArea, CapacidadeEmpresa>> = { pedidos: "pedidos", produtos: "catalogo", logistica: "entrega", agenda: "agenda" };
+const CAPACIDADE_DA_AREA: Partial<Record<IdArea, CapacidadeEmpresa>> = { pedidos: "pedidos", produtos: "catalogo", logistica: "entrega", agenda: "agenda", equipe: "equipe" };
 
 export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capacidades: CapacidadesNavegacao = {}): IdArea[] {
   if (identidade?.tipo === "empresarial") {
@@ -86,7 +94,8 @@ export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capaci
       return !exigida || daEmpresa.includes(exigida);
     };
     // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade.
-    const candidatas: IdArea[] = ["conversas", "pedidos", "produtos", "logistica", ...(capacidades.agenda ? (["agenda"] as const) : []), "perfil"];
+    // A Equipe (profissionais e a agenda de todos) logo depois da Agenda — só com a capacidade `equipe`.
+    const candidatas: IdArea[] = ["conversas", "pedidos", "produtos", "logistica", ...(capacidades.agenda ? (["agenda"] as const) : []), "equipe", "perfil"];
     return candidatas.filter(tem);
   }
   return [
@@ -95,6 +104,7 @@ export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capaci
     ...(capacidades.entregas ? (["entregas"] as const) : []),
     ...(capacidades.profissional ? (["profissional"] as const) : []),
     ...(capacidades.agenda ? (["agenda"] as const) : []),
+    ...(capacidades.vinculos ? (["vinculos"] as const) : []),
     "perfil",
   ];
 }
@@ -106,7 +116,7 @@ export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capaci
  */
 export const MAXIMO_ITENS_BARRA = 5;
 
-const SAI_PRIMEIRO_DA_BARRA: readonly IdArea[] = ["profissional", "perfil", "produtos", "logistica", "entregas", "agenda", "pedidos", "contatos"];
+const SAI_PRIMEIRO_DA_BARRA: readonly IdArea[] = ["profissional", "vinculos", "perfil", "produtos", "logistica", "equipe", "entregas", "agenda", "pedidos", "contatos"];
 
 export function dividirBarraInferior(areas: readonly IdArea[], maximo = MAXIMO_ITENS_BARRA): { visiveis: IdArea[]; excedentes: IdArea[] } {
   if (areas.length <= maximo) return { visiveis: [...areas], excedentes: [] };

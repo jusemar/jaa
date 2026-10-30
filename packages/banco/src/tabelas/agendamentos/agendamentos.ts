@@ -3,6 +3,7 @@ import { check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, un
 import { agendas } from "../agendas/agendas.js";
 import { identidades } from "../identidades/identidades.js";
 import { perfisProfissionais } from "../profissionais/perfis-profissionais.js";
+import { servicosPropostaVinculo, vinculosProfissionais } from "../equipe/vinculos-profissionais.js";
 import { servicosOferecidos } from "../profissionais/servicos-oferecidos.js";
 
 /*
@@ -13,7 +14,8 @@ import { servicosOferecidos } from "../profissionais/servicos-oferecidos.js";
 export const statusAgendamento = pgEnum("status_agendamento", ["confirmado", "cancelado", "concluido", "nao_compareceu"]);
 
 // Quem fez algo no agendamento: o CLIENTE ou o PROFISSIONAL (sempre a partir da sessão, nunca do corpo).
-export const papelNoAgendamento = pgEnum("papel_no_agendamento", ["cliente", "profissional"]);
+// `empresa` (0072): a empresa pela qual o atendimento foi marcado (vínculo profissional ↔ empresa).
+export const papelNoAgendamento = pgEnum("papel_no_agendamento", ["cliente", "profissional", "empresa"]);
 
 /**
  * AGENDAMENTO JAA: um cliente reservou um horário de um SERVIÇO OFERECIDO de um Perfil Profissional.
@@ -36,7 +38,14 @@ export const agendamentos = pgTable(
     perfilId: uuid().references(() => perfisProfissionais.id, { onDelete: "restrict" }),
     // A agenda do serviço (obrigatória): é por ela que o domínio da agenda lê e confere.
     agendaId: uuid().notNull().references(() => agendas.id, { onDelete: "restrict" }),
-    servicoOferecidoId: uuid().notNull(),
+    /*
+     * O serviço contratado. Direto com o profissional: o serviço oferecido da agenda (como sempre). Pela
+     * EMPRESA (0072): a oferta do vínculo (`servico_vinculo_id`, versão vigente na hora de marcar) e o
+     * vínculo — exatamente uma das duas origens. A agenda continua sendo a FÍSICA do profissional.
+     */
+    servicoOferecidoId: uuid(),
+    vinculoId: uuid().references(() => vinculosProfissionais.id, { onDelete: "restrict" }),
+    servicoVinculoId: uuid(),
     clienteIdentidadeId: uuid()
       .notNull()
       .references(() => identidades.id, { onDelete: "restrict" }),
@@ -74,6 +83,17 @@ export const agendamentos = pgTable(
       columns: [tabela.servicoOferecidoId, tabela.agendaId],
       foreignColumns: [servicosOferecidos.id, servicosOferecidos.agendaId],
     }).onDelete("restrict"),
+    foreignKey({
+      name: "agendamentos_oferta_do_vinculo_fk",
+      columns: [tabela.servicoVinculoId, tabela.vinculoId],
+      foreignColumns: [servicosPropostaVinculo.id, servicosPropostaVinculo.vinculoId],
+    }).onDelete("restrict"),
+    check(
+      "agendamentos_origem_do_servico",
+      sql`(${tabela.servicoVinculoId} is null) = (${tabela.vinculoId} is null) and (${tabela.servicoOferecidoId} is null) <> (${tabela.servicoVinculoId} is null)`,
+    ),
+    // Agenda da Equipe: os atendimentos de cada vínculo por horário.
+    index("agendamentos_vinculo_inicio_idx").on(tabela.vinculoId, tabela.inicio).where(sql`${tabela.vinculoId} is not null`),
     uniqueIndex("agendamentos_id_cliente_por_identidade_unico").on(tabela.clienteIdentidadeId, tabela.idCliente),
     // Ocupação do perfil (disponibilidade e conflito): só o que ainda prende o horário.
     index("agendamentos_perfil_inicio_ativos_idx").on(tabela.perfilId, tabela.inicio).where(sql`${tabela.status} <> 'cancelado'`),

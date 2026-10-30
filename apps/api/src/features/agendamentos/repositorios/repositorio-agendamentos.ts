@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, servicosPerfil } from "@jaa/banco/schema";
+import { agendamentos, agendas, bloqueiosAgenda, historicoAgendamento, identidades, identidadesVisitantes, servicosPerfil, vinculosProfissionais } from "@jaa/banco/schema";
 import type { EventoAgendamento, PapelNoAgendamento } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -18,6 +18,8 @@ export type AgendamentoRegistro = typeof agendamentos.$inferSelect;
 
 const cliente = alias(identidades, "cliente");
 const profissional = alias(identidades, "profissional");
+// A empresa pela qual o atendimento foi marcado (vínculo), quando houver.
+const empresa = alias(identidades, "empresa");
 
 /**
  * OCUPAÇÕES da AGENDA (todas as atividades dela — hoje, a pessoa) num intervalo de instantes: os
@@ -51,12 +53,18 @@ export async function travarAgenda(transacao: Transacao, agendaId: string): Prom
 
 export async function inserirAgendamento(
   banco: Executor,
-  dados: Omit<typeof agendamentos.$inferInsert, "id" | "agendaId" | "perfilId" | "status" | "criadoEm" | "atualizadoEm" | "canceladoEm" | "canceladoPor">,
+  dados: Omit<typeof agendamentos.$inferInsert, "id" | "agendaId" | "perfilId" | "status" | "criadoEm" | "atualizadoEm" | "canceladoEm" | "canceladoPor" | "servicoOferecidoId" | "vinculoId" | "servicoVinculoId">,
+  // Direto: o serviço da agenda. Pela empresa: a oferta do vínculo e a agenda FÍSICA do profissional.
+  origem: { servicoOferecidoId: string } | { vinculoId: string; servicoVinculoId: string; agendaId: string },
 ): Promise<string> {
   // Agenda e perfil (se houver) são os do serviço reservado: nunca de quem chama.
+  const doServico =
+    "servicoOferecidoId" in origem
+      ? { servicoOferecidoId: origem.servicoOferecidoId, agendaId: agendaDoServico(origem.servicoOferecidoId), perfilId: perfilDoServico(origem.servicoOferecidoId) }
+      : { vinculoId: origem.vinculoId, servicoVinculoId: origem.servicoVinculoId, agendaId: origem.agendaId, perfilId: null };
   const [linha] = await banco
     .insert(agendamentos)
-    .values({ ...dados, agendaId: agendaDoServico(dados.servicoOferecidoId), perfilId: perfilDoServico(dados.servicoOferecidoId), status: "confirmado" }).returning({ id: agendamentos.id });
+    .values({ ...dados, ...doServico, status: "confirmado" }).returning({ id: agendamentos.id });
   if (!linha) throw new Error("Agendamento não criado.");
   return linha.id;
 }
@@ -75,6 +83,8 @@ const colunasComPartes = {
   agendamento: agendamentos,
   profissional: { identidadeId: profissional.id, nomeExibicao: profissional.nomeExibicao, nomeUsuario: profissional.nomeUsuario },
   cliente: { identidadeId: cliente.id, nomeExibicao: cliente.nomeExibicao, nomeUsuario: cliente.nomeUsuario },
+  empresa: { identidadeId: empresa.id, nomeExibicao: empresa.nomeExibicao, nomeUsuario: empresa.nomeUsuario },
+  vinculo: { id: vinculosProfissionais.id, empresaId: vinculosProfissionais.empresaId, status: vinculosProfissionais.status },
 };
 
 // O prestador é a identidade dona da AGENDA do agendamento (a mesma do perfil: o banco confere).
@@ -84,14 +94,22 @@ function consultaComPartes(banco: Executor) {
     .from(agendamentos)
     .innerJoin(agendas, eq(agendas.id, agendamentos.agendaId))
     .innerJoin(profissional, eq(profissional.id, agendas.identidadeId))
-    .innerJoin(cliente, eq(cliente.id, agendamentos.clienteIdentidadeId));
+    .innerJoin(cliente, eq(cliente.id, agendamentos.clienteIdentidadeId))
+    .leftJoin(vinculosProfissionais, eq(vinculosProfissionais.id, agendamentos.vinculoId))
+    .leftJoin(empresa, eq(empresa.empresaId, vinculosProfissionais.empresaId));
 }
 
 export type AgendamentoComPartes = NonNullable<Awaited<ReturnType<typeof buscarAgendamentoComPartes>>>;
 
-// De que lado a identidade da sessão precisa estar para ver/agir: cliente dono ou o dono da agenda.
+/*
+ * De que lado a identidade da sessão precisa estar para ver/agir: o cliente dono, o dono da agenda (o
+ * profissional — também nos atendimentos marcados por empresa, que ficam na agenda física dele) ou a EMPRESA
+ * pela qual o atendimento foi marcado (só os DELA; a rota já conferiu que a conta opera essa empresa).
+ */
 function doLado(papel: PapelNoAgendamento, identidadeId: string): SQL {
-  return papel === "cliente" ? eq(agendamentos.clienteIdentidadeId, identidadeId) : eq(agendas.identidadeId, identidadeId);
+  if (papel === "cliente") return eq(agendamentos.clienteIdentidadeId, identidadeId);
+  if (papel === "empresa") return sql`${agendamentos.vinculoId} in (select v.id from vinculos_profissionais v join identidades i on i.empresa_id = v.empresa_id where i.id = ${identidadeId})`;
+  return eq(agendas.identidadeId, identidadeId);
 }
 
 /** O agendamento com as duas partes; com `lado`, só se a identidade estiver daquele lado (senão null). */

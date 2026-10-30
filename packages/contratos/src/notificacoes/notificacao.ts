@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { papelNoAgendamentoSchema } from "../agendamentos/agendamento.ts";
+import { ladoVinculoSchema } from "../equipe/vinculo-profissional.ts";
 
 /*
  * NOTIFICAÇÕES DO JAAA — avisos do PRÓPRIO Jaaa para uma identidade (não são mensagens de ninguém e não
@@ -15,7 +16,27 @@ import { papelNoAgendamentoSchema } from "../agendamentos/agendamento.ts";
  * agir, e o card da conversa já mostra o status.
  */
 
-export const TIPOS_NOTIFICACAO = ["agendamento_novo", "agendamento_reagendado", "agendamento_cancelado", "agendamento_lembrete"] as const;
+export const TIPOS_NOTIFICACAO_AGENDAMENTO = ["agendamento_novo", "agendamento_reagendado", "agendamento_cancelado", "agendamento_lembrete"] as const;
+
+/*
+ * VÍNCULO profissional ↔ empresa (0072): uma proposta chegou (convite, contraproposta ou nova condição), foi
+ * aceita (o vínculo ativa ou muda de condição), recusada/retirada, ou o vínculo foi encerrado. Sempre para o
+ * OUTRO lado de quem agiu. Apps antigos não pedem estes tipos (`incluir=vinculos`) e não os recebem.
+ */
+export const TIPOS_NOTIFICACAO_VINCULO = ["vinculo_proposta", "vinculo_aceito", "vinculo_recusado", "vinculo_encerrado"] as const;
+
+export const TIPOS_NOTIFICACAO = [...TIPOS_NOTIFICACAO_AGENDAMENTO, ...TIPOS_NOTIFICACAO_VINCULO] as const;
+
+export type TipoNotificacaoAgendamento = (typeof TIPOS_NOTIFICACAO_AGENDAMENTO)[number];
+export type TipoNotificacaoVinculo = (typeof TIPOS_NOTIFICACAO_VINCULO)[number];
+/**
+ * Só para os apps a partir da 0072: avisos de vínculo e os de agendamento pelo lado da EMPRESA (equipe).
+ * O app 0.7.0 não sabe abrir nenhum dos dois: a lista (`incluir=vinculos`), o realtime
+ * (`notificacao:equipe`) e o push (eventos novos) só os entregam a quem os conhece.
+ */
+export const notificacaoSoParaAppsNovos = (tipo: TipoNotificacao, papel: string | undefined): boolean => ehNotificacaoDeVinculo(tipo) || papel === "empresa";
+
+export const ehNotificacaoDeVinculo = (tipo: TipoNotificacao): tipo is TipoNotificacaoVinculo => (TIPOS_NOTIFICACAO_VINCULO as readonly string[]).includes(tipo);
 
 export const tipoNotificacaoSchema = z.enum(TIPOS_NOTIFICACAO);
 
@@ -42,14 +63,31 @@ export const dadosNotificacaoAgendamentoSchema = z
 
 export type DadosNotificacaoAgendamento = z.infer<typeof dadosNotificacaoAgendamentoSchema>;
 
+export const dadosNotificacaoVinculoSchema = z
+  .object({
+    // De que lado do vínculo o destinatário está (qual tela abrir).
+    lado: ladoVinculoSchema,
+    // A outra parte: a empresa (para o profissional) ou o profissional (para a empresa).
+    outraParteNome: z.string(),
+    // Proposta: é a primeira (convite) ou uma resposta (contraproposta/nova condição).
+    convite: z.boolean().optional(),
+    // Encerramento: foi uma negociação que terminou sem acordo (o vínculo nunca chegou a valer).
+    negociacao: z.boolean().optional(),
+  })
+  .strict();
+
+export type DadosNotificacaoVinculo = z.infer<typeof dadosNotificacaoVinculoSchema>;
+
 export const notificacaoSchema = z
   .object({
     id: z.uuid(),
     tipo: tipoNotificacaoSchema,
     titulo: z.string(),
     texto: z.string(),
-    // Aonde o toque leva: o detalhe do agendamento, do lado de quem recebeu.
-    agendamento: z.object({ id: z.uuid(), papel: papelNoAgendamentoSchema }).strict(),
+    // Aonde o toque leva: o detalhe do agendamento, do lado de quem recebeu (null nos avisos de vínculo).
+    agendamento: z.object({ id: z.uuid(), papel: papelNoAgendamentoSchema }).strict().nullable(),
+    // Avisos de vínculo: qual vínculo e de que lado (só para quem pede `incluir=vinculos`).
+    vinculo: z.object({ id: z.uuid(), lado: ladoVinculoSchema }).strict().nullable().optional(),
     lida: z.boolean(),
     criadoEm: z.iso.datetime(),
   })
@@ -69,7 +107,8 @@ export const DIAS_RETENCAO_NOTIFICACOES = 30;
 export const TEXTO_RETENCAO_NOTIFICACOES = `Exibimos suas ${MAXIMO_NOTIFICACOES} notificações mais recentes, por até ${DIAS_RETENCAO_NOTIFICACOES} dias.`;
 
 // `antesDe` continua aceito (apps já instalados), mas não há mais o que buscar além da primeira resposta.
-export const consultaNotificacoesSchema = z.object({ antesDe: z.uuid().optional() }).strict();
+// `incluir=vinculos` (apps a partir da 0072): também os avisos de vínculo e os de agendamento da EMPRESA pela equipe.
+export const consultaNotificacoesSchema = z.object({ antesDe: z.uuid().optional(), incluir: z.literal("vinculos").optional() }).strict();
 
 export const paginaNotificacoesSchema = z
   .object({
@@ -90,8 +129,26 @@ export type MarcarNotificacoesLidasEntrada = z.input<typeof marcarNotificacoesLi
 const quando = (data: string, hora: string) => `${data.slice(8, 10)}/${data.slice(5, 7)} às ${hora}`;
 const falta = (minutos: number) => (minutos % 60 !== 0 ? `Faltam ${minutos} minutos.` : minutos === 60 ? "Falta 1 hora." : `Faltam ${minutos / 60} horas.`);
 
+/** Título e texto do aviso de VÍNCULO. */
+export function textoNotificacaoVinculo(tipo: TipoNotificacaoVinculo, dados: DadosNotificacaoVinculo): { titulo: string; texto: string } {
+  switch (tipo) {
+    case "vinculo_proposta":
+      return dados.convite
+        ? { titulo: "Convite para a equipe", texto: `${dados.outraParteNome} convidou você para atender pela empresa.` }
+        : { titulo: "Nova proposta", texto: `${dados.outraParteNome} enviou uma nova proposta de condições.` };
+    case "vinculo_aceito":
+      return { titulo: "Proposta aceita", texto: `${dados.outraParteNome} aceitou a proposta. As novas condições já valem.` };
+    case "vinculo_recusado":
+      return { titulo: "Proposta recusada", texto: `${dados.outraParteNome} recusou a proposta.` };
+    case "vinculo_encerrado":
+      return dados.negociacao
+        ? { titulo: "Negociação encerrada", texto: `${dados.outraParteNome} encerrou a negociação.` }
+        : { titulo: "Vínculo encerrado", texto: `${dados.outraParteNome} encerrou o vínculo. O histórico continua disponível.` };
+  }
+}
+
 /** Título e texto do aviso (os mesmos na Web e no app), a partir do que foi gravado. */
-export function textoNotificacao(tipo: TipoNotificacao, dados: DadosNotificacaoAgendamento): { titulo: string; texto: string } {
+export function textoNotificacao(tipo: TipoNotificacaoAgendamento, dados: DadosNotificacaoAgendamento): { titulo: string; texto: string } {
   const agora = quando(dados.data, dados.hora);
   switch (tipo) {
     case "agendamento_novo":

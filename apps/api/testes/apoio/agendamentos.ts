@@ -15,7 +15,7 @@ export const agendaDoPerfil = (perfilId: string) =>
  */
 export async function gravarAgendamentoDireto(banco: Banco, valores: Omit<typeof agendamentos.$inferInsert, "agendaId">, profissionalIdentidadeId: string): Promise<string> {
   return banco.transaction(async (transacao) => {
-    const [linha] = await transacao.insert(agendamentos).values({ ...valores, agendaId: agendaDoServico(valores.servicoOferecidoId) }).returning({ id: agendamentos.id });
+    const [linha] = await transacao.insert(agendamentos).values({ ...valores, agendaId: agendaDoServico(valores.servicoOferecidoId ?? "") }).returning({ id: agendamentos.id });
     if (!linha) throw new Error("Agendamento não gravado.");
     await transacao.insert(historicoAgendamento).values({ agendamentoId: linha.id, evento: "confirmado", autorIdentidadeId: valores.clienteIdentidadeId, autorPapel: "cliente" });
     const card = await gravarCardDoAgendamento(transacao, { agendamentoId: linha.id, clienteIdentidadeId: valores.clienteIdentidadeId, profissionalIdentidadeId, idCliente: valores.idCliente });

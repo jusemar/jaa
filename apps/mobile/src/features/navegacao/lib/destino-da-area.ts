@@ -7,10 +7,12 @@ const ENDERECO_DA_AREA = {
   entregas: "/entrega",
   profissional: "/profissional",
   agenda: "/agenda",
+  vinculos: "/vinculos",
   perfil: "/perfil",
   pedidos: "/pedidos",
   produtos: "/produtos",
   logistica: "/logistica",
+  equipe: "/equipe",
 } as const satisfies Record<IdArea, string>;
 
 export type DestinoDaArea = { pathname: (typeof ENDERECO_DA_AREA)[IdArea]; params: Record<string, string> } | { pathname: "/mais/[area]"; params: Record<string, string> & { area: IdArea } };

@@ -19,7 +19,8 @@ export function resumoAgendamentoSql(tabelaMensagens = "mensagens"): SQL<ResumoA
       'data', to_char(agendamento.inicio at time zone agendamento.fuso_horario, 'YYYY-MM-DD'),
       'hora', to_char(agendamento.inicio at time zone agendamento.fuso_horario, 'HH24:MI'),
       'duracaoMinutos', agendamento.duracao_minutos,
-      'precoCentavos', agendamento.preco_centavos
+      'precoCentavos', agendamento.preco_centavos,
+      'viaEmpresa', agendamento.vinculo_id is not null
     )
     from agendamentos agendamento
     where agendamento.id = ${mensagem}.agendamento_id

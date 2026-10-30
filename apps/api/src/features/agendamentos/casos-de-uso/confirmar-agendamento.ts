@@ -183,7 +183,6 @@ async function confirmar(
       // SNAPSHOT da política de alteração pelo cliente que vale AGORA (a configuração pode mudar depois).
       const { antecedenciaAlteracaoClienteMinutos } = await lerConfiguracaoAgenda(transacao, servico.agendaId);
       const id = await inserirAgendamento(transacao, {
-        servicoOferecidoId: servico.id,
         clienteIdentidadeId,
         inicio: entrada.inicio,
         fim: new Date(entrada.inicio.getTime() + servico.duracaoMinutos * 60_000),
@@ -195,7 +194,7 @@ async function confirmar(
         observacao: entrada.observacao,
         antecedenciaAlteracaoClienteMinutos,
         idCliente,
-      });
+      }, { servicoOferecidoId: servico.id });
       // O histórico começa junto, na MESMA transação: não existe agendamento sem o evento de criação.
       await registrarEvento(transacao, { agendamentoId: id, evento: "confirmado", autorIdentidadeId, autorPapel: quemMarca });
       const card = await gravarCardDoAgendamento(transacao, { agendamentoId: id, clienteIdentidadeId, profissionalIdentidadeId, idCliente, operadorUsuarioId, remetenteIdentidadeId: autorIdentidadeId });

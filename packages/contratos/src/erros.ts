@@ -21,6 +21,13 @@ export const codigoErroApiSchema = z.enum([
   "RECURSO_NAO_HABILITADO",
   // A empresa não oferece a modalidade pedida (entrega ou retirada), ou a operação é de outra modalidade.
   "MODALIDADE_INDISPONIVEL",
+  // Vínculo profissional ↔ empresa (equipe).
+  "VINCULO_NAO_ENCONTRADO",
+  "VINCULO_JA_EXISTE",
+  "PROPOSTA_DESATUALIZADA",
+  "PROPOSTA_INVALIDA",
+  "ACAO_DE_VINCULO_INVALIDA",
+  "OFERTA_NAO_ENCONTRADA",
   "PRODUTO_NAO_ENCONTRADO",
   "CATEGORIA_NAO_ENCONTRADA",
   "CATEGORIA_NOME_EM_USO",

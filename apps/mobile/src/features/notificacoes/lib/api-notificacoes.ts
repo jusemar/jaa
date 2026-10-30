@@ -6,7 +6,7 @@ import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
 /* NOTIFICAÇÕES DO JAAA — cliente da API (sempre as da identidade atuante). As MESMAS rotas da Web. */
 
 export function listarNotificacoes(antesDe?: string): Promise<RespostaApi<PaginaNotificacoes>> {
-  return requisitarApi(`/notificacoes${antesDe ? `?antesDe=${antesDe}` : ""}`, paginaNotificacoesSchema, { headers: cabecalhosIdentidadeAtuante() });
+  return requisitarApi(`/notificacoes?incluir=vinculos${antesDe ? `&antesDe=${antesDe}` : ""}`, paginaNotificacoesSchema, { headers: cabecalhosIdentidadeAtuante() });
 }
 
 /** Sem ids: todas. Devolve quantas continuam não lidas. */

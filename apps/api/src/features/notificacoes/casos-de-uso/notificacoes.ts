@@ -3,8 +3,11 @@ import {
   MAXIMO_NOTIFICACOES,
   consultaNotificacoesSchema,
   dadosNotificacaoAgendamentoSchema,
+  dadosNotificacaoVinculoSchema,
+  ehNotificacaoDeVinculo,
   marcarNotificacoesLidasEntradaSchema,
   textoNotificacao,
+  textoNotificacaoVinculo,
   type Notificacao,
   type PaginaNotificacoes,
 } from "@jaa/contratos";
@@ -19,22 +22,25 @@ type DadosInvalidos = { tipo: "dados-invalidos"; mensagem: string };
 
 /** Título e texto montados pelo contrato (os mesmos na Web e no app) a partir do que foi gravado. */
 export function serializarNotificacao(registro: NotificacaoRegistro): Notificacao {
+  const comum = { id: registro.id, tipo: registro.tipo, lida: registro.lidaEm !== null, criadoEm: registro.criadoEm.toISOString() };
+  const { tipo } = registro;
+  if (ehNotificacaoDeVinculo(tipo)) {
+    const dados = dadosNotificacaoVinculoSchema.parse(registro.dados);
+    if (!registro.vinculoId) throw new Error("Aviso de vínculo sem vínculo.");
+    return { ...comum, ...textoNotificacaoVinculo(tipo, dados), agendamento: null, vinculo: { id: registro.vinculoId, lado: dados.lado } };
+  }
   const dados = dadosNotificacaoAgendamentoSchema.parse(registro.dados);
-  return {
-    id: registro.id,
-    tipo: registro.tipo,
-    ...textoNotificacao(registro.tipo, dados),
-    agendamento: { id: registro.agendamentoId, papel: dados.papel },
-    lida: registro.lidaEm !== null,
-    criadoEm: registro.criadoEm.toISOString(),
-  };
+  if (!registro.agendamentoId) throw new Error("Aviso de agendamento sem agendamento.");
+  return { ...comum, ...textoNotificacao(tipo, dados), agendamento: { id: registro.agendamentoId, papel: dados.papel } };
 }
 
 export async function listarNotificacoesDaIdentidade(banco: Banco, identidadeId: string, consulta: unknown): Promise<{ tipo: "ok"; pagina: PaginaNotificacoes } | DadosInvalidos> {
   const lida = consultaNotificacoesSchema.safeParse(consulta ?? {});
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Consulta inválida." };
   // A central inteira numa resposta: a retenção garante que não há mais que MAXIMO_NOTIFICACOES.
-  const [itens, naoLidas] = await Promise.all([listarNotificacoes(banco, identidadeId, MAXIMO_NOTIFICACOES, lida.data.antesDe), contarNaoLidas(banco, identidadeId)]);
+  // Sem `incluir=vinculos` (app 0.7.0): só os avisos que ele sabe abrir.
+  const todos = lida.data.incluir === "vinculos";
+  const [itens, naoLidas] = await Promise.all([listarNotificacoes(banco, identidadeId, MAXIMO_NOTIFICACOES, lida.data.antesDe, todos), contarNaoLidas(banco, identidadeId, todos)]);
   return { tipo: "ok", pagina: { itens: itens.map(serializarNotificacao), naoLidas, proximoCursor: null } };
 }
 

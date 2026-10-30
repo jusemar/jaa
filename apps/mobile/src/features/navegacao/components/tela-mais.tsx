@@ -14,10 +14,12 @@ export const ICONE_DA_AREA: Record<IdArea, NomeIcone> = {
   entregas: "entrega",
   profissional: "maleta",
   agenda: "calendario",
+  vinculos: "loja",
   perfil: "perfil",
   pedidos: "pedidos",
   produtos: "etiqueta",
   logistica: "local",
+  equipe: "pessoas",
 };
 
 /** "MAIS": as áreas que não couberam na barra inferior. Nenhuma some — só muda de lugar. */

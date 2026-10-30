@@ -3,15 +3,19 @@ import {
   consultaDiasDisponiveisSchema,
   consultaDisponibilidadeSchema,
   inicioDoDia,
+  instanteDoHorarioLocal,
+  minutosDoDia,
   somarDias,
   type AgendaPublica,
   type DataLocal,
   type DiasDisponiveisServico,
   type DisponibilidadeServico,
+  type PapelNoAgendamento,
 } from "@jaa/contratos";
 import { listarOcupacoesDaAgenda } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
 import { buscarAgendaDaIdentidade } from "../../agendas/repositorios/repositorio-agendas.js";
-import { calcularHorariosDisponiveis, janelaDeDatas, type HorarioCalculado } from "../lib/motor-disponibilidade.js";
+import { listarPeriodosDaProposta } from "../../equipe/repositorios/repositorio-vinculos.js";
+import { calcularHorariosDisponiveis, janelaDeDatas, type HorarioCalculado, type OcupacaoAgenda } from "../lib/motor-disponibilidade.js";
 import { lerConfiguracaoAgenda } from "../repositorios/repositorio-agenda.js";
 import {
   buscarPerfilAtivoPorIdentidade,
@@ -74,7 +78,17 @@ export async function obterAgendaPublicaDaIdentidade(banco: Banco, identidadeId:
   };
 }
 
-type ServicoDoMotor = Pick<ServicoAgendavelRegistro, "agendaId" | "servicoPerfilId" | "fusoHorario" | "duracaoMinutos">;
+/*
+ * O que o motor calcula — duas origens, o MESMO motor:
+ * - serviço DIRETO da agenda (como sempre): grade da atividade, regras e bloqueios da própria agenda;
+ * - OFERTA de um vínculo com empresa (0072): a grade do VÍNCULO (proposta vigente), as regras de marcação
+ *   da agenda da EMPRESA (antecedência, janela, passo) e o que prende a PESSOA — os agendamentos e os
+ *   bloqueios da agenda física do profissional (`agendaId`) e o intervalo dele. Assim um horário ocupado em
+ *   qualquer lugar não aparece em lugar nenhum.
+ */
+export type ServicoDoMotor =
+  | (Pick<ServicoAgendavelRegistro, "agendaId" | "servicoPerfilId" | "fusoHorario" | "duracaoMinutos"> & { oferta?: undefined })
+  | { oferta: { propostaId: string; agendaEmpresaId: string; fusoProfissional: string }; agendaId: string; fusoHorario: string; duracaoMinutos: number };
 
 /**
  * Os horários livres de um serviço agendável numa data LOCAL do profissional — a ÚNICA montagem do
@@ -94,7 +108,7 @@ export async function horariosLivresDoServico(
    * a própria Agenda): sem a antecedência mínima — que é só para o cliente marcar —, mas com tudo o resto
    * (grade, bloqueios, duração, intervalo, janela, ocupação e nunca no passado).
    */
-  regras: "cliente" | "profissional" = "cliente",
+  regras: PapelNoAgendamento = "cliente",
 ): Promise<HorarioCalculado[]> {
   return (await horariosLivresNasDatas(banco, servico, data, data, agora, ignorarAgendamentoId, regras)).get(data) ?? [];
 }
@@ -110,14 +124,18 @@ export async function horariosLivresNasDatas(
   ultimaData: DataLocal,
   agora: Date,
   ignorarAgendamentoId?: string,
-  regras: "cliente" | "profissional" = "cliente",
+  regras: PapelNoAgendamento = "cliente",
 ): Promise<Map<DataLocal, HorarioCalculado[]>> {
-  const [configuracao, periodos, bloqueios, ocupacoes] = await Promise.all([
-    lerConfiguracaoAgenda(banco, servico.agendaId),
-    listarPeriodosDosServicos(banco, [servico.servicoPerfilId]),
-    listarBloqueiosDaData(banco, servico.agendaId, primeiraData, ultimaData),
-    listarOcupacoesDaAgenda(banco, servico.agendaId, inicioDoDia(somarDias(primeiraData, -1), servico.fusoHorario), inicioDoDia(somarDias(ultimaData, 2), servico.fusoHorario), ignorarAgendamentoId),
-  ]);
+  const de = inicioDoDia(somarDias(primeiraData, -1), servico.fusoHorario);
+  const ate = inicioDoDia(somarDias(ultimaData, 2), servico.fusoHorario);
+  const [configuracao, periodos, bloqueios, ocupacoes] = servico.oferta
+    ? await insumosDaOferta(banco, servico, primeiraData, ultimaData, de, ate, ignorarAgendamentoId)
+    : await Promise.all([
+        lerConfiguracaoAgenda(banco, servico.agendaId),
+        listarPeriodosDosServicos(banco, [servico.servicoPerfilId]),
+        listarBloqueiosDaData(banco, servico.agendaId, primeiraData, ultimaData),
+        listarOcupacoesDaAgenda(banco, servico.agendaId, de, ate, ignorarAgendamentoId),
+      ]);
   const porData = new Map<DataLocal, HorarioCalculado[]>();
   for (let data = primeiraData; data <= ultimaData; data = somarDias(data, 1)) {
     porData.set(
@@ -130,7 +148,8 @@ export async function horariosLivresNasDatas(
         intervaloMinutos: configuracao.intervaloMinutos,
         // O passo do PROFISSIONAL: o mesmo para consultar, montar o calendário, confirmar e reagendar.
         passoMinutos: configuracao.passoHorariosMinutos,
-        antecedenciaMinimaMinutos: regras === "profissional" ? 0 : configuracao.antecedenciaMinimaMinutos,
+        // A antecedência mínima é só para o CLIENTE marcar online; quem administra (profissional, empresa) não a segue.
+        antecedenciaMinimaMinutos: regras === "cliente" ? configuracao.antecedenciaMinimaMinutos : 0,
         janelaMaximaDias: configuracao.janelaMaximaDias,
         periodos,
         bloqueios,
@@ -139,6 +158,54 @@ export async function horariosLivresNasDatas(
     );
   }
   return porData;
+}
+
+/**
+ * Insumos da OFERTA de um vínculo: regras de marcação da EMPRESA com o intervalo da PESSOA (o mesmo que o
+ * trigger de conflito usa), a grade do vínculo, os bloqueios da empresa (no fuso dela, como a grade) e, como
+ * ocupação, os agendamentos E os bloqueios da agenda física do profissional (convertidos em instantes no
+ * fuso DELE — a data local dele pode não ser a da empresa).
+ */
+async function insumosDaOferta(
+  banco: Executor,
+  servico: Extract<ServicoDoMotor, { oferta: object }>,
+  primeiraData: DataLocal,
+  ultimaData: DataLocal,
+  de: Date,
+  ate: Date,
+  ignorarAgendamentoId: string | undefined,
+) {
+  const { propostaId, agendaEmpresaId, fusoProfissional } = servico.oferta;
+  const [regras, daPessoa, periodos, bloqueiosEmpresa, agendados, bloqueiosPessoa] = await Promise.all([
+    lerConfiguracaoAgenda(banco, agendaEmpresaId),
+    lerConfiguracaoAgenda(banco, servico.agendaId),
+    listarPeriodosDaProposta(banco, propostaId),
+    listarBloqueiosDaData(banco, agendaEmpresaId, primeiraData, ultimaData),
+    listarOcupacoesDaAgenda(banco, servico.agendaId, de, ate, ignorarAgendamentoId),
+    listarBloqueiosDaData(banco, servico.agendaId, somarDias(primeiraData, -1), somarDias(ultimaData, 1)),
+  ]);
+  const configuracao = { ...regras, intervaloMinutos: daPessoa.intervaloMinutos };
+  return [configuracao, periodos, bloqueiosEmpresa, [...agendados, ...bloqueiosComoOcupacoes(bloqueiosPessoa, fusoProfissional, daPessoa.intervaloMinutos)]] as const;
+}
+
+/*
+ * Bloqueio da PESSOA visto de fora: um trecho de tempo ocupado. O motor soma o intervalo depois de cada
+ * ocupação; o bloqueio não tem intervalo próprio, então o fim é descontado dele antes.
+ */
+function bloqueiosComoOcupacoes(
+  bloqueios: ReadonlyArray<{ dataInicio: string; dataFim: string; horaInicio: string | null; horaFim: string | null }>,
+  fuso: string,
+  intervaloMinutos: number,
+): OcupacaoAgenda[] {
+  const ocupacoes: OcupacaoAgenda[] = [];
+  for (const bloqueio of bloqueios) {
+    for (let data = bloqueio.dataInicio; data <= bloqueio.dataFim; data = somarDias(data, 1)) {
+      const inicio = bloqueio.horaInicio ? instanteDoHorarioLocal(data, minutosDoDia(bloqueio.horaInicio), fuso) : inicioDoDia(data, fuso);
+      const fim = bloqueio.horaFim ? instanteDoHorarioLocal(data, minutosDoDia(bloqueio.horaFim), fuso) : inicioDoDia(somarDias(data, 1), fuso);
+      ocupacoes.push({ inicio, fim: new Date(fim.getTime() - intervaloMinutos * 60_000) });
+    }
+  }
+  return ocupacoes;
 }
 
 export type ResultadoDisponibilidade =
@@ -152,7 +219,7 @@ export async function consultarDisponibilidade(
   servicoOferecidoId: string,
   entrada: unknown,
   agora = new Date(),
-  regras: "cliente" | "profissional" = "cliente",
+  regras: PapelNoAgendamento = "cliente",
 ): Promise<ResultadoDisponibilidade> {
   const consulta = consultaDisponibilidadeSchema.safeParse(entrada);
   if (!consulta.success) return { tipo: "dados-invalidos", mensagem: consulta.error.issues[0]?.message ?? "Data inválida." };
@@ -188,7 +255,7 @@ export async function consultarDiasDisponiveis(
   servicoOferecidoId: string,
   entrada: unknown,
   agora = new Date(),
-  regras: "cliente" | "profissional" = "cliente",
+  regras: PapelNoAgendamento = "cliente",
 ): Promise<ResultadoDiasDisponiveis> {
   const consulta = consultaDiasDisponiveisSchema.safeParse(entrada);
   if (!consulta.success) return { tipo: "dados-invalidos", mensagem: consulta.error.issues[0]?.message ?? "Mês inválido." };
@@ -212,9 +279,10 @@ export async function diasComHorarioNoMes(
   mes: string,
   agora: Date,
   ignorarAgendamentoId?: string,
-  regras: "cliente" | "profissional" = "cliente",
+  regras: PapelNoAgendamento = "cliente",
 ): Promise<{ datas: DataLocal[]; primeiraData: DataLocal; ultimaData: DataLocal }> {
-  const { janelaMaximaDias } = await lerConfiguracaoAgenda(banco, servico.agendaId);
+  // A janela é a de quem recebe a marcação: a agenda do serviço ou, na oferta de um vínculo, a da empresa.
+  const { janelaMaximaDias } = await lerConfiguracaoAgenda(banco, servico.oferta ? servico.oferta.agendaEmpresaId : servico.agendaId);
   const janela = janelaDeDatas(agora, servico.fusoHorario, janelaMaximaDias);
   const ultimaDoMes = somarDias(`${somarDias(`${mes}-01`, 31).slice(0, 7)}-01`, -1);
   const primeiraData = `${mes}-01` > janela.primeiraData ? `${mes}-01` : janela.primeiraData;

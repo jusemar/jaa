@@ -39,7 +39,7 @@ describe("áreas do app pelas capacidades", () => {
 
   it("21. A) agenda pura (sem Perfil Profissional): aba Agenda pela capacidade `agenda` da identidade", () => {
     assert.deepEqual(ids([agenda("ativa")]), ["conversas", "contatos", "agenda", "perfil"]);
-    assert.deepEqual(capacidadesDeNavegacao([agenda("ativa")], EU), { entregas: false, profissional: false, agenda: true, agendaAtiva: true });
+    assert.deepEqual(capacidadesDeNavegacao([agenda("ativa")], EU), { entregas: false, profissional: false, agenda: true, agendaAtiva: true, vinculos: false });
   });
 
   it("B) com Perfil Profissional e agenda: Profissional e Agenda (a mesma agenda)", () => {
@@ -99,7 +99,7 @@ describe("barra inferior: nunca mais de 5 itens, nenhuma área some", () => {
 
   it("no layout: cada aba some pela barra calculada e 'Mais' só existe quando sobra área", () => {
     const layout = ler("../../../app/(abas)/_layout.tsx");
-    const areas: IdArea[] = ["entregas", "profissional", "agenda", "perfil", "contatos", "pedidos", "produtos", "logistica"];
+    const areas: IdArea[] = ["entregas", "profissional", "agenda", "vinculos", "perfil", "contatos", "pedidos", "produtos", "logistica", "equipe"];
     for (const area of areas) assert.ok(layout.includes(`<NativeTabs.Trigger name="${ROTA_DA_AREA[area]}" hidden={!naBarra("${area}")}>`), area);
     assert.ok(layout.includes('<NativeTabs.Trigger name="mais" hidden={excedentes.length === 0}>'));
     assert.ok(layout.includes("dividirBarraInferior(areas)"));
@@ -177,8 +177,13 @@ describe("Fase 1.1 no app — Visão geral sem Agenda, Atividades como no protó
 describe("abas da EMPRESA pelas capacidades dela (mesma regra da Web)", () => {
   const empresa = (capacidades: string[], segmento: string | null = null) => ({ tipo: "empresarial" as const, empresa: { capacidades, segmento } });
 
-  it("Salão: Conversas, Agenda e Perfil", () => {
-    assert.deepEqual(areasDaIdentidade(empresa(["agenda", "equipe"], "servicos"), { agenda: true }), ["conversas", "agenda", "perfil"]);
+  it("Salão: Conversas, Agenda, Equipe e Perfil (Equipe só com a capacidade `equipe`)", () => {
+    assert.deepEqual(areasDaIdentidade(empresa(["agenda", "equipe"], "servicos"), { agenda: true }), ["conversas", "agenda", "equipe", "perfil"]);
+    assert.deepEqual(areasDaIdentidade(empresa(["agenda"], "servicos"), { agenda: true }), ["conversas", "agenda", "perfil"]);
+  });
+
+  it("pessoa que atende por empresas: a aba Empresas pela capacidade `vinculo_profissional`", () => {
+    assert.deepEqual(ids([{ tipo: "vinculo_profissional", estado: "ativa", resumo: { ativos: 1, emNegociacao: 0 } }]), ["conversas", "contatos", "vinculos", "perfil"]);
   });
 
   it("Pizzaria: sem Agenda mesmo que exista uma; a aba de produtos se chama Cardápio", () => {

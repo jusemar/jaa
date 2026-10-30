@@ -206,7 +206,7 @@ describe("quem vê o card", () => {
     assert.equal(daAna.tipo, "agendamento");
     assert.equal(daAna.conteudo, "");
     assert.equal(daAna.pedido, null);
-    assert.deepEqual(daAna.agendamento, { id: agendamento.id, status: "confirmado", clienteIdentidadeId: ana.identidadeId, servicoNome: "Corte", data: proximaTerca(), hora: "15:00", duracaoMinutos: 60, precoCentavos: 4000 });
+    assert.deepEqual(daAna.agendamento, { id: agendamento.id, status: "confirmado", clienteIdentidadeId: ana.identidadeId, servicoNome: "Corte", data: proximaTerca(), hora: "15:00", duracaoMinutos: 60, precoCentavos: 4000, viaEmpresa: false });
     assert.deepEqual(daLia.agendamento, daAna.agendamento);
 
     const [card] = await cardsDe(agendamento.id);

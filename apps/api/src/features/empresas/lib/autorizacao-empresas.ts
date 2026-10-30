@@ -30,7 +30,11 @@ export type PermissaoEmpresa =
   // Zonas de entrega e automação do despacho (quantidade, tempo, combinação). Separadas de
   // "gerenciar-entregadores": um futuro supervisor pode configurar a logística sem mexer em vínculos.
   | "ver-logistica"
-  | "gerenciar-logistica";
+  | "gerenciar-logistica"
+  // Equipe (0072): ver a Agenda da Equipe e os vínculos; convidar, negociar, encerrar vínculos e
+  // administrar os atendimentos marcados pela empresa. Futuros papéis (recepção) poderão ter só "ver-equipe".
+  | "ver-equipe"
+  | "gerenciar-equipe";
 
 const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpresa>> = {
   proprietario: new Set([
@@ -45,6 +49,8 @@ const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpr
     "gerenciar-entregadores",
     "ver-logistica",
     "gerenciar-logistica",
+    "ver-equipe",
+    "gerenciar-equipe",
   ]),
 };
 
@@ -75,6 +81,9 @@ const CAPACIDADE_DA_PERMISSAO: Partial<Record<PermissaoEmpresa, CapacidadeEmpres
   "gerenciar-entregadores": "entrega",
   "ver-logistica": "entrega",
   "gerenciar-logistica": "entrega",
+  // `equipe` exige `agenda` (dependência conferida no banco): sem agenda não há equipe.
+  "ver-equipe": "equipe",
+  "gerenciar-equipe": "equipe",
 };
 
 export function capacidadeExigidaPor(permissao: PermissaoEmpresa): CapacidadeEmpresa | null {

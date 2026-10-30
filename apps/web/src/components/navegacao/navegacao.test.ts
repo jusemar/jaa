@@ -74,7 +74,7 @@ describe("áreas pelas capacidades da conta", () => {
 
   it("A) agenda pura (sem Perfil Profissional): a área Agenda aparece pela capacidade `agenda` da identidade", () => {
     assert.deepEqual(ids([agenda("ativa")]), ["conversas", "contatos", "agenda", "perfil"]);
-    assert.deepEqual(capacidadesDeNavegacao([agenda("ativa")], pessoal.identidadeId), { entregas: false, profissional: false, agenda: true, agendaAtiva: true });
+    assert.deepEqual(capacidadesDeNavegacao([agenda("ativa")], pessoal.identidadeId), { entregas: false, profissional: false, agenda: true, agendaAtiva: true, vinculos: false });
   });
 
   it("B) com Perfil Profissional e agenda: Profissional e Agenda (a mesma agenda)", () => {
@@ -177,9 +177,16 @@ describe("áreas da EMPRESA pelas capacidades dela", () => {
   });
   const agendaDaEmpresa = (identidade: IdentidadeOperavel) => capacidadesDeNavegacao([agenda("ativa", identidade.identidadeId)], identidade.identidadeId);
 
-  it("Salão (agenda + equipe): Conversas, Agenda e Perfil — sem Pedidos, Produtos nem Logística", () => {
+  it("Salão (agenda + equipe): Conversas, Agenda, Equipe e Perfil — sem Pedidos, Produtos nem Logística", () => {
     const salao = comCapacidades(["agenda", "equipe"], "servicos");
-    assert.deepEqual(areasDaIdentidade(salao, agendaDaEmpresa(salao)).map((area) => area.id), ["conversas", "agenda", "perfil"]);
+    assert.deepEqual(areasDaIdentidade(salao, agendaDaEmpresa(salao)).map((area) => area.id), ["conversas", "agenda", "equipe", "perfil"]);
+    // Sem `equipe`, a área não existe (a API também recusaria).
+    const soAgenda = comCapacidades(["agenda"], "servicos");
+    assert.deepEqual(areasDaIdentidade(soAgenda, agendaDaEmpresa(soAgenda)).map((area) => area.id), ["conversas", "agenda", "perfil"]);
+  });
+
+  it("pessoa que atende por empresas: a área Empresas pela capacidade `vinculo_profissional`", () => {
+    assert.deepEqual(ids([{ tipo: "vinculo_profissional", estado: "pendente", resumo: { ativos: 0, emNegociacao: 1 } }]), ["conversas", "contatos", "vinculos", "perfil"]);
   });
 
   it("Pizzaria: Pedidos, Cardápio (a área Produtos) e Logística; sem Agenda mesmo que exista uma", () => {

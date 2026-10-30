@@ -1,4 +1,4 @@
-import { dataLocalDoInstante, horarioLocal, type PapelNoAgendamento, type TipoNotificacao } from "@jaa/contratos";
+import { dataLocalDoInstante, horarioLocal, type PapelNoAgendamento, type TipoNotificacaoAgendamento } from "@jaa/contratos";
 import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
 import { inserirNotificacao, type NotificacaoRegistro } from "../../notificacoes/repositorios/repositorio-notificacoes.js";
 import type { AgendamentoRegistro, Transacao } from "../repositorios/repositorio-agendamentos.js";
@@ -34,7 +34,7 @@ export async function avisarParte(
     para: PapelNoAgendamento;
     destinatario: Parte;
     outraParte: Parte;
-    tipo: Exclude<TipoNotificacao, "agendamento_lembrete">;
+    tipo: Exclude<TipoNotificacaoAgendamento, "agendamento_lembrete">;
     chave: string;
     // Reagendamento: o horário de antes.
     anterior?: Date;

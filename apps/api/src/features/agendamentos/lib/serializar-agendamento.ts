@@ -8,7 +8,7 @@ import type { AgendamentoComPartes, listarHistorico } from "../repositorios/repo
 
 const local = (instante: Date, fuso: string) => ({ data: dataLocalDoInstante(instante, fuso), hora: horarioLocal(instante, fuso).hora });
 
-export function serializarAgendamento({ agendamento, profissional, cliente }: AgendamentoComPartes, papel: PapelNoAgendamento, agora: Date): Agendamento {
+export function serializarAgendamento({ agendamento, profissional, cliente, empresa }: AgendamentoComPartes, papel: PapelNoAgendamento, agora: Date): Agendamento {
   return {
     id: agendamento.id,
     status: agendamento.status,
@@ -20,6 +20,8 @@ export function serializarAgendamento({ agendamento, profissional, cliente }: Ag
     atividade: { nome: agendamento.atividadeNome },
     profissional,
     cliente,
+    // Marcado por uma empresa (vínculo): qual — o profissional e o cliente sabem por onde foi.
+    empresa: empresa?.identidadeId ? { identidadeId: empresa.identidadeId, nomeExibicao: empresa.nomeExibicao ?? "", nomeUsuario: empresa.nomeUsuario ?? "" } : null,
     observacao: agendamento.observacao,
     criadoEm: agendamento.criadoEm.toISOString(),
     papel,

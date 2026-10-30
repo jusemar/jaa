@@ -13,6 +13,8 @@ import { AreaPedidosEmpresa } from "@/features/pedidos/components/area-pedidos-e
 import { usePedidosAguardando } from "@/features/pedidos/hooks/use-pedidos-aguardando";
 import { AreaPerfil } from "@/features/perfil/components/area-perfil";
 import { AreaAgenda, type SecaoAgenda } from "@/features/agenda/components/area-agenda";
+import { AreaEquipe } from "@/features/equipe/components/area-equipe";
+import { AreaVinculos } from "@/features/equipe/components/area-vinculos";
 import { AreaPerfilProfissional } from "@/features/profissional/components/area-perfil-profissional";
 import type { SecaoProfissional } from "@/features/profissional/lib/apresentacao-perfil-profissional";
 import { buscarCapacidadesDaConta } from "@/lib/capacidades-conta";
@@ -444,7 +446,7 @@ export function AppJaa({
              */
             <div data-area-de-trabalho className="min-h-0 flex-1 overflow-y-auto bg-superficie px-4 pb-24 pt-4 md:px-8 md:pb-10">
               {/* Produtos tem tela de duas colunas (formulário + prévia do cliente): precisa de mais largura. */}
-              <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" ? "max-w-6xl" : "max-w-3xl"}`}>
+              <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" || areaAtiva === "equipe" ? "max-w-6xl" : "max-w-3xl"}`}>
                 {areaAtiva === "entregas" && pessoaComConta && <AreaMinhasEntregas aoAbrirConversa={abrirConversaCom} />}
 
                 {areaAtiva === "profissional" && pessoaComConta && (
@@ -461,6 +463,12 @@ export function AppJaa({
                         }
                       : {})}
                   />
+                )}
+
+                {areaAtiva === "vinculos" && pessoaComConta && <AreaVinculos />}
+
+                {ativa.tipo === "empresarial" && areaAtiva === "equipe" && capacidadesDaEmpresaAtiva.includes("equipe") && (
+                  <AreaEquipe key={ativa.empresa.id} empresaId={ativa.empresa.id} empresaIdentidadeId={ativa.identidadeId} fusoHorario="America/Sao_Paulo" />
                 )}
 
                 {areaAtiva === "agenda" && comAgendaPossivel && (

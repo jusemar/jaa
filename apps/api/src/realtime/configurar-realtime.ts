@@ -7,7 +7,9 @@ import {
   EVENTO_MENSAGEM_NOVA,
   EVENTO_MENSAGENS_ENTREGUES,
   EVENTO_MENSAGENS_LIDAS,
+  EVENTO_NOTIFICACAO_EQUIPE,
   EVENTO_NOTIFICACAO_JAA,
+  notificacaoSoParaAppsNovos,
   EVENTO_NOTIFICACAO_NOVA_MENSAGEM,
   EVENTO_ENTREGA_ATUALIZADA,
   EVENTO_ENTREGADOR_DISPONIBILIDADE,
@@ -224,7 +226,12 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
         });
         return;
       case "notificacao-jaa":
-        realtime.to(salas).emit(EVENTO_NOTIFICACAO_JAA, { notificacao: serializarNotificacao(evento.notificacao) });
+      {
+        const notificacao = serializarNotificacao(evento.notificacao);
+        // Vínculo e lado da empresa: só no evento que os apps novos escutam (o 0.7.0 não saberia abri-los).
+        const soNovos = notificacaoSoParaAppsNovos(notificacao.tipo, notificacao.agendamento?.papel);
+        realtime.to(salas).emit(soNovos ? EVENTO_NOTIFICACAO_EQUIPE : EVENTO_NOTIFICACAO_JAA, { notificacao });
+      }
         return;
       case "mensagens-lidas":
         realtime.to(salas).emit(EVENTO_MENSAGENS_LIDAS, {

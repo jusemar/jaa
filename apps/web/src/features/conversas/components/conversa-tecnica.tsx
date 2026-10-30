@@ -67,6 +67,8 @@ import {
 } from "../lib/respostas";
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { useTemEquipe } from "@/features/equipe/hooks/use-tem-equipe";
 import { abrirAgendar, abrirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { ehSuporte, useSuporte } from "@/features/suporte/lib/suporte";
@@ -326,7 +328,10 @@ export function ConversaTecnica({
   // A identidade ATUANTE (pessoa ou empresa) tem Agenda ativa: agenda a outra PESSOA como cliente dela.
   const { agendaPropria = false } = useCapacidadesSessao();
   const possoAgendarOutro = agendaPropria && conversa.outraIdentidade.tipo === "pessoal";
-  // Os dois têm agenda: "Agendar" pergunta o sentido.
+  // A outra é uma EMPRESA que agenda pela equipe (vínculos ativos): o servidor decide.
+  const temEquipe = useTemEquipe(tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "empresarial" ? conversa.outraIdentidade.identidadeId : null);
+  const [agendandoEquipe, setAgendandoEquipe] = useState(false);
+  // Mais de um sentido possível: "Agendar" pergunta qual.
   const [escolhaAgendar, setEscolhaAgendar] = useState(false);
   // Perfil da outra identidade, aberto pelo nome/foto do cabeçalho.
   const [perfilAberto, setPerfilAberto] = useState(false);
@@ -1063,14 +1068,15 @@ export function ConversaTecnica({
               "Agendar", no mesmo lugar do cardápio da empresa: marcar COM a outra pessoa (ela tem agenda) e/ou
               agendá-la na MINHA Agenda (eu tenho). Os dois valem: uma escolha curta decide o sentido.
             */}
-            {(temAgenda || possoAgendarOutro) && (
+            {(temAgenda || possoAgendarOutro || temEquipe) && (
               <BotaoCabecalho
                 ativo={false}
                 titulo="Agendar"
                 dados={{ "data-abrir-agendar": true }}
                 aoClicar={() => {
                   const pessoa = { identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario };
-                  if (temAgenda && possoAgendarOutro) setEscolhaAgendar(true);
+                  if ([temAgenda, possoAgendarOutro, temEquipe].filter(Boolean).length > 1) setEscolhaAgendar(true);
+                  else if (temEquipe) setAgendandoEquipe(true);
                   else if (possoAgendarOutro) abrirAgendarCliente(pessoa);
                   else abrirAgendar(pessoa);
                 }}
@@ -1082,8 +1088,9 @@ export function ConversaTecnica({
               <Folha rotulo="Agendar" titulo="Agendar" aoFechar={() => setEscolhaAgendar(false)}>
                 <div data-escolha-agendar className="flex flex-col gap-2 pb-2">
                   {[
-                    { rotulo: `${outro.nomeExibicao} na sua Agenda`, abrir: abrirAgendarCliente },
-                    { rotulo: `Marcar horário com ${outro.nomeExibicao}`, abrir: abrirAgendar },
+                    ...(possoAgendarOutro ? [{ rotulo: `${outro.nomeExibicao} na sua Agenda`, abrir: abrirAgendarCliente }] : []),
+                    ...(temAgenda ? [{ rotulo: `Marcar horário com ${outro.nomeExibicao}`, abrir: abrirAgendar }] : []),
+                    ...(temEquipe ? [{ rotulo: `Agendar com a equipe de ${outro.nomeExibicao}`, abrir: () => setAgendandoEquipe(true) }] : []),
                   ].map(({ rotulo, abrir }) => (
                     <Botao
                       key={rotulo}
@@ -1100,6 +1107,7 @@ export function ConversaTecnica({
                 </div>
               </Folha>
             )}
+            {agendandoEquipe && <FluxoAgendarEquipe empresaIdentidadeId={outro.identidadeId} quem={{ quem: "cliente", empresaIdentidadeId: outro.identidadeId }} euIdentidadeId={identidadeId} aoFechar={() => setAgendandoEquipe(false)} />}
             {outraEhLoja && (
               /*
                 CABEÇALHO SÓ COM ÍCONES: rótulo escrito virava três palavras competindo com o nome da

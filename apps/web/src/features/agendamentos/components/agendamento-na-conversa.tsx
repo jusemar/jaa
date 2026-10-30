@@ -1,6 +1,6 @@
 "use client";
 
-import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
+import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, type PapelNoAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
 import { useState, type ReactNode } from "react";
 import { IconeCalendario } from "@/components/ui/icones";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
@@ -65,7 +65,7 @@ export function AgendamentoNaConversaApresentacao({ resumo, rodape, aoVer }: { r
 }
 
 /** O card com o detalhe: "Ver agendamento" abre a folha do lado de quem está vendo. */
-export function AgendamentoNaConversa({ resumo, papel, rodape }: { resumo: ResumoAgendamentoNaConversa; papel: "cliente" | "profissional"; rodape?: ReactNode }) {
+export function AgendamentoNaConversa({ resumo, papel, rodape }: { resumo: ResumoAgendamentoNaConversa; papel: PapelNoAgendamento; rodape?: ReactNode }) {
   const [aberto, setAberto] = useState(false);
   return (
     <>

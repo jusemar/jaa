@@ -23,6 +23,8 @@ export const resumoAgendamentoNaConversaSchema = z
     hora: z.string(),
     duracaoMinutos: z.number().int(),
     precoCentavos: z.number().int(),
+    // Marcado por uma EMPRESA (vínculo profissional ↔ empresa): na conversa, o outro lado é a empresa.
+    viaEmpresa: z.boolean().optional(),
   })
   .strict();
 
@@ -44,6 +46,9 @@ export const tituloCardAgendamento = (status: StatusAgendamento): string => TITU
 /** "20/10 às 10:00". */
 export const quandoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, "data" | "hora">): string => `${resumo.data.slice(8, 10)}/${resumo.data.slice(5, 7)} às ${resumo.hora}`;
 
-/** De que lado do agendamento quem vê o card está: o cliente dele, ou (o outro participante) o profissional. */
-export const papelNoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, "clienteIdentidadeId">, identidadeAtualId: string): "cliente" | "profissional" =>
-  resumo.clienteIdentidadeId === identidadeAtualId ? "cliente" : "profissional";
+/**
+ * De que lado do agendamento quem vê o card está: o cliente dele, ou o outro participante — o profissional,
+ * ou a EMPRESA quando o atendimento foi marcado por ela (a conversa é entre o cliente e a empresa).
+ */
+export const papelNoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, "clienteIdentidadeId" | "viaEmpresa">, identidadeAtualId: string): "cliente" | "profissional" | "empresa" =>
+  resumo.clienteIdentidadeId === identidadeAtualId ? "cliente" : resumo.viaEmpresa ? "empresa" : "profissional";

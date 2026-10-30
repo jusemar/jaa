@@ -84,7 +84,7 @@ async function avisos(pessoa: Pessoa): Promise<{ itens: Notificacao[]; naoLidas:
   return paginaNotificacoesSchema.parse(resposta.corpo);
 }
 const doAgendamento = async (pessoa: Pessoa, agendamentoId: string, tipo?: Notificacao["tipo"]) =>
-  (await avisos(pessoa)).itens.filter((aviso) => aviso.agendamento.id === agendamentoId && (!tipo || aviso.tipo === tipo));
+  (await avisos(pessoa)).itens.filter((aviso) => aviso.agendamento!.id === agendamentoId && (!tipo || aviso.tipo === tipo));
 const lembretes = (agora: Date) => processarLembretes({ banco: ctx.banco, eventosMensagens: ctx.eventosMensagens }, agora);
 const dataBr = (data: string) => `${data.slice(8, 10)}/${data.slice(5, 7)}`;
 const avisosPublicados = () => eventos.filter((evento) => evento.tipo === "notificacao-jaa");
@@ -149,7 +149,7 @@ describe("avisos de eventos do agendamento", () => {
     const doBeto = await doAgendamento(beto, agendamento.id, "agendamento_cancelado");
     assert.equal(doBeto.length, 1);
     assert.equal(doBeto[0]?.texto, `Corte com Lia de ${dataBr(proximaTerca())} às 11:00 foi cancelado.`);
-    assert.deepEqual(doBeto[0]?.agendamento.papel, "cliente");
+    assert.deepEqual(doBeto[0]?.agendamento?.papel, "cliente");
     assert.equal((await doAgendamento(lia, agendamento.id, "agendamento_cancelado")).length, 0);
   });
 
@@ -206,7 +206,7 @@ describe("lembretes antes do atendimento", () => {
 
     const doBeto = await doAgendamento(beto, agendamento.id, "agendamento_lembrete");
     assert.deepEqual(doBeto.map((aviso) => aviso.texto).sort(), [`Corte com Lia — ${dataBr(proximaTerca(1))} às 09:00. Falta 1 hora.`, `Corte com Lia — ${dataBr(proximaTerca(1))} às 09:00. Faltam 24 horas.`].sort());
-    assert.ok(doBeto.every((aviso) => aviso.titulo === "Lembrete de atendimento" && aviso.agendamento.papel === "cliente"));
+    assert.ok(doBeto.every((aviso) => aviso.titulo === "Lembrete de atendimento" && aviso.agendamento!.papel === "cliente"));
     assert.equal((await doAgendamento(lia, agendamento.id, "agendamento_lembrete")).length, 0, "profissional não recebe lembrete");
     // Lembrete não é mensagem: nada novo na conversa.
     const conversaDepois = await ctx.banco.select({ total: count() }).from(mensagens).where(eq(mensagens.agendamentoId, agendamento.id));
@@ -243,7 +243,7 @@ describe("lembretes antes do atendimento", () => {
     await ctx.banco.update(agendamentos).set({ status: "nao_compareceu" }).where(eq(agendamentos.id, faltou));
     for (const momento of [inicio.getTime() - 1439 * MINUTO, inicio.getTime() - 59 * MINUTO, instante("15:00", proximaTerca(1)).getTime() - 59 * MINUTO, instante("16:00", proximaTerca(1)).getTime() - 59 * MINUTO]) {
       const criados = await lembretes(new Date(momento));
-      assert.equal(criados.filter((n) => [cancelado.id, concluido, faltou].includes(n.agendamentoId)).length, 0);
+      assert.equal(criados.filter((n) => [cancelado.id, concluido, faltou].includes(n.agendamentoId ?? "")).length, 0);
     }
   });
 

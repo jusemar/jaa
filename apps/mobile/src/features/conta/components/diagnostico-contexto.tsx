@@ -24,6 +24,8 @@ function textoResumo(capacidade: CapacidadeConta): string {
       return `próximos agendamentos: ${capacidade.resumo.proximos}`;
     case "agenda":
       return `identidade: ${capacidade.identidadeId} · próximos agendamentos: ${capacidade.resumo.proximos}`;
+    case "vinculo_profissional":
+      return `vínculos ativos: ${capacidade.resumo.ativos} · em negociação: ${capacidade.resumo.emNegociacao}`;
   }
 }
 

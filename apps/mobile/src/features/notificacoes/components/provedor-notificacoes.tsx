@@ -1,4 +1,4 @@
-import { EVENTO_NOTIFICACAO_JAA, eventoNotificacaoJaaSchema } from "@jaa/contratos";
+import { EVENTO_NOTIFICACAO_EQUIPE, EVENTO_NOTIFICACAO_JAA, eventoNotificacaoJaaSchema } from "@jaa/contratos";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { obterClienteRealtime } from "@/lib/realtime/cliente-realtime";
@@ -36,10 +36,13 @@ export function ProvedorNotificacoes({ children }: { children: ReactNode }) {
     };
     const aoConectar = () => void recarregar();
     socket.on(EVENTO_NOTIFICACAO_JAA, aoChegar);
+    // Avisos de vínculo e do lado da empresa chegam num evento próprio (o APK 0.7.0 não o escuta).
+    socket.on(EVENTO_NOTIFICACAO_EQUIPE, aoChegar);
     socket.on("connect", aoConectar);
     void Promise.resolve().then(recarregar);
     return () => {
       socket.off(EVENTO_NOTIFICACAO_JAA, aoChegar);
+      socket.off(EVENTO_NOTIFICACAO_EQUIPE, aoChegar);
       socket.off("connect", aoConectar);
     };
   }, [identidadeId, recarregar]);

@@ -3,6 +3,7 @@ import { TelaAgenda, type SecaoAgenda } from "@/features/agenda/components/tela-
 import { TelaContatos } from "@/features/contatos/components/tela-contatos";
 import { useAbrirConversa } from "@/features/conversas/hooks/use-abrir-conversa";
 import { TelaEntrega } from "@/features/entregas/components/tela-entrega";
+import { TelaEquipe, TelaVinculos } from "@/features/equipe/components/telas-equipe";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { TelaLogisticaEmpresa } from "@/features/logistica/components/tela-logistica-empresa";
 import { TelaPedidosEmpresa } from "@/features/pedidos/components/tela-pedidos-empresa";
@@ -47,6 +48,10 @@ export function TelaDaArea({ area, secao }: { area: IdArea; secao?: string | und
       );
     case "logistica":
       return pessoa ? null : <TelaLogisticaEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} nomeEmpresa={ativa.nomeExibicao} aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />;
+    case "vinculos":
+      return pessoa ? <TelaVinculos /> : null;
+    case "equipe":
+      return pessoa || ativa.oficial ? null : <TelaEquipe key={ativa.empresa.id} empresaId={ativa.empresa.id} empresaIdentidadeId={ativa.identidadeId} />;
     case "perfil":
       // `key`: agindo como a empresa, "meu perfil" é o perfil DA EMPRESA.
       return (

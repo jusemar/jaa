@@ -3,6 +3,7 @@ import { useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Linking } from "react-native";
+import type { PapelNoAgendamento } from "@jaa/contratos";
 import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { listarConversas } from "@/features/conversas/lib/api-conversas";
 import { rotaDaConversa } from "@/features/conversas/lib/abrir-conversa";
@@ -33,7 +34,7 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
   const { operaveis, pessoal, ativa, selecionar } = useIdentidadeAtiva();
   const [permissao, setPermissao] = useState<SituacaoPermissao | null>(null);
   const [dispensado, setDispensado] = useState(true);
-  const [agendamento, setAgendamento] = useState<{ id: string; papel: "cliente" | "profissional" } | null>(null);
+  const [agendamento, setAgendamento] = useState<{ id: string; papel: PapelNoAgendamento } | null>(null);
   // Toque que chegou antes de as identidades estarem prontas: espera por elas.
   const toquePendente = useRef<unknown>(null);
   // App FECHADO aberto pelo toque: a resposta fica guardada pelo sistema até ser lida.
@@ -96,6 +97,16 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
       const dados = destino.dados;
       if (dados.evento === "agendamento") {
         setAgendamento({ id: dados.agendamentoId, papel: dados.papel });
+        return;
+      }
+      // Atendimento marcado pela equipe, visto pela EMPRESA (a identidade já foi trocada acima, se preciso).
+      if (dados.evento === "agendamento-equipe") {
+        setAgendamento({ id: dados.agendamentoId, papel: "empresa" });
+        return;
+      }
+      // Aviso de vínculo: a área do lado de quem recebeu (Equipe da empresa ou Empresas da pessoa).
+      if (dados.evento === "vinculo") {
+        router.navigate(dados.lado === "empresa" ? "/equipe" : "/vinculos");
         return;
       }
       /*

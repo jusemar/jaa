@@ -1,4 +1,5 @@
 import { TEXTO_RETENCAO_NOTIFICACOES, type Notificacao } from "@jaa/contratos";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,6 +19,7 @@ import { useNotificacoes } from "./provedor-notificacoes";
  * o servidor guarda as 20 mais novas por até 30 dias (sem paginação); a política fica no rodapé.
  */
 export function SinoAvisos() {
+  const router = useRouter();
   const avisos = useNotificacoes();
   const { top } = useSafeAreaInsets();
   const [aberta, setAberta] = useState(false);
@@ -76,7 +78,9 @@ export function SinoAvisos() {
                   accessibilityLabel={`${item.titulo}. ${item.texto}`}
                   onPress={() => {
                     setAberta(false);
-                    setAgendamento(item.agendamento);
+                    // Aviso de vínculo: a área do lado de quem recebeu (Equipe da empresa ou Empresas da pessoa).
+                    if (item.vinculo) router.navigate(item.vinculo.lado === "empresa" ? "/equipe" : "/vinculos");
+                    else setAgendamento(item.agendamento);
                   }}
                   style={({ pressed }) => [estilos.aviso, pressed && estilos.pressionado]}
                 >

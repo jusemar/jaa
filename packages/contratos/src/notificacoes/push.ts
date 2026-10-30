@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { papelNoAgendamentoSchema } from "../agendamentos/agendamento.ts";
+import { ladoVinculoSchema } from "../equipe/vinculo-profissional.ts";
 
 /*
  * PUSH no celular (Android agora; iOS previsto): o mesmo aviso que o realtime entrega com o app aberto,
@@ -94,6 +95,21 @@ export const dadosPushSchema = z.discriminatedUnion("evento", [
     identidadeId: z.uuid(),
     agendamentoId: z.uuid(),
     papel: papelNoAgendamentoSchema,
+  }),
+  // 0072: aviso de vínculo profissional ↔ empresa (proposta, aceite, recusa, encerramento).
+  z.object({
+    v: z.literal(1),
+    evento: z.literal("vinculo"),
+    identidadeId: z.uuid(),
+    vinculoId: z.uuid(),
+    lado: ladoVinculoSchema,
+  }),
+  // 0072: agendamento visto pelo lado da EMPRESA (marcado pela equipe dela).
+  z.object({
+    v: z.literal(1),
+    evento: z.literal("agendamento-equipe"),
+    identidadeId: z.uuid(),
+    agendamentoId: z.uuid(),
   }),
 ]);
 export type DadosPush = z.infer<typeof dadosPushSchema>;

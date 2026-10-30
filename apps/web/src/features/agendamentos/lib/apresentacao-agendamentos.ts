@@ -47,7 +47,7 @@ const dataHora = (iso: string, fuso: string) => {
   return `${data.slice(8, 10)}/${data.slice(5, 7)} às ${horarioLocal(instante, fuso).hora}`;
 };
 
-const PELO = { cliente: "pelo cliente", profissional: "pelo profissional" } as const;
+const PELO = { cliente: "pelo cliente", profissional: "pelo profissional", empresa: "pela empresa" } as const;
 
 /** Uma linha por evento: o que aconteceu, por qual lado e quando. */
 export function descreverEvento(evento: EventoHistoricoAgendamento, fuso: string): { titulo: string; quando: string } {

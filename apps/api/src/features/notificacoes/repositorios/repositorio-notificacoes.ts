@@ -1,6 +1,14 @@
 import type { Banco } from "@jaa/banco";
 import { notificacoes } from "@jaa/banco/schema";
-import { DIAS_RETENCAO_NOTIFICACOES, MAXIMO_NOTIFICACOES, type DadosNotificacaoAgendamento, type TipoNotificacao } from "@jaa/contratos";
+import {
+  DIAS_RETENCAO_NOTIFICACOES,
+  MAXIMO_NOTIFICACOES,
+  TIPOS_NOTIFICACAO_VINCULO,
+  type DadosNotificacaoAgendamento,
+  type DadosNotificacaoVinculo,
+  type TipoNotificacaoAgendamento,
+  type TipoNotificacaoVinculo,
+} from "@jaa/contratos";
 import { and, count, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 
 type Transacao = Parameters<Parameters<Banco["transaction"]>[0]>[0];
@@ -24,7 +32,7 @@ const dentroDoPrazo = gte(notificacoes.criadoEm, vencimento);
  */
 export async function inserirNotificacao(
   banco: Executor,
-  valores: { identidadeId: string; tipo: TipoNotificacao; agendamentoId: string; chave: string; dados: DadosNotificacaoAgendamento },
+  valores: { identidadeId: string; tipo: TipoNotificacaoAgendamento; agendamentoId: string; chave: string; dados: DadosNotificacaoAgendamento },
 ): Promise<NotificacaoRegistro | null> {
   const [linha] = await banco
     .insert(notificacoes)
@@ -34,6 +42,29 @@ export async function inserirNotificacao(
   if (linha) await manterRecentes(banco, linha.identidadeId);
   return linha ?? null;
 }
+
+/** O mesmo, para um aviso de VÍNCULO (a ocorrência é única por destinatário × vínculo × chave). */
+export async function inserirNotificacaoVinculo(
+  banco: Executor,
+  valores: { identidadeId: string; tipo: TipoNotificacaoVinculo; vinculoId: string; chave: string; dados: DadosNotificacaoVinculo },
+): Promise<NotificacaoRegistro | null> {
+  const [linha] = await banco
+    .insert(notificacoes)
+    .values(valores)
+    .onConflictDoNothing({ target: [notificacoes.identidadeId, notificacoes.vinculoId, notificacoes.chave], where: sql`${notificacoes.vinculoId} is not null` })
+    .returning();
+  if (linha) await manterRecentes(banco, linha.identidadeId);
+  return linha ?? null;
+}
+
+/*
+ * Avisos que só os apps a partir da 0072 sabem abrir: os de vínculo e os de agendamento do lado da EMPRESA.
+ * Sem `todos`, a lista e o contador são os de sempre (o app 0.7.0 nunca os vê).
+ */
+const paraAppsAntigos = sql`${notificacoes.tipo}::text not in (${sql.join(
+  TIPOS_NOTIFICACAO_VINCULO.map((tipo) => sql`${tipo}`),
+  sql`, `,
+)}) and coalesce(${notificacoes.dados} ->> 'papel', '') <> 'empresa'`;
 
 /**
  * Deixa o destinatário com no máximo 20, todas dentro dos 30 dias. A trava (por identidade, da
@@ -74,20 +105,20 @@ export async function aplicarRetencaoGeral(banco: Executor): Promise<number> {
 }
 
 /** Da mais nova para a mais antiga (a mesma ordem da retenção). Sempre só as da identidade e no prazo. */
-export function listarNotificacoes(banco: Executor, identidadeId: string, limite: number, antesDe?: string) {
+export function listarNotificacoes(banco: Executor, identidadeId: string, limite: number, antesDe?: string, todos = true) {
   return banco
     .select()
     .from(notificacoes)
-    .where(and(eq(notificacoes.identidadeId, identidadeId), dentroDoPrazo, antesDe ? lt(notificacoes.id, antesDe) : undefined))
+    .where(and(eq(notificacoes.identidadeId, identidadeId), dentroDoPrazo, antesDe ? lt(notificacoes.id, antesDe) : undefined, todos ? undefined : paraAppsAntigos))
     .orderBy(desc(notificacoes.criadoEm), desc(notificacoes.id))
     .limit(limite);
 }
 
-export async function contarNaoLidas(banco: Executor, identidadeId: string): Promise<number> {
+export async function contarNaoLidas(banco: Executor, identidadeId: string, todos = true): Promise<number> {
   const [linha] = await banco
     .select({ total: count() })
     .from(notificacoes)
-    .where(and(eq(notificacoes.identidadeId, identidadeId), isNull(notificacoes.lidaEm), dentroDoPrazo));
+    .where(and(eq(notificacoes.identidadeId, identidadeId), isNull(notificacoes.lidaEm), dentroDoPrazo, todos ? undefined : paraAppsAntigos));
   return linha?.total ?? 0;
 }
 

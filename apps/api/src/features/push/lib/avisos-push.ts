@@ -1,4 +1,4 @@
-import { canalPush, TEXTO_PUSH_NOVA_MENSAGEM, TITULO_PUSH_NOVA_MENSAGEM, type Notificacao } from "@jaa/contratos";
+import { canalPush, TEXTO_PUSH_NOVA_MENSAGEM, TITULO_PUSH_NOVA_MENSAGEM, type DadosPush, type Notificacao } from "@jaa/contratos";
 import type { NotificacaoNovaMensagem } from "../../mensagens/lib/eventos-mensagens.js";
 import type { AlvoPush } from "../repositorios/repositorio-dispositivos-push.js";
 import type { MensagemPush } from "./provedor-push.js";
@@ -21,11 +21,22 @@ export function avisoDeNovaMensagem(evento: NotificacaoNovaMensagem, alvo: AlvoP
   };
 }
 
+/*
+ * Para onde o toque leva. "agendamento" é o formato que o APK 0.7.0 conhece; o lado da EMPRESA e os avisos de
+ * VÍNCULO (0072) usam eventos novos, que o app antigo ignora em vez de abrir o lugar errado.
+ */
+function dadosDoToque(notificacao: Notificacao, identidadeId: string): DadosPush {
+  if (notificacao.vinculo) return { v: 1, evento: "vinculo", identidadeId, vinculoId: notificacao.vinculo.id, lado: notificacao.vinculo.lado };
+  if (!notificacao.agendamento) throw new Error("Aviso sem destino.");
+  if (notificacao.agendamento.papel === "empresa") return { v: 1, evento: "agendamento-equipe", identidadeId, agendamentoId: notificacao.agendamento.id };
+  return { v: 1, evento: "agendamento", identidadeId, agendamentoId: notificacao.agendamento.id, papel: notificacao.agendamento.papel };
+}
+
 export function avisoDeNotificacaoJaa(notificacao: Notificacao, alvo: AlvoPush): Aviso {
   return {
     titulo: notificacao.titulo,
     texto: notificacao.texto,
-    dados: { v: 1, evento: "agendamento", identidadeId: alvo.identidadeId, agendamentoId: notificacao.agendamento.id, papel: notificacao.agendamento.papel },
+    dados: dadosDoToque(notificacao, alvo.identidadeId),
     canal: canalPush("agendamentos", alvo.somAgendamentos),
     comSom: alvo.somAgendamentos,
   };

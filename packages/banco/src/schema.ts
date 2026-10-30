@@ -75,6 +75,9 @@ export * from "./tabelas/profissionais/servicos-oferecidos.js";
 export * from "./tabelas/profissionais/palavras-chave-perfil.js";
 export * from "./tabelas/profissionais/agenda.js";
 
+// Vínculo profissional ↔ empresa (equipe): propostas versionadas, ofertas e grade do vínculo.
+export * from "./tabelas/equipe/vinculos-profissionais.js";
+
 // Agendamento Jaa (reserva de horário de um serviço oferecido).
 export * from "./tabelas/agendamentos/agendamentos.js";
 export * from "./tabelas/notificacoes/notificacoes.js";
