@@ -4,6 +4,7 @@ import { DESCRICAO_MODELO_VINCULO, NOME_MODELO_VINCULO, type ModeloVinculo, type
 import { useState, type ReactNode } from "react";
 import { IconeLixeira, IconeMais } from "@/components/ui/icones";
 import { Aviso, Botao, CampoTextoLongo } from "@/components/ui/primitivos";
+import { SecaoFinanceiraDaProposta } from "@/features/financeiro/components/secao-financeira-da-proposta";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import {
   NOME_DIA_CURTO,
@@ -194,6 +195,13 @@ export function EditorProposta({
             ))}
         </ul>
       </section>
+
+      <SecaoFinanceiraDaProposta
+        rascunho={rascunho}
+        nomeDoServico={(servicoId) => servicos.find((servico) => servico.id === servicoId)?.nome ?? ""}
+        aoMudar={(financeiro) => setRascunho((atual) => ({ ...atual, financeiro }))}
+        aoMudarExcecao={(servicoId, excecao) => setRascunho((atual) => mudarOferta(atual, servicoId, { excecao }))}
+      />
 
       <CampoTextoLongo id="proposta-mensagem" rotulo="Mensagem (opcional)" value={rascunho.mensagem} maxLength={500} onChange={(evento) => setRascunho((atual) => ({ ...atual, mensagem: evento.target.value }))} />
 

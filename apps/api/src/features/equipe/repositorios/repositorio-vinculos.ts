@@ -1,6 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import {
   agendas,
+  condicoesFinanceirasProposta,
   empresas,
   identidades,
   periodosPropostaVinculo,
@@ -11,7 +12,7 @@ import {
   servicosProfissionais,
   vinculosProfissionais,
 } from "@jaa/banco/schema";
-import { FUSO_HORARIO_PADRAO, type LadoVinculo, type ModeloVinculo, type PeriodoAtendimento, type StatusPropostaVinculo, type StatusVinculo } from "@jaa/contratos";
+import { FUSO_HORARIO_PADRAO, type CondicoesFinanceiras, type LadoVinculo, type ModeloVinculo, type PeriodoAtendimento, type RegraComissao, type StatusPropostaVinculo, type StatusVinculo, type TipoComissao } from "@jaa/contratos";
 import { and, asc, desc, eq, inArray, max, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -26,6 +27,19 @@ export type Executor = Banco | Transacao;
 
 export type VinculoRegistro = typeof vinculosProfissionais.$inferSelect;
 export type PropostaRegistro = typeof propostasVinculo.$inferSelect;
+
+/** A regra de comissão guardada em colunas de volta ao formato do contrato (o banco já garante a coerência). */
+export function regraDasColunas(tipo: TipoComissao, percentualBp: number | null, fixaCentavos: number | null): RegraComissao {
+  if (tipo === "percentual") return { tipo, percentualBp: percentualBp ?? 0 };
+  if (tipo === "fixo") return { tipo, valorCentavos: fixaCentavos ?? 0 };
+  return { tipo };
+}
+
+const colunasDaRegra = (regra: RegraComissao | null | undefined) => ({
+  comissaoTipo: regra?.tipo ?? null,
+  comissaoPercentualBp: regra?.tipo === "percentual" ? regra.percentualBp : null,
+  comissaoFixaCentavos: regra?.tipo === "fixo" ? regra.valorCentavos : null,
+});
 
 const horaCurta = (hora: string) => (hora.startsWith("24:") ? "24:00" : hora.slice(0, 5));
 
@@ -132,8 +146,9 @@ export async function inserirProposta(
     operadorUsuarioId: string;
     modelo: ModeloVinculo;
     mensagem: string | null;
-    servicos: ReadonlyArray<{ servicoOferecidoId: string; servicoAgendaId: string; origem: LadoVinculo; precoCentavos: number; duracaoMinutos: number }>;
+    servicos: ReadonlyArray<{ servicoOferecidoId: string; servicoAgendaId: string; origem: LadoVinculo; precoCentavos: number; duracaoMinutos: number; comissao?: RegraComissao | null | undefined }>;
     periodos: readonly PeriodoAtendimento[];
+    financeiro: CondicoesFinanceiras | null;
   },
 ): Promise<string> {
   // A versão é a seguinte do vínculo (a linha do vínculo está travada por quem chama).
@@ -151,7 +166,23 @@ export async function inserirProposta(
     })
     .returning({ id: propostasVinculo.id });
   if (!proposta) throw new Error("Proposta não criada.");
-  await transacao.insert(servicosPropostaVinculo).values(dados.servicos.map((servico) => ({ ...servico, propostaId: proposta.id, vinculoId: dados.vinculoId })));
+  await transacao.insert(servicosPropostaVinculo).values(
+    dados.servicos.map(({ comissao, ...servico }) => ({ ...servico, ...colunasDaRegra(comissao), propostaId: proposta.id, vinculoId: dados.vinculoId })),
+  );
+  if (dados.financeiro) {
+    const { comissao, recebedor, desconto, periodicidade } = dados.financeiro;
+    const regra = colunasDaRegra(comissao);
+    await transacao.insert(condicoesFinanceirasProposta).values({
+      propostaId: proposta.id,
+      comissaoTipo: comissao.tipo,
+      comissaoPercentualBp: regra.comissaoPercentualBp,
+      comissaoFixaCentavos: regra.comissaoFixaCentavos,
+      recebedor,
+      descontoQuem: desconto.quem,
+      descontoLimiteBp: desconto.limitePercentualBp,
+      periodicidade,
+    });
+  }
   if (dados.periodos.length > 0) {
     await transacao.insert(periodosPropostaVinculo).values(dados.periodos.map((periodo) => ({ propostaId: proposta.id, diaSemana: periodo.diaSemana, inicio: periodo.inicio, fim: periodo.fim })));
   }
@@ -177,6 +208,30 @@ export async function responderProposta(
     .where(and(eq(propostasVinculo.id, propostaId), eq(propostasVinculo.status, "pendente")));
 }
 
+export function condicoesDaLinha(linha: typeof condicoesFinanceirasProposta.$inferSelect | null): CondicoesFinanceiras | null {
+  if (!linha) return null;
+  return {
+    comissao: regraDasColunas(linha.comissaoTipo, linha.comissaoPercentualBp, linha.comissaoFixaCentavos),
+    recebedor: linha.recebedor,
+    desconto: { quem: linha.descontoQuem, limitePercentualBp: linha.descontoLimiteBp },
+    periodicidade: linha.periodicidade,
+  };
+}
+
+/** As condições financeiras de uma versão e as exceções por serviço de base (o que uma proposta nova herda). */
+export async function condicoesFinanceirasDaProposta(banco: Executor, propostaId: string) {
+  const [[linha], excecoes] = await Promise.all([
+    banco.select().from(condicoesFinanceirasProposta).where(eq(condicoesFinanceirasProposta.propostaId, propostaId)),
+    banco
+      .select({ servicoId: servicosPropostaVinculo.servicoOferecidoId, tipo: servicosPropostaVinculo.comissaoTipo, percentualBp: servicosPropostaVinculo.comissaoPercentualBp, fixaCentavos: servicosPropostaVinculo.comissaoFixaCentavos })
+      .from(servicosPropostaVinculo)
+      .where(eq(servicosPropostaVinculo.propostaId, propostaId)),
+  ]);
+  const porServico = new Map<string, RegraComissao>();
+  for (const excecao of excecoes) if (excecao.tipo) porServico.set(excecao.servicoId, regraDasColunas(excecao.tipo, excecao.percentualBp, excecao.fixaCentavos));
+  return { condicoes: condicoesDaLinha(linha ?? null), excecoes: porServico };
+}
+
 /** As propostas dos vínculos (com ofertas e grade), da mais nova para a mais antiga. Três consultas para a lista inteira. */
 export async function listarPropostasDosVinculos(banco: Executor, vinculoIds: string[]) {
   if (vinculoIds.length === 0) return [];
@@ -187,7 +242,7 @@ export async function listarPropostasDosVinculos(banco: Executor, vinculoIds: st
     .orderBy(desc(propostasVinculo.versao));
   const ids = propostas.map((proposta) => proposta.id);
   if (ids.length === 0) return [];
-  const [ofertas, periodos] = await Promise.all([
+  const [ofertas, periodos, financeiros] = await Promise.all([
     banco
       .select({
         id: servicosPropostaVinculo.id,
@@ -198,6 +253,9 @@ export async function listarPropostasDosVinculos(banco: Executor, vinculoIds: st
         origem: servicosPropostaVinculo.origem,
         precoCentavos: servicosPropostaVinculo.precoCentavos,
         duracaoMinutos: servicosPropostaVinculo.duracaoMinutos,
+        comissaoTipo: servicosPropostaVinculo.comissaoTipo,
+        comissaoPercentualBp: servicosPropostaVinculo.comissaoPercentualBp,
+        comissaoFixaCentavos: servicosPropostaVinculo.comissaoFixaCentavos,
       })
       .from(servicosPropostaVinculo)
       .innerJoin(servicosOferecidos, eq(servicosOferecidos.id, servicosPropostaVinculo.servicoOferecidoId))
@@ -208,10 +266,17 @@ export async function listarPropostasDosVinculos(banco: Executor, vinculoIds: st
       .from(periodosPropostaVinculo)
       .where(inArray(periodosPropostaVinculo.propostaId, ids))
       .orderBy(asc(periodosPropostaVinculo.diaSemana), asc(periodosPropostaVinculo.inicio)),
+    banco.select().from(condicoesFinanceirasProposta).where(inArray(condicoesFinanceirasProposta.propostaId, ids)),
   ]);
   return propostas.map((proposta) => ({
     proposta,
-    servicos: ofertas.filter((oferta) => oferta.propostaId === proposta.id).map(({ propostaId: _proposta, ...oferta }) => oferta),
+    financeiro: condicoesDaLinha(financeiros.find((linha) => linha.propostaId === proposta.id) ?? null),
+    servicos: ofertas
+      .filter((oferta) => oferta.propostaId === proposta.id)
+      .map(({ propostaId: _proposta, comissaoTipo, comissaoPercentualBp, comissaoFixaCentavos, ...oferta }) => ({
+        ...oferta,
+        comissao: comissaoTipo ? regraDasColunas(comissaoTipo, comissaoPercentualBp, comissaoFixaCentavos) : null,
+      })),
     periodos: periodos
       .filter((periodo) => periodo.propostaId === proposta.id)
       .map((periodo) => ({ diaSemana: periodo.diaSemana, inicio: horaCurta(periodo.inicio), fim: horaCurta(periodo.fim) })),

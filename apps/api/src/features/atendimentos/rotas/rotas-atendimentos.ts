@@ -75,6 +75,8 @@ function concluirGestao(resposta: FastifyReply, resultado: ResultadoGestao) {
       return responder(resposta, 409, { codigo: "FORA_DA_JANELA_DE_CHEGADA", mensagem: "Avise que chegou perto do horário do atendimento." });
     case "risco":
       return responder(resposta, 409, { codigo: "ENCAIXE_COM_RISCO", mensagem: AVISO_ENCAIXE_COM_RISCO });
+    case "recusado":
+      return responder(resposta, 409, { codigo: resultado.codigo, mensagem: resultado.mensagem });
   }
 }
 

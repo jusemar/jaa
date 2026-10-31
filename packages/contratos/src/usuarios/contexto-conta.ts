@@ -78,8 +78,8 @@ export const capacidadeAgendaSchema = z.object({
 
 /*
  * VÍNCULO PROFISSIONAL ↔ EMPRESA (0072): a pessoa atende (ou está negociando atender) por empresas. Ativa =
- * pelo menos um vínculo ativo; pendente = só negociações em aberto; sem nenhum em aberto = ausente. É só o
- * que faz a área "Empresas" aparecer — a API autoriza cada chamada.
+ * pelo menos um vínculo ativo; pendente = só negociações em aberto, ou só vínculos encerrados que ainda têm conta
+ * entre as partes (0074); sem nada disso = ausente. É só o que faz a área "Empresas" aparecer — a API autoriza cada chamada.
  */
 export const capacidadeVinculoProfissionalSchema = z.object({
   tipo: z.literal("vinculo_profissional"),

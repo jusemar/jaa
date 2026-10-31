@@ -1,4 +1,4 @@
-import { AVISO_ENCAIXE_COM_RISCO, ROTULO_STATUS_AGENDAMENTO, formatarDuracaoMinutos, instanteDoHorarioLocal, minutosDoDia, rotuloData, type Agendamento, type DetalheAgendamento, type HistoricoCliente, type ObservacaoInterna, type PapelNoAgendamento } from "@jaa/contratos";
+import { AVISO_ENCAIXE_COM_RISCO, ROTULO_STATUS_AGENDAMENTO, formatarDuracaoMinutos, instanteDoHorarioLocal, minutosDoDia, rotuloData, type Agendamento, type DetalheAgendamento, type FormaPagamentoCliente, type HistoricoCliente, type ObservacaoInterna, type PapelNoAgendamento } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Switch, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
@@ -8,12 +8,13 @@ import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { buscarAgenda } from "@/features/agenda/lib/api-agenda";
 import { buscarEquipePublica } from "@/features/equipe/lib/api-equipe";
-import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
+import { FinanceiroDoAtendimento, PainelConcluir, PainelDesconto } from "@/features/financeiro/components/financeiro-do-atendimento";
+import { formatarPrecoCentavos, interpretarPrecoDigitado } from "@/features/produtos/lib/precos";
 import type { RespostaApi } from "@/lib/api";
 import { adicionarExtra, adicionarObservacao, antecipar, avisarAtraso, avisarQueCheguei, historicoDoCliente, iniciarAtendimento, listarObservacoes, portaDoPapel, registrarChegada, responderExtra, responderOferta, trocarProfissional, type Porta } from "../lib/api-atendimentos";
 import { ROTULO_ACAO_PRINCIPAL, acaoPrincipal, horaValida, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "../lib/apresentacao-atendimento";
 
-type Painel = "extra" | "antecipar" | "trocar" | "observacoes" | "historico";
+type Painel = "extra" | "antecipar" | "trocar" | "observacoes" | "historico" | "desconto" | "concluir";
 type Resultado = RespostaApi<DetalheAgendamento>;
 
 /** A próxima ação do dia, de um toque. `concluir` sai pela rota antiga de sempre. */
@@ -26,7 +27,7 @@ export function executarAcaoPrincipal(acao: AcaoPrincipal, papel: PapelNoAgendam
 }
 
 /** A OPERAÇÃO dentro do detalhe (a mesma da Web): etapa, UMA ação principal e, sob "Mais opções", o eventual. */
-export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, aoAgendarRetorno }: { papel: PapelNoAgendamento; agendamento: Agendamento; adotar: (novo: DetalheAgendamento) => void; concluir: () => Promise<Resultado>; aoAgendarRetorno: () => void }) {
+export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, aoAgendarRetorno }: { papel: PapelNoAgendamento; agendamento: Agendamento; adotar: (novo: DetalheAgendamento) => void; concluir: (formaPagamento?: FormaPagamentoCliente) => Promise<Resultado>; aoAgendarRetorno: () => void }) {
   const [ocupado, setOcupado] = useState(false);
   const [painel, setPainel] = useState<Painel | null>(null);
   const [mais, setMais] = useState(false);
@@ -50,13 +51,20 @@ export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, ao
 
   if (painel) {
     const fechar = () => setPainel(null);
+    // Feito: fecha o painel e mostra o atendimento atualizado.
+    const aoFeito = (novo: DetalheAgendamento) => {
+      setPainel(null);
+      adotar(novo);
+    };
     return (
       <View style={estilos.painel}>
-        {painel === "extra" && <PainelExtra papel={papel} agendamento={agendamento} aoFeito={adotar} aoFechar={fechar} />}
-        {painel === "antecipar" && <PainelAntecipar porta={porta} agendamento={agendamento} aoFeito={adotar} aoFechar={fechar} />}
-        {painel === "trocar" && <PainelTrocar agendamento={agendamento} aoFeito={adotar} aoFechar={fechar} />}
+        {painel === "extra" && <PainelExtra papel={papel} agendamento={agendamento} aoFeito={aoFeito} aoFechar={fechar} />}
+        {painel === "antecipar" && <PainelAntecipar porta={porta} agendamento={agendamento} aoFeito={aoFeito} aoFechar={fechar} />}
+        {painel === "trocar" && <PainelTrocar agendamento={agendamento} aoFeito={aoFeito} aoFechar={fechar} />}
         {painel === "observacoes" && <PainelObservacoes porta={porta} agendamentoId={agendamento.id} aoFechar={fechar} />}
         {painel === "historico" && <PainelHistorico porta={porta} clienteId={agendamento.cliente.identidadeId} aoFechar={fechar} />}
+        {painel === "desconto" && <PainelDesconto porta={porta} agendamento={agendamento} aoFeito={aoFeito} aoFechar={fechar} />}
+        {painel === "concluir" && <PainelConcluir agendamento={agendamento} concluir={concluir} aoFeito={aoFeito} aoFechar={fechar} />}
       </View>
     );
   }
@@ -121,9 +129,11 @@ export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, ao
         </View>
       )}
 
+      <FinanceiroDoAtendimento porta={porta} papel={papel} agendamento={agendamento} ocupado={ocupado} executar={executar} />
+
       {operacao.motivoCancelamento && <Texto cor="conteudoSuave">Motivo: {operacao.motivoCancelamento}</Texto>}
 
-      {principal && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[principal]} carregando={ocupado} onPress={() => void executar(executarAcaoPrincipal(principal, papel, agendamento.id, concluir))} />}
+      {principal && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[principal]} carregando={ocupado} onPress={() => (principal === "concluir" && operacao.financeiro ? setPainel("concluir") : void executar(executarAcaoPrincipal(principal, papel, agendamento.id, () => concluir())))} />}
       {operacao.acoes.includes("agendar_retorno") && <Botao rotulo="Agendar retorno" aparencia="secundario" onPress={aoAgendarRetorno} />}
 
       {!cliente && (
@@ -136,6 +146,7 @@ export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, ao
           {mais && (
             <View style={estilos.linha}>
               {operacao.acoes.includes("servico_extra") && <Botao rotulo="Serviço extra" aparencia="secundario" compacto onPress={() => setPainel("extra")} />}
+              {operacao.financeiro?.podeConcederDesconto && <Botao rotulo="Desconto" aparencia="secundario" compacto onPress={() => setPainel("desconto")} />}
               {operacao.acoes.includes("antecipar") && <Botao rotulo="Antecipar" aparencia="secundario" compacto onPress={() => setPainel("antecipar")} />}
               {operacao.acoes.includes("trocar_profissional") && <Botao rotulo="Trocar profissional" aparencia="secundario" compacto onPress={() => setPainel("trocar")} />}
               {agendamento.status === "confirmado" && operacao.etapa !== "em_atendimento" && <Botao rotulo="Avisar atraso" aparencia="secundario" compacto disabled={ocupado} onPress={() => void executar(avisarAtraso(porta, agendamento.id))} />}
@@ -186,8 +197,8 @@ function PainelExtra({ papel, agendamento, aoFeito, aoFechar }: { papel: PapelNo
 
   async function enviar(autorizacao: "presencial" | "pedir") {
     if (!escolhida) return;
-    const reais = valor.trim() ? Math.round(Number(valor.replace(",", ".")) * 100) : null;
-    if (reais !== null && (!Number.isFinite(reais) || reais < 1)) return setErro("Informe um valor válido.");
+    const reais = valor.trim() ? interpretarPrecoDigitado(valor) : null;
+    if (valor.trim() && (reais === null || reais < 1)) return setErro("Informe um valor válido.");
     setOcupado(true);
     setErro(null);
     const resposta = await adicionarExtra(porta, agendamento.id, { servicoId: escolhida.id, autorizacao, ...(reais ? { precoCentavos: reais } : {}), ...(risco ? { aceitarRisco: true } : {}) });

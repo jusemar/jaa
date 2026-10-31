@@ -129,6 +129,17 @@ export const codigoErroApiSchema = z.enum([
   // Bloqueio de comunicação entre pessoas.
   "COMUNICACAO_BLOQUEADA",
   "BLOQUEIO_INVALIDO",
+  // Financeiro entre empresa e profissional (0074).
+  "VINCULO_SEM_CONDICOES_FINANCEIRAS",
+  "DESCONTO_NAO_PERMITIDO",
+  "DESCONTO_JA_EXISTE",
+  "DESCONTO_INVALIDO",
+  "SEM_SALDO_PENDENTE",
+  "ACERTO_MAIOR_QUE_O_SALDO",
+  "AJUSTE_NAO_PERMITIDO",
+  "ESTORNO_INVALIDO",
+  "LANCAMENTO_NAO_ENCONTRADO",
+  "DEMONSTRATIVO_NAO_ENCONTRADO",
 ]);
 
 export type CodigoErroApi = z.infer<typeof codigoErroApiSchema>;

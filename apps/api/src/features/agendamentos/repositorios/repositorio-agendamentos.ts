@@ -100,6 +100,20 @@ const colunasComPartes = {
     left join identidades destino on destino.id = vinculo_destino.profissional_identidade_id
     where oferta.agendamento_id = ${agendamentos.id} and oferta.situacao = 'pendente'
   )`,
+  // O desconto em aberto ou valendo, as regras vigentes e o que ficou registrado na conclusão.
+  descontoAtivo: sql<DescontoLido | null>`(
+    select json_build_object('id', d.id, 'situacao', d.situacao, 'valorCentavos', d.valor_centavos, 'por', d.autor_lado, 'aprovadoPor', d.respondido_por_lado, 'em', d.criado_em, 'motivo', d.motivo)
+    from descontos_atendimento d where d.agendamento_id = ${agendamentos.id} and d.situacao in ('pendente', 'aplicado')
+  )`,
+  regrasDesconto: sql<RegrasDescontoLidas | null>`(
+    select json_build_object('quem', c.desconto_quem, 'limiteBp', c.desconto_limite_bp)
+    from vinculos_profissionais v join condicoes_financeiras_proposta c on c.proposta_id = v.proposta_vigente_id
+    where v.id = ${agendamentos.vinculoId}
+  )`,
+  pagamentoRegistrado: sql<PagamentoLido | null>`(
+    select json_build_object('descontoCentavos', s.desconto_centavos, 'cobradoCentavos', s.cobrado_centavos, 'formaPagamento', s.forma_pagamento)
+    from snapshots_financeiros_atendimento s where s.agendamento_id = ${agendamentos.id}
+  )`,
   profissionalOriginalNome: sql<string | null>`(select original.nome_exibicao from identidades original where original.id = ${agendamentos.profissionalOriginalId})`,
   // "Agendar retorno" pela empresa: a oferta VIGENTE do mesmo serviço, com este profissional (se ainda há).
   ofertaRetornoId: sql<string | null>`(
@@ -112,6 +126,9 @@ const colunasComPartes = {
 };
 
 export type ExtraLido = { id: string; nome: string; precoCentavos: number; duracaoMinutos: number; situacao: "pendente" | "autorizado" | "recusado"; autorizacao: "jaaa" | "presencial" | null };
+export type DescontoLido = { id: string; situacao: "pendente" | "aplicado"; valorCentavos: number; por: "empresa" | "profissional"; aprovadoPor: "empresa" | "profissional" | null; em: string; motivo: string | null };
+export type RegrasDescontoLidas = { quem: "empresa" | "profissional" | "ambos"; limiteBp: number };
+export type PagamentoLido = { descontoCentavos: number; cobradoCentavos: number; formaPagamento: "dinheiro" | "pix" | "debito" | "credito" | "outro" | null };
 export type OfertaLida = { id: string; tipo: "antecipar" | "trocar_profissional"; novoInicio: string | null; profissionalNome: string | null };
 
 // O prestador é a identidade dona da AGENDA do agendamento (a mesma do perfil: o banco confere).

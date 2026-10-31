@@ -147,7 +147,7 @@ export const agendamentos = pgTable(
 
 // O que aconteceu com o agendamento. `confirmado` = nasceu (confirmação automática).
 // `chegou` em diante (0073): a operação do dia; a etapa do atendimento é DERIVADA destes fatos.
-export const eventoAgendamento = pgEnum("evento_agendamento", ["confirmado", "reagendado", "cancelado", "concluido", "nao_compareceu", "chegou", "iniciado", "servico_extra", "profissional_trocado", "risco_aceito"]);
+export const eventoAgendamento = pgEnum("evento_agendamento", ["confirmado", "reagendado", "cancelado", "concluido", "nao_compareceu", "chegou", "iniciado", "servico_extra", "profissional_trocado", "risco_aceito", "desconto_aplicado"]);
 
 /**
  * HISTÓRICO do agendamento: um evento por mudança, só ACRESCENTADO (o trigger

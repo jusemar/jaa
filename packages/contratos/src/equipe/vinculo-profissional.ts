@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { condicoesFinanceirasSchema, regraComissaoSchema } from "../financeiro/regras.ts";
 import { nomeUsuarioSchema } from "../identidades/identidade-pessoal.ts";
 import { precoCentavosSchema } from "../produtos/produto.ts";
 import { MAXIMO_PERIODOS_POR_SERVICO, periodoAtendimentoSchema, periodosSeSobrepoem, type PeriodoAtendimento } from "../profissionais/horarios-atendimento.ts";
@@ -23,8 +24,8 @@ import { duracaoServicoMinutosSchema } from "../profissionais/servicos-oferecido
  * - `negociado`: qualquer lado propõe, com serviços de qualquer um dos dois.
  * O outro lado sempre pode aceitar, recusar ou contrapropor (inclusive em outro modelo que ele possa propor).
  *
- * COMISSÃO não existe nesta fase. Quando existir, será filha da PROPOSTA (percentual, fixo, nenhuma,
- * aluguel de espaço) e copiada para o agendamento como snapshot — sem mudar este contrato.
+ * CONDIÇÕES FINANCEIRAS (0074) são filhas da PROPOSTA: comissão padrão + exceção por serviço, quem recebe do
+ * cliente, quem concede desconto e a referência de acerto. Mesma negociação, mesmo aceite: valem para frente.
  */
 
 export const LADOS_VINCULO = ["empresa", "profissional"] as const;
@@ -103,7 +104,13 @@ export const mensagemPropostaSchema = textoLivre(LIMITES_VINCULO.mensagemMaxima,
 
 /** Um serviço oferecido NO vínculo: um serviço que já existe (da empresa ou do profissional) com preço e duração efetivos. */
 export const ofertaPropostaEntradaSchema = z
-  .object({ servicoId: z.uuid(), precoCentavos: precoCentavosSchema, duracaoMinutos: duracaoServicoMinutosSchema })
+  .object({
+    servicoId: z.uuid(),
+    precoCentavos: precoCentavosSchema,
+    duracaoMinutos: duracaoServicoMinutosSchema,
+    // EXCEÇÃO deste serviço: prevalece sobre a regra padrão da proposta.
+    comissao: regraComissaoSchema.optional(),
+  })
   .strict();
 
 export type OfertaPropostaEntrada = z.infer<typeof ofertaPropostaEntradaSchema>;
@@ -124,6 +131,8 @@ const condicoesFormato = {
   // Horas LOCAIS da agenda da empresa. Grade vazia = combinado sem horário (ninguém agenda).
   periodos: periodosDoVinculoSchema,
   mensagem: mensagemPropostaSchema.optional(),
+  // Ausente: a proposta herda as condições financeiras vigentes (ou segue sem elas, se nunca houve).
+  financeiro: condicoesFinanceirasSchema.optional(),
 };
 
 /** A empresa convida pelo @usuario PÚBLICO de uma pessoa, já com a primeira proposta. */
@@ -160,6 +169,8 @@ export const servicoDaPropostaSchema = z
     origem: ladoVinculoSchema,
     precoCentavos: z.number().int(),
     duracaoMinutos: z.number().int(),
+    // Exceção de comissão deste serviço (null = vale a regra padrão da proposta).
+    comissao: regraComissaoSchema.nullable(),
   })
   .strict();
 
@@ -178,6 +189,8 @@ export const propostaVinculoSchema = z
     vigenteDesde: z.iso.datetime().nullable(),
     servicos: z.array(servicoDaPropostaSchema),
     periodos: z.array(periodoAtendimentoSchema),
+    // Null = esta versão não trata de dinheiro: atendimentos concluídos nela não geram lançamento.
+    financeiro: condicoesFinanceirasSchema.nullable(),
   })
   .strict();
 

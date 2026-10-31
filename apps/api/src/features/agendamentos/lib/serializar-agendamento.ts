@@ -2,6 +2,7 @@ import {
   EVENTOS_AGENDAMENTO,
   acoesOperacionais,
   acoesPermitidas,
+  ladoPodeConcederDesconto,
   dataLocalDoInstante,
   etapaDoAtendimento,
   limiteAlteracaoCliente,
@@ -27,6 +28,9 @@ const local = (instante: Date, fuso: string) => ({ data: dataLocalDoInstante(ins
 function operacaoDoAtendimento(linha: AgendamentoComPartes, papel: PapelNoAgendamento, agora: Date): OperacaoAtendimento {
   const { agendamento, extras, ofertaPendente } = linha;
   const etapa = etapaDoAtendimento(agendamento);
+  const totalCentavos = agendamento.precoCentavos + extras.filter((extra) => extra.situacao === "autorizado").reduce((total, extra) => total + extra.precoCentavos, 0);
+  const { descontoAtivo, regrasDesconto, pagamentoRegistrado } = linha;
+  const descontoAplicado = descontoAtivo?.situacao === "aplicado" ? descontoAtivo.valorCentavos : 0;
   const novo = ofertaPendente?.novoInicio ? local(new Date(ofertaPendente.novoInicio), agendamento.fusoHorario) : null;
   return {
     etapa,
@@ -43,11 +47,36 @@ function operacaoDoAtendimento(linha: AgendamentoComPartes, papel: PapelNoAgenda
     profissionalOriginal: linha.profissionalOriginalNome,
     motivoCancelamento: agendamento.motivoCancelamento,
     extras,
-    totalCentavos: agendamento.precoCentavos + extras.filter((extra) => extra.situacao === "autorizado").reduce((total, extra) => total + extra.precoCentavos, 0),
+    totalCentavos,
     ofertaPendente: ofertaPendente ? { id: ofertaPendente.id, tipo: ofertaPendente.tipo, novaData: novo?.data ?? null, novaHora: novo?.hora ?? null, profissionalNome: ofertaPendente.profissionalNome } : null,
     retornoDeId: agendamento.retornoDeId,
     // Só para quem administra e só depois de concluído: o que já vem preenchido em "Agendar retorno".
     retorno: papel !== "cliente" && etapa === "concluido" ? { ofertaId: linha.ofertaRetornoId, servicoId: agendamento.servicoOferecidoId, empresaId: linha.vinculo?.empresaId ?? null } : null,
+    // O que o cliente paga é dele também; o snapshot manda depois de concluído.
+    descontoCentavos: pagamentoRegistrado?.descontoCentavos ?? descontoAplicado,
+    cobradoCentavos: pagamentoRegistrado?.cobradoCentavos ?? Math.max(totalCentavos - descontoAplicado, 0),
+    formaPagamento: pagamentoRegistrado?.formaPagamento ?? null,
+    // Pedido de desconto e limites são entre empresa e profissional: o cliente nunca os recebe.
+    financeiro:
+      papel === "cliente" || !regrasDesconto
+        ? null
+        : {
+            podeConcederDesconto: agendamento.status === "confirmado" && !descontoAtivo && ladoPodeConcederDesconto(regrasDesconto.quem, papel),
+            limiteDescontoBp: regrasDesconto.limiteBp,
+            desconto: descontoAtivo
+              ? {
+                  id: descontoAtivo.id,
+                  situacao: descontoAtivo.situacao,
+                  valorCentavos: descontoAtivo.valorCentavos,
+                  por: descontoAtivo.por,
+                  aprovadoPor: descontoAtivo.aprovadoPor,
+                  em: new Date(descontoAtivo.em).toISOString(),
+                  motivo: descontoAtivo.motivo,
+                  podeResponder: agendamento.status === "confirmado" && descontoAtivo.situacao === "pendente" && descontoAtivo.por !== papel,
+                  podeRetirar: agendamento.status === "confirmado" && descontoAtivo.por === papel,
+                }
+              : null,
+          },
   };
 }
 

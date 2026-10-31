@@ -519,6 +519,13 @@
       "when": 1793354754950,
       "tag": "0073_gestao_de_atendimentos",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1793486878100,
+      "tag": "0074_comissoes_e_financeiro",
+      "breakpoints": true
     }
   ]
 }

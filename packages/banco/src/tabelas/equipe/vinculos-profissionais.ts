@@ -22,6 +22,8 @@ export const ladoVinculo = pgEnum("lado_vinculo", ["empresa", "profissional"]);
 export const modeloVinculo = pgEnum("modelo_vinculo", ["empresa", "profissional", "negociado"]);
 export const statusVinculoProfissional = pgEnum("status_vinculo_profissional", ["em_negociacao", "ativo", "recusado", "cancelado", "encerrado"]);
 export const statusPropostaVinculo = pgEnum("status_proposta_vinculo", ["pendente", "aceita", "recusada", "substituida", "retirada"]);
+// Comissão (0074): a regra padrão fica em `condicoes_financeiras_proposta` (tabelas/financeiro).
+export const tipoComissao = pgEnum("tipo_comissao", ["sem_comissao", "percentual", "fixo"]);
 
 export const vinculosProfissionais = pgTable(
   "vinculos_profissionais",
@@ -143,6 +145,10 @@ export const servicosPropostaVinculo = pgTable(
     origem: ladoVinculo().notNull(),
     precoCentavos: integer().notNull(),
     duracaoMinutos: integer().notNull(),
+    // EXCEÇÃO de comissão deste serviço (0074). Tudo nulo = vale a regra padrão da proposta.
+    comissaoTipo: tipoComissao(),
+    comissaoPercentualBp: integer(),
+    comissaoFixaCentavos: integer(),
   },
   (tabela) => [
     foreignKey({
@@ -161,6 +167,15 @@ export const servicosPropostaVinculo = pgTable(
     index("servicos_proposta_vinculo_servico_idx").on(tabela.servicoOferecidoId),
     check("servicos_proposta_vinculo_preco_positivo", sql`${tabela.precoCentavos} > 0`),
     check("servicos_proposta_vinculo_duracao_valida", sql`${tabela.duracaoMinutos} between 5 and 720`),
+    check(
+      "servicos_proposta_vinculo_comissao_coerente",
+      sql`case
+        when ${tabela.comissaoTipo} is null then ${tabela.comissaoPercentualBp} is null and ${tabela.comissaoFixaCentavos} is null
+        when ${tabela.comissaoTipo}::text = 'sem_comissao' then ${tabela.comissaoPercentualBp} is null and ${tabela.comissaoFixaCentavos} is null
+        when ${tabela.comissaoTipo}::text = 'percentual' then ${tabela.comissaoPercentualBp} between 1 and 10000 and ${tabela.comissaoFixaCentavos} is null
+        else ${tabela.comissaoPercentualBp} is null and ${tabela.comissaoFixaCentavos} > 0
+      end`,
+    ),
   ],
 );
 

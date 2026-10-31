@@ -11,7 +11,7 @@ import { abrirAgendarCliente, ouvirAgendamentoCriado } from "@/features/agendar/
 import { mudarAgendamento } from "@/features/agendamentos/lib/api-agendamentos";
 import { AcaoRapida } from "@/features/atendimentos/components/acao-rapida";
 import { executarAcaoPrincipal } from "@/features/atendimentos/components/operacao-do-atendimento";
-import { AVISO_DA_ACAO, ROTULO_ACAO_PRINCIPAL, acaoPrincipal, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { AVISO_DA_ACAO, ROTULO_ACAO_PRINCIPAL, acaoRapida, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { useAgendaDaIdentidade } from "../hooks/use-agenda-da-identidade";
 import { adicionarBloqueio, ativarAgenda, buscarAgendaDoDia, buscarResumoDoMes, removerBloqueio } from "../lib/api-agenda";
 import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
@@ -320,13 +320,13 @@ function VisaoDoDia({
             item.tipo === "agendamento" ? (
               <li key={item.agendamento.id}>
                 <LinhaAgendamento agendamento={item.agendamento} aoAbrir={() => setAbertoId(item.agendamento.id)} />
-                {acaoPrincipal(item.agendamento) && (
+                {acaoRapida(item.agendamento) && (
                   <div className="mt-1 flex justify-end">
                     <AcaoRapida
-                      rotulo={ROTULO_ACAO_PRINCIPAL[acaoPrincipal(item.agendamento) as AcaoPrincipal]}
+                      rotulo={ROTULO_ACAO_PRINCIPAL[acaoRapida(item.agendamento) as AcaoPrincipal]}
                       ocupado={false}
                       aoTocar={() => {
-                        const acao = acaoPrincipal(item.agendamento) as AcaoPrincipal;
+                        const acao = acaoRapida(item.agendamento) as AcaoPrincipal;
                         void executarAcaoPrincipal(acao, "profissional", item.agendamento.id, () => mudarAgendamento("profissional", item.agendamento.id, "concluir")).then((resposta) => {
                           if (!resposta.ok) return avisar.erro(resposta.mensagem);
                           avisar.sucesso(AVISO_DA_ACAO[acao]);

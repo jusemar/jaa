@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { vinculosProfissionais } from "@jaa/banco/schema";
+import { lancamentosFinanceiros, vinculosProfissionais } from "@jaa/banco/schema";
 import { and, count, eq, inArray } from "drizzle-orm";
 import {
   VERSAO_CONTEXTO_CONTA,
@@ -79,7 +79,8 @@ async function capacidadeAgenda(banco: Banco, identidadeId: string, agora: Date)
   return { tipo: "agenda", estado: agenda.ativa ? "ativa" : "inativa", identidadeId, resumo: { proximos } };
 }
 
-// Vínculos de atendimento com empresas (negociando ou ativos); só os finalizados (ou nenhum) = ausente.
+// Vínculos de atendimento com empresas (negociando ou ativos). Só os finalizados = ausente, exceto se houver conta
+// entre as partes: encerrar não apaga o financeiro, e a pessoa precisa continuar chegando nele (0074).
 async function capacidadeVinculoProfissional(banco: Banco, identidadePessoalId: string): Promise<CapacidadeConta | null> {
   const linhas = await banco
     .select({ status: vinculosProfissionais.status, total: count() })
@@ -88,7 +89,15 @@ async function capacidadeVinculoProfissional(banco: Banco, identidadePessoalId: 
     .groupBy(vinculosProfissionais.status);
   const ativos = linhas.find((linha) => linha.status === "ativo")?.total ?? 0;
   const emNegociacao = linhas.find((linha) => linha.status === "em_negociacao")?.total ?? 0;
-  if (ativos === 0 && emNegociacao === 0) return null;
+  if (ativos === 0 && emNegociacao === 0) {
+    const [comConta] = await banco
+      .select({ id: lancamentosFinanceiros.id })
+      .from(lancamentosFinanceiros)
+      .innerJoin(vinculosProfissionais, eq(vinculosProfissionais.id, lancamentosFinanceiros.vinculoId))
+      .where(eq(vinculosProfissionais.profissionalIdentidadeId, identidadePessoalId))
+      .limit(1);
+    if (!comConta) return null;
+  }
   return { tipo: "vinculo_profissional", estado: ativos > 0 ? "ativa" : "pendente", resumo: { ativos, emNegociacao } };
 }
 

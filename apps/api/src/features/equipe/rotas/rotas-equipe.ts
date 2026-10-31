@@ -121,6 +121,8 @@ function concluirGestao(resposta: FastifyReply, resultado: ResultadoGestao | Exc
       return responder(resposta, 409, { codigo: "FORA_DA_JANELA_DE_CHEGADA", mensagem: "Avise que chegou perto do horário do atendimento." });
     case "risco":
       return responder(resposta, 409, { codigo: "ENCAIXE_COM_RISCO", mensagem: AVISO_ENCAIXE_COM_RISCO });
+    case "recusado":
+      return responder(resposta, 409, { codigo: resultado.codigo, mensagem: resultado.mensagem });
   }
 }
 
@@ -352,7 +354,7 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
     ] as const) {
       servidor.post(`${porta.prefixo}/${caminho}`, { preHandler: porta.preHandler }, async (requisicao, resposta) => {
         const alvo = await ladoDaEmpresa(requisicao, resposta, "gerenciar-equipe");
-        return alvo ? concluirGestao(resposta, await encerrarAgendamento(comCard, alvo.lado, alvo.agendamentoId, final)) : resposta;
+        return alvo ? concluirGestao(resposta, await encerrarAgendamento(comCard, alvo.lado, alvo.agendamentoId, final, new Date(), { entrada: requisicao.body, operadorUsuarioId: obterIdentidadeExigida(requisicao).usuarioId })) : resposta;
       });
     }
   }

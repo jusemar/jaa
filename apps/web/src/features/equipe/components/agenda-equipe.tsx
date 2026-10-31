@@ -10,7 +10,7 @@ import { mudarAgendamento } from "@/features/agendamentos/lib/api-agendamentos";
 import { AcaoRapida } from "@/features/atendimentos/components/acao-rapida";
 import { FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
 import { executarAcaoPrincipal } from "@/features/atendimentos/components/operacao-do-atendimento";
-import { AVISO_DA_ACAO, ROTULO_ACAO_PRINCIPAL, acaoPrincipal, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { AVISO_DA_ACAO, ROTULO_ACAO_PRINCIPAL, acaoRapida, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { agendaDaEquipe } from "../lib/api-equipe";
 import { datasDaVisao, faixaDoItem, gradeDoDia, itensDoDia, rotuloDiaCurto } from "../lib/equipe";
 
@@ -162,8 +162,8 @@ export function AgendaDaEquipe({ empresaId, empresaIdentidadeId, fusoPadrao, aoA
                                 {item.agendamento.status !== "confirmado" && <span>{ROTULO_STATUS_AGENDAMENTO[item.agendamento.status]}</span>}
                                 {rotuloEtapa(item.agendamento.operacao?.etapa, "empresa") && <span data-etapa-agenda className="font-semibold">{rotuloEtapa(item.agendamento.operacao?.etapa, "empresa")}</span>}
                               </button>
-                              {acaoPrincipal(item.agendamento) && (
-                                <AcaoRapida rotulo={ROTULO_ACAO_PRINCIPAL[acaoPrincipal(item.agendamento) as AcaoPrincipal]} ocupado={ocupado === item.agendamento.id} aoTocar={() => void agir(item.agendamento.id, acaoPrincipal(item.agendamento) as AcaoPrincipal)} />
+                              {acaoRapida(item.agendamento) && (
+                                <AcaoRapida rotulo={ROTULO_ACAO_PRINCIPAL[acaoRapida(item.agendamento) as AcaoPrincipal]} ocupado={ocupado === item.agendamento.id} aoTocar={() => void agir(item.agendamento.id, acaoRapida(item.agendamento) as AcaoPrincipal)} />
                               )}
                             </li>
                           ) : (

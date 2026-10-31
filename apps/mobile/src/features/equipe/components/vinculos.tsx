@@ -6,6 +6,7 @@ import { CampoTexto } from "@/components/ui/campo-texto";
 import { Aviso, Carregando, Cartao, EstadoVazio, Selo } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
+import { frasesDasCondicoes } from "@/features/financeiro/lib/financeiro";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { encerrarVinculo, obterVinculo, proporCondicoes, responderProposta, servicosParaProposta, type LadoDaTela } from "../lib/api-equipe";
 import { TITULO_GRUPO, grupoDoVinculo, outraParteDoVinculo, rascunhoInicial, resumoDasCondicoes, situacaoDoVinculo, textoDaGrade, type GrupoVinculo } from "../lib/equipe";
@@ -72,6 +73,12 @@ function CondicoesDaProposta({ proposta, titulo }: { proposta: PropostaVinculo; 
         </View>
       ))}
       <Texto variante="pequeno">Horários: {textoDaGrade(proposta.periodos)}</Texto>
+      {proposta.financeiro &&
+        frasesDasCondicoes(proposta.financeiro, proposta.servicos).map((frase) => (
+          <Texto key={frase} variante="pequeno">
+            {frase}
+          </Texto>
+        ))}
       {proposta.mensagem && (
         <Texto variante="pequeno" style={estilos.mensagem}>
           “{proposta.mensagem}”

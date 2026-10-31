@@ -1,0 +1,189 @@
+import * as z from "zod";
+import { dataLocalSchema } from "../pedidos/periodo-pedidos.ts";
+import { formaAcertoSchema, formaPagamentoClienteSchema, ladoFinanceiroSchema, periodicidadeAcertoSchema, regraComissaoSchema, tipoComissaoSchema } from "./regras.ts";
+
+/*
+ * A CONTA do vínculo, como cada lado a vê. Os valores saem prontos do servidor; `...Centavos` são inteiros.
+ * Nada aqui vai para o CLIENTE do atendimento: ele só vê o próprio valor (em `operacao`).
+ */
+
+const MAXIMO_VALOR_LANCAMENTO_CENTAVOS = 999_999_999;
+
+const valorLancamentoSchema = z.number({ error: "Informe o valor em centavos." }).int("Valor inválido.").min(1, "O valor deve ser maior que zero.").max(MAXIMO_VALOR_LANCAMENTO_CENTAVOS, "Valor acima do limite.");
+
+const textoObrigatorio = (campo: string, maximo: number) =>
+  z
+    .string({ error: `Informe ${campo}.` })
+    .transform((valor) => valor.normalize("NFC").trim())
+    .pipe(z.string().min(3, `Informe ${campo}.`).max(maximo, `No máximo ${maximo} caracteres.`));
+
+const textoOpcional = (maximo: number) =>
+  z
+    .string()
+    .transform((valor) => valor.normalize("NFC").trim())
+    .pipe(z.string().max(maximo, `No máximo ${maximo} caracteres.`))
+    .transform((valor) => (valor === "" ? null : valor));
+
+/* ---------- Comandos ---------- */
+
+// Quem paga NÃO vem do cliente: é quem deve no saldo atual. Retry com o mesmo `idCliente` não duplica.
+export const registrarAcertoEntradaSchema = z
+  .object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, data: dataLocalSchema, forma: formaAcertoSchema, observacao: textoOpcional(200).optional() })
+  .strict();
+export type RegistrarAcertoEntrada = z.input<typeof registrarAcertoEntradaSchema>;
+
+export const registrarAjusteEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, aFavorDe: ladoFinanceiroSchema, motivo: textoObrigatorio("o motivo do ajuste", 200) }).strict();
+export type RegistrarAjusteEntrada = z.input<typeof registrarAjusteEntradaSchema>;
+
+// Sem valor: estorna tudo o que ainda não foi estornado.
+export const registrarEstornoEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema.optional(), motivo: textoObrigatorio("o motivo do estorno", 200) }).strict();
+export type RegistrarEstornoEntrada = z.input<typeof registrarEstornoEntradaSchema>;
+
+export const JANELA_MAXIMA_DEMONSTRATIVO_DIAS = 366;
+
+export const consultaDemonstrativoSchema = z.object({ de: dataLocalSchema.optional(), ate: dataLocalSchema.optional(), vinculoId: z.uuid().optional() }).strict();
+export type ConsultaDemonstrativo = z.input<typeof consultaDemonstrativoSchema>;
+
+export const FILTROS_LANCAMENTO = ["atendimento", "acerto", "ajuste"] as const;
+export const filtroLancamentoSchema = z.enum(FILTROS_LANCAMENTO);
+export type FiltroLancamento = z.infer<typeof filtroLancamentoSchema>;
+
+export const consultaLancamentosSchema = z
+  .object({ de: dataLocalSchema.optional(), ate: dataLocalSchema.optional(), vinculoId: z.uuid().optional(), tipo: filtroLancamentoSchema.optional(), pagina: z.coerce.number().int().min(0).max(1000).optional() })
+  .strict();
+export type ConsultaLancamentos = z.input<typeof consultaLancamentosSchema>;
+
+/* ---------- Leitura ---------- */
+
+export const TIPOS_LANCAMENTO = ["atendimento", "acerto", "ajuste", "estorno"] as const;
+export const tipoLancamentoSchema = z.enum(TIPOS_LANCAMENTO);
+export type TipoLancamento = z.infer<typeof tipoLancamentoSchema>;
+
+export const NOME_TIPO_LANCAMENTO: Record<TipoLancamento, string> = { atendimento: "Atendimento", acerto: "Acerto", ajuste: "Ajuste", estorno: "Estorno" };
+
+export const itemSnapshotFinanceiroSchema = z
+  .object({
+    tipo: z.enum(["principal", "extra"]),
+    nome: z.string(),
+    precoCentavos: z.number().int(),
+    descontoCentavos: z.number().int(),
+    cobradoCentavos: z.number().int(),
+    regra: regraComissaoSchema,
+    // De onde veio a regra: a padrão da proposta ou a exceção do serviço.
+    regraOrigem: z.enum(["padrao", "excecao"]),
+    comissaoCentavos: z.number().int(),
+  })
+  .strict();
+export type ItemSnapshotFinanceiro = z.infer<typeof itemSnapshotFinanceiroSchema>;
+
+export const snapshotFinanceiroSchema = z
+  .object({
+    id: z.uuid(),
+    agendamentoId: z.uuid(),
+    vinculoId: z.uuid(),
+    versaoCondicoes: z.number().int(),
+    clienteNome: z.string(),
+    profissionalNome: z.string(),
+    empresaNome: z.string(),
+    recebedor: ladoFinanceiroSchema,
+    formaPagamento: formaPagamentoClienteSchema.nullable(),
+    brutoCentavos: z.number().int(),
+    descontoCentavos: z.number().int(),
+    cobradoCentavos: z.number().int(),
+    comissaoCentavos: z.number().int(),
+    profissionalCentavos: z.number().int(),
+    desconto: z.object({ por: ladoFinanceiroSchema, aprovadoPor: ladoFinanceiroSchema.nullable(), em: z.iso.datetime(), motivo: z.string().nullable() }).strict().nullable(),
+    concluidoEm: z.iso.datetime(),
+    concluidoPor: ladoFinanceiroSchema,
+    itens: z.array(itemSnapshotFinanceiroSchema),
+  })
+  .strict();
+export type SnapshotFinanceiro = z.infer<typeof snapshotFinanceiroSchema>;
+
+export const lancamentoFinanceiroSchema = z
+  .object({
+    id: z.uuid(),
+    vinculoId: z.uuid(),
+    tipo: tipoLancamentoSchema,
+    // Valor sempre positivo + para quem ele pesa (null = não muda nada, como atendimento sem repasse).
+    valorCentavos: z.number().int(),
+    aFavorDe: ladoFinanceiroSchema.nullable(),
+    // Do ponto de vista de quem olha: positivo = a favor dele.
+    efeitoParaMimCentavos: z.number().int(),
+    data: z.string(),
+    em: z.iso.datetime(),
+    autor: ladoFinanceiroSchema,
+    outraParteNome: z.string(),
+    motivo: z.string().nullable(),
+    observacao: z.string().nullable(),
+    forma: formaAcertoSchema.nullable(),
+    pagador: ladoFinanceiroSchema.nullable(),
+    originalId: z.uuid().nullable(),
+    originalTipo: tipoLancamentoSchema.nullable(),
+    estornadoCentavos: z.number().int(),
+    podeEstornar: z.boolean(),
+    atendimento: snapshotFinanceiroSchema.nullable(),
+  })
+  .strict();
+export type LancamentoFinanceiro = z.infer<typeof lancamentoFinanceiroSchema>;
+
+export const listaLancamentosSchema = z.object({ itens: z.array(lancamentoFinanceiroSchema), pagina: z.number().int(), temMais: z.boolean() }).strict();
+export type ListaLancamentos = z.infer<typeof listaLancamentosSchema>;
+
+const totaisFinanceirosFormato = {
+  atendimentos: z.number().int(),
+  brutoCentavos: z.number().int(),
+  descontosCentavos: z.number().int(),
+  cobradoCentavos: z.number().int(),
+  // Quanto PERTENCE a cada um.
+  comissaoCentavos: z.number().int(),
+  liquidoProfissionalCentavos: z.number().int(),
+  // Quanto cada um RECEBEU do cliente.
+  recebidoEmpresaCentavos: z.number().int(),
+  recebidoProfissionalCentavos: z.number().int(),
+  acertadoCentavos: z.number().int(),
+  // Ajustes e estornos do período, a favor de quem olha (negativo = contra).
+  ajustesCentavos: z.number().int(),
+  // Só o que nasceu no período. Num vínculo, um dos dois é zero.
+  aReceberCentavos: z.number().int(),
+  aPagarCentavos: z.number().int(),
+  // A conta inteira, sem filtro de período: é o que está pendente hoje.
+  saldoTotal: z.object({ aReceberCentavos: z.number().int(), aPagarCentavos: z.number().int() }).strict(),
+};
+
+export const totaisFinanceirosSchema = z.object(totaisFinanceirosFormato).strict();
+export type TotaisFinanceiros = z.infer<typeof totaisFinanceirosSchema>;
+
+export const contaDoVinculoSchema = z
+  .object({
+    vinculoId: z.uuid(),
+    outraParteNome: z.string(),
+    outraParteUsuario: z.string(),
+    status: z.string(),
+    periodicidade: periodicidadeAcertoSchema.nullable(),
+    comissaoPadrao: tipoComissaoSchema.nullable(),
+    condicoesCombinadas: z.boolean(),
+    totais: totaisFinanceirosSchema,
+  })
+  .strict();
+export type ContaDoVinculo = z.infer<typeof contaDoVinculoSchema>;
+
+export const demonstrativoFinanceiroSchema = z
+  .object({
+    lado: ladoFinanceiroSchema,
+    titular: z.string(),
+    de: z.string(),
+    ate: z.string(),
+    hoje: z.string(),
+    fusoHorario: z.string(),
+    totais: totaisFinanceirosSchema,
+    vinculos: z.array(contaDoVinculoSchema),
+  })
+  .strict();
+export type DemonstrativoFinanceiro = z.infer<typeof demonstrativoFinanceiroSchema>;
+
+export const linkDemonstrativoSchema = z.object({ caminho: z.string(), expiraEm: z.iso.datetime() }).strict();
+export type LinkDemonstrativo = z.infer<typeof linkDemonstrativoSchema>;
+
+export const financeiroDoAgendamentoSchema = z.object({ snapshot: snapshotFinanceiroSchema.nullable() }).strict();
+export type FinanceiroDoAgendamento = z.infer<typeof financeiroDoAgendamentoSchema>;

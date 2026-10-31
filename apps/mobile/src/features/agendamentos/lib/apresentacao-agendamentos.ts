@@ -77,6 +77,8 @@ export function descreverEvento(evento: Omit<EventoHistoricoOperacional, "detalh
       return { titulo: `Profissional trocado. ${evento.detalhe ?? ""}`, quando };
     case "risco_aceito":
       return { titulo: "Encaixe confirmado com aviso de atraso", quando };
+    case "desconto_aplicado":
+      return { titulo: evento.detalhe ?? "Desconto aplicado", quando };
   }
 }
 

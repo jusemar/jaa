@@ -8,6 +8,7 @@ import {
   periodoAtendimentoSchema,
   periodosSeSobrepoem,
   somarDias,
+  type CondicoesFinanceiras,
   type DataLocal,
   type ItemAgendaEquipe,
   type ModeloVinculo,
@@ -18,6 +19,7 @@ import {
   type ServicoParaProposta,
   type VinculoProfissional,
 } from "@jaa/contratos";
+import { condicoesDoRascunhoFinanceiro, rascunhoDaRegra, rascunhoFinanceiroDe, regraDoRascunho, type RascunhoFinanceiro, type RascunhoRegra } from "@/features/financeiro/lib/financeiro";
 import { centavosParaCampo, interpretarPrecoDigitado } from "@/features/produtos/lib/precos";
 
 /*
@@ -33,6 +35,8 @@ export interface OfertaRascunho {
   // O texto do campo de preço ("45,00"); vira centavos só ao enviar.
   preco: string;
   duracaoMinutos: number;
+  // Exceção de comissão deste serviço (null = vale a regra padrão).
+  excecao: RascunhoRegra | null;
 }
 
 export interface RascunhoProposta {
@@ -40,6 +44,9 @@ export interface RascunhoProposta {
   ofertas: OfertaRascunho[];
   periodos: PeriodoAtendimento[];
   mensagem: string;
+  financeiro: RascunhoFinanceiro;
+  // A versão de partida já trata de dinheiro: dá para mudar, não para deixar de combinar.
+  financeiroObrigatorio: boolean;
 }
 
 // Grade sugerida para um convite novo: segunda a sexta, 09:00–18:00 (quem propõe ajusta).
@@ -50,8 +57,9 @@ export function rascunhoInicial(base: PropostaVinculo | null, modelosPermitidos:
   const modelo = base && modelosPermitidos.includes(base.modelo) ? base.modelo : (modelosPermitidos[0] ?? "negociado");
   const ofertas = (base?.servicos ?? [])
     .filter((servico) => origemPermitidaNoModelo(modelo, servico.origem))
-    .map((servico) => ({ servicoId: servico.servicoId, preco: centavosParaCampo(servico.precoCentavos), duracaoMinutos: servico.duracaoMinutos }));
-  return { modelo, ofertas, periodos: base ? [...base.periodos] : [...GRADE_SUGERIDA], mensagem: "" };
+    .map((servico) => ({ servicoId: servico.servicoId, preco: centavosParaCampo(servico.precoCentavos), duracaoMinutos: servico.duracaoMinutos, excecao: servico.comissao ? rascunhoDaRegra(servico.comissao) : null }));
+  const condicoes: CondicoesFinanceiras | null = base?.financeiro ?? null;
+  return { modelo, ofertas, periodos: base ? [...base.periodos] : [...GRADE_SUGERIDA], mensagem: "", financeiro: rascunhoFinanceiroDe(condicoes), financeiroObrigatorio: condicoes !== null };
 }
 
 /** Os serviços que cabem no modelo (no modelo de um lado, só os dele; negociado, de qualquer um). */
@@ -66,7 +74,7 @@ export function trocarModelo(rascunho: RascunhoProposta, modelo: ModeloVinculo, 
 /** Marca/desmarca um serviço; ao marcar, começa com o preço e a duração do serviço de base. */
 export function alternarOferta(rascunho: RascunhoProposta, servico: ServicoParaProposta): RascunhoProposta {
   if (rascunho.ofertas.some((oferta) => oferta.servicoId === servico.id)) return { ...rascunho, ofertas: rascunho.ofertas.filter((oferta) => oferta.servicoId !== servico.id) };
-  return { ...rascunho, ofertas: [...rascunho.ofertas, { servicoId: servico.id, preco: centavosParaCampo(servico.precoCentavos), duracaoMinutos: servico.duracaoMinutos }] };
+  return { ...rascunho, ofertas: [...rascunho.ofertas, { servicoId: servico.id, preco: centavosParaCampo(servico.precoCentavos), duracaoMinutos: servico.duracaoMinutos, excecao: null }] };
 }
 
 export function mudarOferta(rascunho: RascunhoProposta, servicoId: string, mudanca: Partial<Omit<OfertaRascunho, "servicoId">>): RascunhoProposta {
@@ -76,17 +84,22 @@ export function mudarOferta(rascunho: RascunhoProposta, servicoId: string, mudan
 /** O que vai para a API, ou o primeiro problema em linguagem de quem usa. */
 export function condicoesDoRascunho(rascunho: RascunhoProposta): { ok: true; condicoes: Omit<ProporCondicoesEntrada, "emRespostaA"> } | { ok: false; erro: string } {
   if (rascunho.ofertas.length === 0) return { ok: false, erro: "Inclua pelo menos um serviço." };
+  const combinar = rascunho.financeiroObrigatorio || rascunho.financeiro.combinar;
   const servicos = [];
   for (const oferta of rascunho.ofertas) {
     const precoCentavos = interpretarPrecoDigitado(oferta.preco);
     if (precoCentavos === null || precoCentavos <= 0) return { ok: false, erro: "Confira os preços: use valores como 45,00." };
     if (!Number.isInteger(oferta.duracaoMinutos) || oferta.duracaoMinutos < 5 || oferta.duracaoMinutos > 720) return { ok: false, erro: "A duração vai de 5 minutos a 12 horas." };
-    servicos.push({ servicoId: oferta.servicoId, precoCentavos, duracaoMinutos: oferta.duracaoMinutos });
+    const excecao = combinar && oferta.excecao ? regraDoRascunho(oferta.excecao) : null;
+    if (excecao && !excecao.ok) return { ok: false, erro: excecao.erro };
+    servicos.push({ servicoId: oferta.servicoId, precoCentavos, duracaoMinutos: oferta.duracaoMinutos, ...(excecao?.ok ? { comissao: excecao.regra } : {}) });
   }
   const erroGrade = erroDaGrade(rascunho.periodos);
   if (erroGrade) return { ok: false, erro: erroGrade };
+  const financeiro = combinar ? condicoesDoRascunhoFinanceiro(rascunho.financeiro) : null;
+  if (financeiro && !financeiro.ok) return { ok: false, erro: financeiro.erro };
   const mensagem = rascunho.mensagem.trim();
-  return { ok: true, condicoes: { modelo: rascunho.modelo, servicos, periodos: rascunho.periodos, ...(mensagem ? { mensagem } : {}) } };
+  return { ok: true, condicoes: { modelo: rascunho.modelo, servicos, periodos: rascunho.periodos, ...(mensagem ? { mensagem } : {}), ...(financeiro?.ok ? { financeiro: financeiro.condicoes } : {}) } };
 }
 
 /* ---------- Grade do vínculo ---------- */

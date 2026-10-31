@@ -34,7 +34,11 @@ export type PermissaoEmpresa =
   // Equipe (0072): ver a Agenda da Equipe e os vínculos; convidar, negociar, encerrar vínculos e
   // administrar os atendimentos marcados pela empresa. Futuros papéis (recepção) poderão ter só "ver-equipe".
   | "ver-equipe"
-  | "gerenciar-equipe";
+  | "gerenciar-equipe"
+  // Financeiro com os profissionais (0074): ver a conta e o demonstrativo; registrar acerto, ajuste e estorno.
+  // Sem capacidade associada de propósito: desligar `equipe` não pode esconder o que ainda está pendente.
+  | "ver-financeiro"
+  | "gerenciar-financeiro";
 
 const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpresa>> = {
   proprietario: new Set([
@@ -51,6 +55,8 @@ const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpr
     "gerenciar-logistica",
     "ver-equipe",
     "gerenciar-equipe",
+    "ver-financeiro",
+    "gerenciar-financeiro",
   ]),
 };
 

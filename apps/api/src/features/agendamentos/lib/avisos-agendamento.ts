@@ -39,8 +39,8 @@ export async function avisarParte(
     chave: string;
     // Reagendamento: o horário de antes.
     anterior?: Date;
-    // Operação: o que se pede ao cliente.
-    pedido?: "antecipar" | "trocar_profissional" | "servico_extra";
+    // Operação: o que se pede ao cliente (ou, no desconto acima do limite, ao outro lado).
+    pedido?: "antecipar" | "trocar_profissional" | "servico_extra" | "desconto";
   },
 ): Promise<NotificacaoRegistro | null> {
   const antes = anterior ? dataEHora(anterior, agendamento.fusoHorario) : null;

@@ -6,6 +6,7 @@ import {
   listaAgendamentosSchema,
   type DetalheAgendamento,
   type DiasParaReagendar,
+  type FormaPagamentoCliente,
   type DisponibilidadeServico,
   type ListaAgendamentos,
   type ListaAgendamentosPaginada,
@@ -56,8 +57,8 @@ export function diasParaReagendar(papel: PapelNoAgendamento, id: string, mes: st
   return requisitarApi(`${base(papel)}/${id}/dias?mes=${encodeURIComponent(mes)}`, diasParaReagendarSchema, { headers: cabecalhosIdentidadeAtuante() });
 }
 
-export function mudarAgendamento(papel: PapelNoAgendamento, id: string, acao: AcaoDeMudanca, motivo?: string): Promise<ResultadoApi<DetalheAgendamento>> {
-  return requisitarApi(`${base(papel)}/${id}/${acao}`, detalheAgendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante(), ...(motivo ? { body: JSON.stringify({ motivo }) } : {}) });
+export function mudarAgendamento(papel: PapelNoAgendamento, id: string, acao: AcaoDeMudanca, corpo?: { motivo: string } | { formaPagamento: FormaPagamentoCliente }): Promise<ResultadoApi<DetalheAgendamento>> {
+  return requisitarApi(`${base(papel)}/${id}/${acao}`, detalheAgendamentoSchema, { method: "POST", headers: cabecalhosIdentidadeAtuante(), ...(corpo ? { body: JSON.stringify(corpo) } : {}) });
 }
 
 export function reagendar(papel: PapelNoAgendamento, id: string, inicio: string): Promise<ResultadoApi<DetalheAgendamento>> {

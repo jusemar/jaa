@@ -4,6 +4,7 @@ import type { ServicoParaProposta, VinculoProfissional } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Carregando, CampoTexto, Cartao, Secao } from "@/components/ui/primitivos";
 import { FilaDeEspera } from "@/features/atendimentos/components/ferramentas-do-dia";
+import { AreaFinanceiro } from "@/features/financeiro/components/area-financeiro";
 import { convidarProfissional, listarVinculos, servicosParaProposta } from "../lib/api-equipe";
 import { rascunhoInicial } from "../lib/equipe";
 import { AgendaDaEquipe } from "./agenda-equipe";
@@ -12,7 +13,7 @@ import { EditorProposta } from "./editor-proposta";
 import { FluxoAgendarEquipe } from "./fluxo-agendar-equipe";
 import { ListaVinculos } from "./lista-vinculos";
 
-type Aba = "agenda" | "fila" | "profissionais";
+type Aba = "agenda" | "fila" | "profissionais" | "financeiro";
 
 /**
  * EQUIPE da empresa (capacidade `equipe`): a Agenda da Equipe e os Profissionais (convites, propostas,
@@ -53,12 +54,13 @@ export function AreaEquipe({ empresaId, empresaIdentidadeId, fusoHorario }: { em
 
   return (
     <Secao titulo="Equipe" descricao="Profissionais que atendem pela empresa e a agenda de todos eles.">
-      <div role="tablist" aria-label="Equipe" className="flex gap-1 border-b border-borda">
+      <div role="tablist" aria-label="Equipe" className="flex gap-1 overflow-x-auto border-b border-borda">
         {(
           [
             ["agenda", "Agenda da equipe"],
             ["fila", "Fila"],
             ["profissionais", "Profissionais"],
+            ["financeiro", "Financeiro"],
           ] as const
         ).map(([id, rotulo]) => (
           <button
@@ -72,7 +74,7 @@ export function AreaEquipe({ empresaId, empresaIdentidadeId, fusoHorario }: { em
               setAberto(null);
               setConvidando(false);
             }}
-            className={`min-h-11 border-b-2 px-3 text-sm font-medium ${aba === id ? "border-marca text-conteudo" : "border-transparent text-conteudo-suave hover:text-conteudo"}`}
+            className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 text-sm font-medium ${aba === id ? "border-marca text-conteudo" : "border-transparent text-conteudo-suave hover:text-conteudo"}`}
           >
             {rotulo}
           </button>
@@ -82,6 +84,8 @@ export function AreaEquipe({ empresaId, empresaIdentidadeId, fusoHorario }: { em
       {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} empresaIdentidadeId={empresaIdentidadeId} fusoPadrao={fusoHorario} aoAgendarCliente={() => setAgendando(true)} />}
 
       {aba === "fila" && <FilaDeEspera porta="equipe" empresaIdentidadeId={empresaIdentidadeId} euIdentidadeId={empresaIdentidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />}
+
+      {aba === "financeiro" && <AreaFinanceiro lado={lado} />}
 
       {aba === "profissionais" && aberto && (
         <DetalheVinculoTela

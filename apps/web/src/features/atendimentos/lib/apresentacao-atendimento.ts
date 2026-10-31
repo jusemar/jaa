@@ -38,6 +38,15 @@ export function acaoPrincipal(agendamento: Pick<Agendamento, "operacao">): AcaoP
   return null;
 }
 
+/**
+ * O que dá para fazer a um toque na lista do dia. Concluir um atendimento com condições financeiras pede a forma de
+ * pagamento: nele, o toque abre o detalhe em vez de concluir sem o registro.
+ */
+export function acaoRapida(agendamento: Pick<Agendamento, "operacao">): AcaoPrincipal | null {
+  const acao = acaoPrincipal(agendamento);
+  return acao === "concluir" && agendamento.operacao?.financeiro ? null : acao;
+}
+
 /** A etapa em palavras, do lado de quem vê. Só o dia a dia: desfecho já aparece no status. */
 export function rotuloEtapa(etapa: EtapaAtendimento | undefined, papel: "cliente" | "profissional" | "empresa"): string | null {
   if (!etapa || etapa === "agendado" || etapa === "concluido" || etapa === "cancelado" || etapa === "nao_compareceu") return null;

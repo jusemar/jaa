@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { formaPagamentoClienteSchema, percentualBpSchema } from "../financeiro/regras.ts";
 import { precoCentavosSchema } from "../produtos/produto.ts";
 import { dataLocalSchema } from "../pedidos/periodo-pedidos.ts";
 
@@ -112,6 +113,31 @@ export const ofertaAtendimentoSchema = z
   .strict();
 export type OfertaAtendimento = z.infer<typeof ofertaAtendimentoSchema>;
 
+/** Desconto em aberto ou aplicado, e o que quem olha pode fazer com ele. */
+export const descontoDoAtendimentoSchema = z
+  .object({
+    id: z.uuid(),
+    situacao: z.enum(["pendente", "aplicado"]),
+    valorCentavos: z.number().int(),
+    por: z.enum(["empresa", "profissional"]),
+    aprovadoPor: z.enum(["empresa", "profissional"]).nullable(),
+    em: z.iso.datetime(),
+    motivo: z.string().nullable(),
+    podeResponder: z.boolean(),
+    podeRetirar: z.boolean(),
+  })
+  .strict();
+export type DescontoDoAtendimento = z.infer<typeof descontoDoAtendimentoSchema>;
+
+export const operacaoFinanceiraSchema = z
+  .object({
+    podeConcederDesconto: z.boolean(),
+    limiteDescontoBp: z.number().int(),
+    desconto: descontoDoAtendimentoSchema.nullable(),
+  })
+  .strict();
+export type OperacaoFinanceira = z.infer<typeof operacaoFinanceiraSchema>;
+
 /** A operação do atendimento, do lado de quem vê. Campo novo: apps antigos o ignoram. */
 export const operacaoAtendimentoSchema = z
   .object({
@@ -135,11 +161,20 @@ export const operacaoAtendimentoSchema = z
     retornoDeId: z.uuid().nullable(),
     // Quem administra: o que pré-preencher em "Agendar retorno" (a oferta vigente ou o serviço).
     retorno: z.object({ ofertaId: z.uuid().nullable(), servicoId: z.uuid().nullable(), empresaId: z.uuid().nullable() }).strict().nullable(),
+    /*
+     * O QUE O CLIENTE PAGA (0074): desconto aplicado, valor cobrado e, depois de concluir, a forma registrada.
+     * Sem o desconto: `cobradoCentavos` = `totalCentavos`.
+     */
+    descontoCentavos: z.number().int().optional(),
+    cobradoCentavos: z.number().int().optional(),
+    formaPagamento: formaPagamentoClienteSchema.nullable().optional(),
+    // Só para quem administra um atendimento de vínculo com condições combinadas. Nunca chega ao cliente.
+    financeiro: operacaoFinanceiraSchema.nullable().optional(),
   })
   .strict();
 export type OperacaoAtendimento = z.infer<typeof operacaoAtendimentoSchema>;
 
-export const EVENTOS_OPERACIONAIS = ["confirmado", "reagendado", "cancelado", "concluido", "nao_compareceu", "chegou", "iniciado", "servico_extra", "profissional_trocado", "risco_aceito"] as const;
+export const EVENTOS_OPERACIONAIS = ["confirmado", "reagendado", "cancelado", "concluido", "nao_compareceu", "chegou", "iniciado", "servico_extra", "profissional_trocado", "risco_aceito", "desconto_aplicado"] as const;
 export const eventoOperacionalSchema = z.enum(EVENTOS_OPERACIONAIS);
 export type EventoOperacional = z.infer<typeof eventoOperacionalSchema>;
 
@@ -167,6 +202,20 @@ export const adicionarExtraEntradaSchema = z
     aceitarRisco: z.boolean().optional(),
   })
   .strict();
+/** Concluir: a forma como o cliente pagou é só um REGISTRO; nada é processado nem dado de cartão é guardado. */
+export const concluirAtendimentoEntradaSchema = z.object({ formaPagamento: formaPagamentoClienteSchema.optional() }).strict();
+export type ConcluirAtendimentoEntrada = z.input<typeof concluirAtendimentoEntradaSchema>;
+/** Desconto no atendimento inteiro, em valor OU percentual (o servidor converte para centavos). */
+export const concederDescontoEntradaSchema = z
+  .object({
+    idCliente: z.uuid(),
+    valorCentavos: precoCentavosSchema.optional(),
+    percentualBp: percentualBpSchema.optional(),
+    motivo: textoCurto(200).optional(),
+  })
+  .strict()
+  .refine((dados) => (dados.valorCentavos === undefined) !== (dados.percentualBp === undefined), "Informe o desconto em valor ou em percentual.");
+export type ConcederDescontoEntrada = z.input<typeof concederDescontoEntradaSchema>;
 export const observacaoInternaEntradaSchema = z.object({ texto: textoCurto(500).pipe(z.string().min(1, "Escreva a observação.")) }).strict();
 export const observacaoInternaSchema = z.object({ id: z.uuid(), texto: z.string(), por: papelAutor, em: z.iso.datetime() }).strict();
 export const listaObservacoesSchema = z.object({ itens: z.array(observacaoInternaSchema) }).strict();

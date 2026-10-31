@@ -48,6 +48,8 @@ function concluir(resposta: FastifyReply, resultado: ResultadoGestao | Exclude<A
       return responder(resposta, 409, { codigo: "FORA_DA_JANELA_DE_CHEGADA", mensagem: "Avise que chegou perto do horário do atendimento." });
     case "risco":
       return responder(resposta, 409, { codigo: "ENCAIXE_COM_RISCO", mensagem: AVISO_ENCAIXE_COM_RISCO });
+    case "recusado":
+      return responder(resposta, 409, { codigo: resultado.codigo, mensagem: resultado.mensagem });
   }
 }
 
@@ -255,7 +257,7 @@ export function registrarRotasAgendamentos(servidor: FastifyInstance, dependenci
         const quem = lado(requisicao, resposta, "profissional", porta.naoPessoal);
         const id = quem && idDoAgendamento(requisicao, resposta);
         if (!quem || !id) return resposta;
-        return concluir(resposta, await encerrarAgendamento(comCard, quem, id, final));
+        return concluir(resposta, await encerrarAgendamento(comCard, quem, id, final, new Date(), { entrada: requisicao.body, operadorUsuarioId: obterIdentidadeExigida(requisicao).usuarioId }));
       });
     }
   }

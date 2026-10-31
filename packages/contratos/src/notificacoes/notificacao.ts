@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { formatarCentavos } from "../financeiro/regras.ts";
 import { papelNoAgendamentoSchema } from "../agendamentos/agendamento.ts";
 import { ladoVinculoSchema } from "../equipe/vinculo-profissional.ts";
 
@@ -23,7 +24,7 @@ export const TIPOS_NOTIFICACAO_AGENDAMENTO = ["agendamento_novo", "agendamento_r
  * aceita (o vínculo ativa ou muda de condição), recusada/retirada, ou o vínculo foi encerrado. Sempre para o
  * OUTRO lado de quem agiu. Apps antigos não pedem estes tipos (`incluir=vinculos`) e não os recebem.
  */
-export const TIPOS_NOTIFICACAO_VINCULO = ["vinculo_proposta", "vinculo_aceito", "vinculo_recusado", "vinculo_encerrado"] as const;
+export const TIPOS_NOTIFICACAO_VINCULO = ["vinculo_proposta", "vinculo_aceito", "vinculo_recusado", "vinculo_encerrado", "vinculo_financeiro"] as const;
 
 /*
  * OPERAÇÃO do atendimento (0073), também só para apps novos: um pedido de resposta ao cliente (antecipar,
@@ -71,7 +72,7 @@ export const dadosNotificacaoAgendamentoSchema = z
     horaAnterior: z.string().optional(),
     minutosAntes: z.number().int().optional(),
     // Operação: o que se pede ao cliente.
-    pedido: z.enum(["antecipar", "trocar_profissional", "servico_extra"]).optional(),
+    pedido: z.enum(["antecipar", "trocar_profissional", "servico_extra", "desconto"]).optional(),
   })
   .strict();
 
@@ -87,6 +88,9 @@ export const dadosNotificacaoVinculoSchema = z
     convite: z.boolean().optional(),
     // Encerramento: foi uma negociação que terminou sem acordo (o vínculo nunca chegou a valer).
     negociacao: z.boolean().optional(),
+    // Financeiro: o que a outra parte registrou na conta do vínculo.
+    lancamento: z.enum(["acerto", "ajuste", "estorno"]).optional(),
+    valorCentavos: z.number().int().optional(),
   })
   .strict();
 
@@ -161,6 +165,11 @@ export function textoNotificacaoVinculo(tipo: TipoNotificacaoVinculo, dados: Dad
       return { titulo: "Proposta aceita", texto: `${dados.outraParteNome} aceitou a proposta. As novas condições já valem.` };
     case "vinculo_recusado":
       return { titulo: "Proposta recusada", texto: `${dados.outraParteNome} recusou a proposta.` };
+    case "vinculo_financeiro": {
+      const valor = formatarCentavos(dados.valorCentavos ?? 0);
+      const nome = dados.lancamento === "acerto" ? "um acerto" : dados.lancamento === "estorno" ? "um estorno" : "um ajuste";
+      return { titulo: "Conta do vínculo", texto: `${dados.outraParteNome} registrou ${nome} de ${valor}.` };
+    }
     case "vinculo_encerrado":
       return dados.negociacao
         ? { titulo: "Negociação encerrada", texto: `${dados.outraParteNome} encerrou a negociação.` }
@@ -181,7 +190,7 @@ export function textoNotificacao(tipo: TipoNotificacaoAgendamento, dados: DadosN
     case "agendamento_cancelado":
       return { titulo: "Agendamento cancelado", texto: `${dados.servicoNome} com ${dados.outraParteNome} de ${agora} foi cancelado.` };
     case "agendamento_resposta_pedida": {
-      const pergunta = dados.pedido === "antecipar" ? `Disponível mais cedo: ${agora}. Deseja antecipar?` : dados.pedido === "trocar_profissional" ? "Pode ser com outro profissional?" : "Há um serviço extra para você autorizar.";
+      const pergunta = dados.pedido === "antecipar" ? `Disponível mais cedo: ${agora}. Deseja antecipar?` : dados.pedido === "trocar_profissional" ? "Pode ser com outro profissional?" : dados.pedido === "desconto" ? "Há um pedido de desconto para você responder." : "Há um serviço extra para você autorizar.";
       return { titulo: "Sua resposta é necessária", texto: `${dados.servicoNome} com ${dados.outraParteNome}. ${pergunta}` };
     }
     case "agendamento_atraso":

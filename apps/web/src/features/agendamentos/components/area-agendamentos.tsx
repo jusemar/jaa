@@ -177,7 +177,7 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
 
   async function mudar(acao: AcaoDeMudanca) {
     setOcupado(true);
-    const resposta = await mudarAgendamento(papel, agendamentoId, acao, acao === "cancelar" && motivo.trim() ? motivo.trim() : undefined);
+    const resposta = await mudarAgendamento(papel, agendamentoId, acao, acao === "cancelar" && motivo.trim() ? { motivo: motivo.trim() } : undefined);
     setOcupado(false);
     setConfirmando(null);
     if (!resposta.ok) return avisar.erro(resposta.mensagem);
@@ -239,7 +239,7 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
             )}
           </dl>
 
-          <OperacaoDoAtendimento papel={papel} agendamento={agendamento} adotar={adotar} concluir={() => mudarAgendamento(papel, agendamentoId, "concluir")} aoAgendarRetorno={() => setRetorno(true)} />
+          <OperacaoDoAtendimento papel={papel} agendamento={agendamento} adotar={adotar} concluir={(formaPagamento) => mudarAgendamento(papel, agendamentoId, "concluir", formaPagamento ? { formaPagamento } : undefined)} aoAgendarRetorno={() => setRetorno(true)} />
 
           {textoPrazoAlteracao(agendamento) && (
             <p data-prazo-alteracao className="text-sm text-conteudo-suave">

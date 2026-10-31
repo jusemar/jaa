@@ -6,6 +6,7 @@ import {
   consultaDiasDisponiveisSchema,
   consultaDisponibilidadeSchema,
   cancelarAtendimentoEntradaSchema,
+  concluirAtendimentoEntradaSchema,
   podeAlterarAgendamento,
   podeConcluir,
   podeMarcarNaoCompareceu,
@@ -13,6 +14,7 @@ import {
   consultaListaAgendamentosSchema,
   dataLocalDoInstante,
   reagendarAgendamentoEntradaSchema,
+  type CodigoErroApi,
   type DetalheAgendamento,
   type DiasParaReagendar,
   type DisponibilidadeServico,
@@ -21,6 +23,7 @@ import {
   type PapelNoAgendamento,
 } from "@jaa/contratos";
 import { contextoDoVinculoParaReagendar } from "../../equipe/repositorios/repositorio-vinculos.js";
+import { registrarFinanceiroDaConclusao } from "../../financeiro/casos-de-uso/conclusao-financeira.js";
 import { diasComHorarioNoMes, horariosLivresDoServico, type ServicoDoMotor } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
 import { buscarServicoAgendavel } from "../../profissionais/repositorios/repositorio-disponibilidade.js";
 import { restricaoViolada } from "../../profissionais/repositorios/repositorio-oferta-profissional.js";
@@ -123,7 +126,9 @@ type Erro =
   // O cliente tentou "Cheguei" longe do horário.
   | { tipo: "fora-da-janela" }
   // O encaixe/extra passa por cima do próximo compromisso: quem administra precisa confirmar.
-  | { tipo: "risco"; proximoCompromisso: string | null };
+  | { tipo: "risco"; proximoCompromisso: string | null }
+  // A regra financeira do vínculo não permite (desconto além do que este lado pode, vínculo sem condições...).
+  | { tipo: "recusado"; codigo: CodigoErroApi; mensagem: string };
 
 export type ResultadoGestao = { tipo: "ok"; detalhe: DetalheAgendamento } | Erro;
 
@@ -313,9 +318,21 @@ export function cancelarAgendamento(dependencias: DependenciasCard, lado: Lado, 
 }
 
 // Concluir e "não compareceu": quem ATENDE — o profissional ou, no atendimento marcado por ela, a empresa.
-export function encerrarAgendamento(dependencias: DependenciasCard, lado: Lado, agendamentoId: string, final: "concluido" | "nao_compareceu", agora = new Date()): Promise<ResultadoGestao> {
+export function encerrarAgendamento(
+  dependencias: DependenciasCard,
+  lado: Lado,
+  agendamentoId: string,
+  final: "concluido" | "nao_compareceu",
+  agora = new Date(),
+  // Só na conclusão: a forma como o cliente pagou (registro) e a conta de quem agiu (auditoria).
+  conclusao?: { entrada?: unknown; operadorUsuarioId?: string },
+): Promise<ResultadoGestao> {
   if (lado.papel === "cliente") return Promise.resolve({ tipo: "nao-encontrado" });
-  return mudar(dependencias, lado, agendamentoId, agora, async (transacao, { agendamento }) => {
+  const lida = concluirAtendimentoEntradaSchema.safeParse(conclusao?.entrada ?? {});
+  if (!lida.success) return Promise.resolve({ tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Dados inválidos." });
+  return mudar(dependencias, lado, agendamentoId, agora, async (transacao, atual) => {
+    const { agendamento } = atual;
+    // Repetir (duplo toque, retry, dois operadores): o agendamento está TRAVADO, então nada se repete.
     if (agendamento.status === final) return false;
     if (agendamento.status !== "confirmado") throw new Interromper({ tipo: "transicao-invalida" });
     // Em atendimento conclui a qualquer hora; a falta só com a tolerância vencida e sem chegada registrada.
@@ -325,6 +342,10 @@ export function encerrarAgendamento(dependencias: DependenciasCard, lado: Lado, 
     }
     await atualizarAgendamento(transacao, agendamento.id, final === "concluido" ? { status: final, conclusaoRealEm: agora } : { status: final, naoCompareceuEm: agora });
     await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: final, autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel });
+    // Mesma transação: ou o atendimento conclui com o financeiro dele, ou nada acontece. Falta não gera comissão.
+    if (final === "concluido" && lado.papel !== "cliente") {
+      await registrarFinanceiroDaConclusao(transacao, atual, { lado: lado.papel, identidadeId: lado.identidadeId, operadorUsuarioId: conclusao?.operadorUsuarioId ?? null }, lida.data.formaPagamento ?? null, agora);
+    }
     return true;
   });
 }

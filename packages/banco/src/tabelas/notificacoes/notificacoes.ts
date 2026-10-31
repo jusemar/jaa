@@ -20,6 +20,8 @@ export const tipoNotificacao = pgEnum("tipo_notificacao", [
   "agendamento_resposta_pedida",
   "agendamento_atraso",
   "fila_chamada",
+  // Conta do vínculo (0074): a outra parte registrou acerto, ajuste ou estorno.
+  "vinculo_financeiro",
 ]);
 
 /**
@@ -56,7 +58,7 @@ export const notificacoes = pgTable(
     check("notificacoes_um_assunto", sql`num_nonnulls(${tabela.agendamentoId}, ${tabela.vinculoId}, ${tabela.filaId}) = 1`),
     check(
       "notificacoes_tipo_do_assunto",
-      sql`(${tabela.vinculoId} is not null) = (${tabela.tipo}::text in ('vinculo_proposta', 'vinculo_aceito', 'vinculo_recusado', 'vinculo_encerrado'))`,
+      sql`(${tabela.vinculoId} is not null) = (${tabela.tipo}::text in ('vinculo_proposta', 'vinculo_aceito', 'vinculo_recusado', 'vinculo_encerrado', 'vinculo_financeiro'))`,
     ),
     // Lista da identidade, da mais nova para a mais antiga (cursor por id).
     index("notificacoes_identidade_id_idx").on(tabela.identidadeId, tabela.id),

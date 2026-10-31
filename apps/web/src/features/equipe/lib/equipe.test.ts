@@ -5,6 +5,7 @@ import {
   adicionarPeriodo,
   alternarDia,
   alternarOferta,
+  mudarOferta,
   condicoesDoRascunho,
   erroDaGrade,
   gradeDoDia,
@@ -31,15 +32,16 @@ const proposta = (mudanca: Partial<PropostaVinculo> = {}): PropostaVinculo => ({
   criadoEm: "2026-11-01T12:00:00.000Z",
   respondidaEm: null,
   vigenteDesde: null,
-  servicos: [{ id: "00000000-0000-7000-8000-0000000000bb", servicoId: corte.id, nome: "Corte", descricao: null, origem: "empresa", precoCentavos: 4500, duracaoMinutos: 40 }],
+  servicos: [{ id: "00000000-0000-7000-8000-0000000000bb", servicoId: corte.id, nome: "Corte", descricao: null, origem: "empresa", precoCentavos: 4500, duracaoMinutos: 40, comissao: null }],
   periodos: [{ diaSemana: 2, inicio: "09:00", fim: "17:00" }],
+  financeiro: null,
   ...mudanca,
 });
 
 describe("rascunho da proposta", () => {
   it("parte da proposta na mesa (preço como texto do campo) ou de um convite em branco", () => {
     const daMesa = rascunhoInicial(proposta(), ["profissional", "negociado"]);
-    assert.deepEqual(daMesa.ofertas, [{ servicoId: corte.id, preco: "45,00", duracaoMinutos: 40 }]);
+    assert.deepEqual(daMesa.ofertas, [{ servicoId: corte.id, preco: "45,00", duracaoMinutos: 40, excecao: null }]);
     assert.equal(daMesa.modelo, "negociado");
     const embranco = rascunhoInicial(null, ["empresa", "negociado"]);
     assert.deepEqual([embranco.modelo, embranco.ofertas, embranco.periodos.length], ["empresa", [], 5]);
@@ -60,7 +62,7 @@ describe("rascunho da proposta", () => {
     assert.ok(ok.ok);
     assert.deepEqual(ok.condicoes.servicos, [{ servicoId: corte.id, precoCentavos: 4000, duracaoMinutos: 30 }]);
     assert.deepEqual(condicoesDoRascunho({ ...rascunho, ofertas: [] }), { ok: false, erro: "Inclua pelo menos um serviço." });
-    rascunho = { ...rascunho, ofertas: [{ servicoId: corte.id, preco: "abc", duracaoMinutos: 30 }] };
+    rascunho = { ...rascunho, ofertas: [{ servicoId: corte.id, preco: "abc", duracaoMinutos: 30, excecao: null }] };
     assert.equal(condicoesDoRascunho(rascunho).ok, false);
   });
 });
@@ -113,5 +115,40 @@ describe("agenda da equipe", () => {
     // 02:30 UTC do dia 4 ainda é dia 3 em São Paulo.
     assert.equal(itensDoDia(pessoa, "2026-11-03", "America/Sao_Paulo").length, 2);
     assert.equal(itensDoDia(pessoa, "2026-11-04", "America/Sao_Paulo").length, 0);
+  });
+});
+
+describe("o dinheiro na proposta", () => {
+  it("sem combinar, a proposta nem fala de dinheiro (herda o que já vale, se houver)", () => {
+    const rascunho = alternarOferta(rascunhoInicial(null, ["empresa"]), corte);
+    const resultado = condicoesDoRascunho(rascunho);
+    assert.ok(resultado.ok);
+    assert.equal(resultado.condicoes.financeiro, undefined);
+    assert.equal(resultado.condicoes.servicos[0]?.comissao, undefined);
+  });
+  it("combinando: regra padrão, recebedor e exceção por serviço", () => {
+    const base = alternarOferta(rascunhoInicial(null, ["empresa"]), corte);
+    const rascunho = {
+      ...mudarOferta(base, corte.id, { excecao: { tipo: "fixo" as const, percentual: "", fixo: "30,00" } }),
+      financeiro: { ...base.financeiro, combinar: true, regra: { tipo: "percentual" as const, percentual: "20", fixo: "" }, recebedor: "profissional" as const, descontoLimite: "10" },
+    };
+    const resultado = condicoesDoRascunho(rascunho);
+    assert.ok(resultado.ok);
+    assert.deepEqual(resultado.condicoes.financeiro?.comissao, { tipo: "percentual", percentualBp: 2000 });
+    assert.equal(resultado.condicoes.financeiro?.recebedor, "profissional");
+    assert.equal(resultado.condicoes.financeiro?.desconto.limitePercentualBp, 1000);
+    assert.deepEqual(resultado.condicoes.servicos[0]?.comissao, { tipo: "fixo", valorCentavos: 3000 });
+  });
+  it("a partir de uma versão que já trata de dinheiro, não dá para deixar de combinar", () => {
+    const rascunho = rascunhoInicial(proposta({ financeiro: { comissao: { tipo: "percentual", percentualBp: 2000 }, recebedor: "empresa", desconto: { quem: "ambos", limitePercentualBp: 0 }, periodicidade: "mensal" } }), ["empresa"]);
+    assert.equal(rascunho.financeiroObrigatorio, true);
+    const resultado = condicoesDoRascunho(rascunho);
+    assert.ok(resultado.ok);
+    assert.deepEqual(resultado.condicoes.financeiro?.comissao, { tipo: "percentual", percentualBp: 2000 });
+  });
+  it("erro de comissão aparece em linguagem de quem usa", () => {
+    const base = alternarOferta(rascunhoInicial(null, ["empresa"]), corte);
+    const resultado = condicoesDoRascunho({ ...base, financeiro: { ...base.financeiro, combinar: true, regra: { tipo: "percentual", percentual: "abc", fixo: "" } } });
+    assert.equal(resultado.ok, false);
   });
 });

@@ -3,6 +3,7 @@
 import type { VinculoProfissional } from "@jaa/contratos";
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Carregando, Secao } from "@/components/ui/primitivos";
+import { AreaFinanceiro } from "@/features/financeiro/components/area-financeiro";
 import { listarVinculos } from "../lib/api-equipe";
 import { DetalheVinculoTela } from "./detalhe-vinculo";
 import { ListaVinculos } from "./lista-vinculos";
@@ -18,6 +19,7 @@ export function AreaVinculos() {
   const [vinculos, setVinculos] = useState<VinculoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [aba, setAba] = useState<"empresas" | "financeiro">("empresas");
 
   const buscar = useCallback(() => listarVinculos({ lado: "profissional" }), []);
   const adotar = useCallback(
@@ -43,7 +45,32 @@ export function AreaVinculos() {
 
   return (
     <Secao titulo="Empresas" descricao="Empresas em que você atende: convites, propostas e condições. Os atendimentos de todas ficam na sua Agenda.">
-      {aberto ? (
+      <div role="tablist" aria-label="Empresas" className="flex gap-1 border-b border-borda">
+        {(
+          [
+            ["empresas", "Empresas"],
+            ["financeiro", "Financeiro"],
+          ] as const
+        ).map(([id, rotulo]) => (
+          <button
+            key={id}
+            role="tab"
+            type="button"
+            aria-selected={aba === id}
+            data-aba-vinculos={id}
+            onClick={() => {
+              setAba(id);
+              setAberto(null);
+            }}
+            className={`min-h-11 border-b-2 px-3 text-sm font-medium ${aba === id ? "border-marca text-conteudo" : "border-transparent text-conteudo-suave hover:text-conteudo"}`}
+          >
+            {rotulo}
+          </button>
+        ))}
+      </div>
+      {aba === "financeiro" ? (
+        <AreaFinanceiro lado={LADO_PROFISSIONAL} />
+      ) : aberto ? (
         <DetalheVinculoTela lado={LADO_PROFISSIONAL} vinculoId={aberto} aoVoltar={() => setAberto(null)} aoMudar={() => void carregar()} />
       ) : (
         <>

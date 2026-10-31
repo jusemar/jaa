@@ -11,8 +11,9 @@ import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { mudarAgendamento } from "@/features/agendamentos/lib/api-agendamentos";
 import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
+import { AreaFinanceiro } from "@/features/financeiro/components/area-financeiro";
 import { executarAcaoPrincipal } from "@/features/atendimentos/components/operacao-do-atendimento";
-import { ROTULO_ACAO_PRINCIPAL, acaoPrincipal, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { ROTULO_ACAO_PRINCIPAL, acaoRapida, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { agendaDaEquipe, convidarProfissional, listarVinculos, servicosParaProposta } from "../lib/api-equipe";
 import { datasDaVisao, faixaDoItem, gradeDoDia, itensDoDia, rascunhoInicial, rotuloDiaCurto } from "../lib/equipe";
 import { EditorProposta } from "./editor-proposta";
@@ -27,7 +28,7 @@ const LADO_PROFISSIONAL = { lado: "profissional" } as const;
  * propostas, vínculos). Uma coisa por vez: lista, convite ou um vínculo.
  */
 export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: string; empresaIdentidadeId: string }) {
-  const [aba, setAba] = useState<"agenda" | "fila" | "profissionais">("agenda");
+  const [aba, setAba] = useState<"agenda" | "fila" | "profissionais" | "financeiro">("agenda");
   // Estável entre renders: o detalhe relê o vínculo quando o LADO muda, não a cada pintura.
   const ladoEmpresa = useMemo(() => ({ lado: "empresa" as const, empresaId }), [empresaId]);
   const [vinculos, setVinculos] = useState<VinculoProfissional[] | null>(null);
@@ -62,12 +63,13 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
   return (
     <Tela aoAtualizar={() => void carregar().then(() => setVersao((atual) => atual + 1))}>
       <Secao titulo="Equipe" descricao="Profissionais que atendem pela empresa e a agenda de todos eles.">
-        <View style={estilos.abas} accessibilityRole="tablist">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={estilos.abasRolagem} contentContainerStyle={estilos.abas} accessibilityRole="tablist">
           {(
             [
               ["agenda", "Agenda da equipe"],
               ["fila", "Fila"],
               ["profissionais", "Profissionais"],
+              ["financeiro", "Financeiro"],
             ] as const
           ).map(([id, rotulo]) => (
             <Pressable
@@ -85,7 +87,9 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
               </Texto>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
+
+        {aba === "financeiro" && <AreaFinanceiro lado={{ lado: "empresa", empresaId }} />}
 
         {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} empresaIdentidadeId={empresaIdentidadeId} aoAgendarCliente={() => setAgendando(true)} />}
 
@@ -308,7 +312,7 @@ function AgendaDaEquipe({ empresaId, empresaIdentidadeId, aoAgendarCliente }: { 
                       )}
                       {rotuloEtapa(item.agendamento.operacao?.etapa, "empresa") && <Texto variante="pequenoForte">{rotuloEtapa(item.agendamento.operacao?.etapa, "empresa")}</Texto>}
                     </Pressable>
-                    {acaoPrincipal(item.agendamento) && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[acaoPrincipal(item.agendamento) as AcaoPrincipal]} compacto carregando={ocupado === item.agendamento.id} onPress={() => void agir(item.agendamento.id, acaoPrincipal(item.agendamento) as AcaoPrincipal)} />}
+                    {acaoRapida(item.agendamento) && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[acaoRapida(item.agendamento) as AcaoPrincipal]} compacto carregando={ocupado === item.agendamento.id} onPress={() => void agir(item.agendamento.id, acaoRapida(item.agendamento) as AcaoPrincipal)} />}
                     </View>
                   ) : (
                     <View key={`ocupado-${indice}`} style={[estilos.item, estilos.itemOcupado]}>
@@ -358,6 +362,7 @@ export function TelaVinculos() {
   const [vinculos, setVinculos] = useState<VinculoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [aba, setAba] = useState<"empresas" | "financeiro">("empresas");
 
   const buscar = useCallback(() => listarVinculos({ lado: "profissional" }), []);
   const adotar = useCallback(
@@ -384,9 +389,31 @@ export function TelaVinculos() {
   return (
     <Tela aoAtualizar={() => void carregar()}>
       <Secao titulo="Empresas" descricao="Empresas em que você atende: convites, propostas e condições. Os atendimentos de todas ficam na sua Agenda.">
-        {aberto ? (
-          <DetalheVinculoTela lado={LADO_PROFISSIONAL} vinculoId={aberto} aoVoltar={() => setAberto(null)} aoMudar={() => void carregar()} />
-        ) : (
+        <View style={estilos.abas} accessibilityRole="tablist">
+          {(
+            [
+              ["empresas", "Empresas"],
+              ["financeiro", "Financeiro"],
+            ] as const
+          ).map(([id, rotulo]) => (
+            <Pressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: aba === id }}
+              onPress={() => {
+                setAba(id);
+                setAberto(null);
+              }}
+              style={[estilos.aba, aba === id && estilos.abaAtiva]}>
+              <Texto variante="corpoMedio" cor={aba === id ? "conteudo" : "conteudoSuave"}>
+                {rotulo}
+              </Texto>
+            </Pressable>
+          ))}
+        </View>
+        {aba === "financeiro" && <AreaFinanceiro lado={{ lado: "profissional" }} />}
+        {aba === "empresas" && aberto && <DetalheVinculoTela lado={LADO_PROFISSIONAL} vinculoId={aberto} aoVoltar={() => setAberto(null)} aoMudar={() => void carregar()} />}
+        {aba === "empresas" && !aberto && (
           <View style={estilos.coluna}>
             {erro && <Aviso tom="erro">{erro}</Aviso>}
             {!vinculos && !erro && <Carregando texto="Carregando empresas…" />}
@@ -402,7 +429,8 @@ const estilos = StyleSheet.create({
   coluna: { gap: Espaco.tres },
   linha: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },
   linhaEntre: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" },
-  abas: { borderBottomColor: Cores.borda, borderBottomWidth: 1, flexDirection: "row", gap: Espaco.um },
+  abas: { borderBottomColor: Cores.borda, borderBottomWidth: 1, flexDirection: "row", gap: Espaco.um, minWidth: "100%" },
+  abasRolagem: { flexGrow: 0 },
   aba: { borderBottomColor: "transparent", borderBottomWidth: 2, justifyContent: "center", minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.tres },
   abaAtiva: { borderBottomColor: Cores.marca },
   chip: { alignItems: "center", borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, justifyContent: "center", minHeight: 40, paddingHorizontal: Espaco.tres },

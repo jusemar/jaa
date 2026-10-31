@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { check, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { agendas } from "../agendas/agendas.js";
 import { users } from "../autenticacao/better-auth.js";
-import { vinculosProfissionais } from "../equipe/vinculos-profissionais.js";
+import { servicosPropostaVinculo, vinculosProfissionais } from "../equipe/vinculos-profissionais.js";
 import { identidades } from "../identidades/identidades.js";
 import { servicosOferecidos } from "../profissionais/servicos-oferecidos.js";
 import { agendamentos, papelNoAgendamento } from "./agendamentos.js";
@@ -27,6 +27,8 @@ export const servicosExtrasAtendimento = pgTable(
     nome: text().notNull(),
     precoCentavos: integer().notNull(),
     duracaoMinutos: integer().notNull(),
+    // Pela empresa (0074): a oferta do vínculo, de onde sai a exceção de comissão. Os antigos ficam nulos.
+    servicoVinculoId: uuid().references(() => servicosPropostaVinculo.id, { onDelete: "restrict" }),
     situacao: situacaoExtraAtendimento().notNull().default("pendente"),
     autorizacao: autorizacaoExtraAtendimento(),
     autorPapel: papelNoAgendamento().notNull(),

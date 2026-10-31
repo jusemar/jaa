@@ -9,6 +9,7 @@ import {
   consultaHistoricoClienteSchema,
   dataLocalDoInstante,
   etapaDoAtendimento,
+  formatarCentavos,
   horarioLocal,
   inicioDoDia,
   instanteDoHorarioLocal,
@@ -63,7 +64,6 @@ import {
 
 const MINUTO = 60_000;
 const quandoLocal = (instante: Date, fuso: string) => horarioLocal(instante, fuso).hora;
-const emReais = (centavos: number) => `R$ ${(centavos / 100).toFixed(2).replace(".", ",")}`;
 const umMinutoCheio = (instante: Date) => new Date(Math.floor(instante.getTime() / MINUTO) * MINUTO);
 
 /* ---------- Chegou e iniciar ---------- */
@@ -154,13 +154,13 @@ async function servicoDoExtra(banco: Executor, atual: AgendamentoComPartes, serv
   if (vinculo?.id && vinculo.empresaId) {
     const oferta = await buscarOfertaVigente(banco, vinculo.empresaId, servicoId);
     // Só uma oferta do MESMO vínculo: outro profissional é OUTRO atendimento.
-    return oferta && oferta.vinculoId === vinculo.id ? { nome: oferta.nome, precoCentavos: oferta.precoCentavos, duracaoMinutos: oferta.duracaoMinutos } : null;
+    return oferta && oferta.vinculoId === vinculo.id ? { nome: oferta.nome, precoCentavos: oferta.precoCentavos, duracaoMinutos: oferta.duracaoMinutos, servicoVinculoId: oferta.id } : null;
   }
   const [servico] = await banco
     .select({ nome: servicosOferecidos.nome, precoCentavos: servicosOferecidos.precoCentavos, duracaoMinutos: servicosOferecidos.duracaoMinutos })
     .from(servicosOferecidos)
     .where(and(eq(servicosOferecidos.id, servicoId), eq(servicosOferecidos.agendaId, agendamento.agendaId), eq(servicosOferecidos.ativo, true)));
-  return servico ?? null;
+  return servico ? { ...servico, servicoVinculoId: null } : null;
 }
 
 /** Alonga a reserva; se passar por cima do próximo compromisso, fica registrado que alguém aceitou o risco. */
@@ -199,6 +199,7 @@ export function adicionarServicoExtra(dependencias: DependenciasCard, lado: Lado
       nome: servico.nome,
       precoCentavos: preco,
       duracaoMinutos: servico.duracaoMinutos,
+      servicoVinculoId: servico.servicoVinculoId,
       situacao: presencial ? "autorizado" : "pendente",
       autorizacao: presencial ? "presencial" : null,
       autorPapel: lado.papel,
@@ -207,7 +208,7 @@ export function adicionarServicoExtra(dependencias: DependenciasCard, lado: Lado
     });
     if (presencial) {
       await aplicarExtra(transacao, atual, servico.duracaoMinutos, analise.situacao !== "seguro", agora);
-      await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: "servico_extra", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel, detalhe: `${servico.nome} (+${emReais(preco)}), autorizado presencialmente` });
+      await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: "servico_extra", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel, detalhe: `${servico.nome} (+${formatarCentavos(preco)}), autorizado presencialmente` });
     } else {
       const empresa = atual.empresa?.identidadeId ? { identidadeId: atual.empresa.identidadeId, nomeExibicao: atual.empresa.nomeExibicao ?? "" } : null;
       avisos.push(await avisarParte(transacao, { agendamento, para: "cliente", destinatario: atual.cliente, outraParte: empresa ?? atual.profissional, tipo: "agendamento_resposta_pedida", chave: `extra:${extraId}`, pedido: "servico_extra" }));
@@ -231,7 +232,7 @@ export function responderServicoExtra(dependencias: DependenciasCard, lado: Lado
     // Quem pediu já viu o aviso de risco ao pedir: o "sim" do cliente não fica preso nele.
     const analise = await extraTemRisco(transacao, atual, extra.duracaoMinutos, agora);
     await aplicarExtra(transacao, atual, extra.duracaoMinutos, analise.situacao !== "seguro", agora);
-    await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: "servico_extra", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel, detalhe: `${extra.nome} (+${emReais(extra.precoCentavos)}), autorizado pelo cliente no Jaaa` });
+    await registrarEvento(transacao, { agendamentoId: agendamento.id, evento: "servico_extra", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel, detalhe: `${extra.nome} (+${formatarCentavos(extra.precoCentavos)}), autorizado pelo cliente no Jaaa` });
     return true;
   });
 }

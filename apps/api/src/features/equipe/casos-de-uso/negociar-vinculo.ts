@@ -10,12 +10,14 @@ import {
   proporCondicoesEntradaSchema,
   responderPropostaEntradaSchema,
   vinculoEmAberto,
+  type CondicoesFinanceiras,
   type DetalheVinculo,
   type LadoVinculo,
   type ListaVinculos,
   type ModeloVinculo,
   type OfertaPropostaEntrada,
   type PropostaVinculo,
+  type RegraComissao,
   type ServicosParaProposta,
   type TipoNotificacaoVinculo,
   type VinculoProfissional,
@@ -29,6 +31,7 @@ import { restricaoViolada } from "../../profissionais/repositorios/repositorio-o
 import {
   atualizarVinculo,
   buscarVinculoDoLado,
+  condicoesFinanceirasDaProposta,
   garantirAgendaSemAtivar,
   identidadeDaEmpresa,
   inserirProposta,
@@ -89,7 +92,7 @@ const outro = (lado: LadoVinculo): LadoVinculo => (lado === "empresa" ? "profiss
 
 /* ---------- Serialização ---------- */
 
-function serializarProposta({ proposta, servicos, periodos }: PropostaCompleta): PropostaVinculo {
+function serializarProposta({ proposta, servicos, periodos, financeiro }: PropostaCompleta): PropostaVinculo {
   return {
     id: proposta.id,
     versao: proposta.versao,
@@ -102,6 +105,7 @@ function serializarProposta({ proposta, servicos, periodos }: PropostaCompleta):
     vigenteDesde: proposta.vigenteDesde?.toISOString() ?? null,
     servicos,
     periodos,
+    financeiro,
   };
 }
 
@@ -246,8 +250,21 @@ async function resolverOfertas(
     if (!origemPermitidaNoModelo(modelo, servico.origem)) {
       throw new Interromper({ tipo: "proposta-invalida", mensagem: `Neste modelo, os serviços são ${modelo === "empresa" ? "da empresa" : "do profissional"}.` });
     }
-    return { servicoOferecidoId: servico.id, servicoAgendaId: servico.agendaId, origem: servico.origem, precoCentavos: pedida.precoCentavos, duracaoMinutos: pedida.duracaoMinutos };
+    return { servicoOferecidoId: servico.id, servicoAgendaId: servico.agendaId, origem: servico.origem, precoCentavos: pedida.precoCentavos, duracaoMinutos: pedida.duracaoMinutos, comissao: pedida.comissao ?? null };
   });
+}
+
+/*
+ * O DINHEIRO da proposta. Sem `financeiro` no pedido (app anterior a esta fase, ou quem só mexe em horário), a
+ * proposta HERDA o combinado na versão vigente — regra padrão e exceções — para uma mudança de horário nunca
+ * apagar a comissão. Exceção sem regra padrão não existe: é preciso combinar as condições primeiro.
+ */
+async function resolverFinanceiro<T extends { servicoOferecidoId: string; comissao: RegraComissao | null }>(transacao: Transacao, propostaVigenteId: string | null, pedido: CondicoesFinanceiras | undefined, ofertas: T[]) {
+  const herdado = propostaVigenteId && !pedido ? await condicoesFinanceirasDaProposta(transacao, propostaVigenteId) : null;
+  const financeiro = pedido ?? herdado?.condicoes ?? null;
+  const comExcecao = ofertas.map((oferta) => ({ ...oferta, comissao: oferta.comissao ?? herdado?.excecoes.get(oferta.servicoOferecidoId) ?? null }));
+  if (!financeiro && comExcecao.some((oferta) => oferta.comissao)) throw new Interromper({ tipo: "proposta-invalida", mensagem: "Combine a regra de comissão padrão antes das exceções por serviço." });
+  return { financeiro, ofertas: comExcecao };
 }
 
 function exigirModelo(lado: LadoVinculo, modelo: ModeloVinculo) {
@@ -263,7 +280,7 @@ export async function convidarProfissional(dependencias: DependenciasVinculo, us
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-equipe"))) return { tipo: "nao-encontrado" };
   const lidos = convidarProfissionalEntradaSchema.safeParse(entrada);
   if (!lidos.success) return { tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." };
-  const { nomeUsuario, modelo, servicos, periodos, mensagem } = lidos.data;
+  const { nomeUsuario, modelo, servicos, periodos, mensagem, financeiro } = lidos.data;
   const pessoa = await buscarIdentidadePessoalPorNomeUsuario(banco, normalizarNomeUsuario(nomeUsuario));
   const empresa = await identidadeDaEmpresa(banco, empresaId);
   if (!pessoa || !empresa) return { tipo: "profissional-nao-encontrado" };
@@ -276,7 +293,7 @@ export async function convidarProfissional(dependencias: DependenciasVinculo, us
       // As duas agendas existem desde o convite (sem abrir nenhuma ao público): a física da pessoa e a da empresa.
       await garantirAgendaSemAtivar(transacao, empresa.id, await fusoInicialDaIdentidade(transacao, empresa.id));
       await garantirAgendaSemAtivar(transacao, pessoa.id);
-      const ofertas = await resolverOfertas(transacao, { empresaIdentidadeId: empresa.id, profissionalIdentidadeId: pessoa.id }, modelo, servicos);
+      const resolvido = await resolverFinanceiro(transacao, null, financeiro, await resolverOfertas(transacao, { empresaIdentidadeId: empresa.id, profissionalIdentidadeId: pessoa.id }, modelo, servicos));
       const id = await inserirVinculo(transacao, { empresaId, profissionalIdentidadeId: pessoa.id, convidadoPorUsuarioId: usuarioId });
       const propostaId = await inserirProposta(transacao, {
         vinculoId: id,
@@ -285,8 +302,9 @@ export async function convidarProfissional(dependencias: DependenciasVinculo, us
         operadorUsuarioId: usuarioId,
         modelo,
         mensagem: mensagem ?? null,
-        servicos: ofertas,
+        servicos: resolvido.ofertas,
         periodos,
+        financeiro: resolvido.financeiro,
       });
       avisos = [
         await avisar(transacao, { vinculoId: id, destinatarioIdentidadeId: pessoa.id, lado: "profissional", outraParteNome: empresa.nomeExibicao, tipo: "vinculo_proposta", chave: `proposta:${propostaId}`, convite: true }),
@@ -342,14 +360,19 @@ function paraOOutroLado(linha: VinculoComPartes, lado: LadoVinculo) {
 export function proporCondicoes(dependencias: DependenciasVinculo, contexto: Contexto, vinculoId: string, entrada: unknown): Promise<ResultadoVinculo> {
   const lidos = proporCondicoesEntradaSchema.safeParse(entrada);
   if (!lidos.success) return Promise.resolve({ tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." });
-  const { emRespostaA, modelo, servicos, periodos, mensagem } = lidos.data;
+  const { emRespostaA, modelo, servicos, periodos, mensagem, financeiro } = lidos.data;
   const lado = contexto.lado;
   return mudar(dependencias, contexto, vinculoId, async ({ linha, transacao, avisos, agora }) => {
     if (!vinculoEmAberto(linha.vinculo.status)) throw new Interromper({ tipo: "acao-invalida", mensagem: "Este vínculo foi finalizado." });
     exigirModelo(lado, modelo);
     const pendente = await propostaPendente(transacao, vinculoId);
     if ((pendente?.id ?? null) !== emRespostaA) throw new Interromper({ tipo: "proposta-desatualizada" });
-    const ofertas = await resolverOfertas(transacao, { empresaIdentidadeId: linha.empresa.identidadeId, profissionalIdentidadeId: linha.profissional.identidadeId }, modelo, servicos);
+    const resolvido = await resolverFinanceiro(
+      transacao,
+      linha.vinculo.propostaVigenteId,
+      financeiro,
+      await resolverOfertas(transacao, { empresaIdentidadeId: linha.empresa.identidadeId, profissionalIdentidadeId: linha.profissional.identidadeId }, modelo, servicos),
+    );
     const autor = autorDoLado(linha, lado);
     // A pendente (do outro = contraproposta; minha = substituição) deixa de valer como proposta em aberto.
     if (pendente) await responderProposta(transacao, pendente.id, { status: "substituida", lado, identidadeId: autor.identidadeId, usuarioId: contexto.usuarioId, em: agora });
@@ -360,8 +383,9 @@ export function proporCondicoes(dependencias: DependenciasVinculo, contexto: Con
       operadorUsuarioId: contexto.usuarioId,
       modelo,
       mensagem: mensagem ?? null,
-      servicos: ofertas,
+      servicos: resolvido.ofertas,
       periodos,
+      financeiro: resolvido.financeiro,
     });
     avisos.push(await avisar(transacao, { vinculoId, ...paraOOutroLado(linha, lado), tipo: "vinculo_proposta", chave: `proposta:${propostaId}`, convite: false }));
   });

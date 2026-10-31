@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { IconeVoltar } from "@/components/ui/icones";
 import { Aviso, Botao, Carregando, Cartao, CampoTexto, Selo } from "@/components/ui/primitivos";
+import { frasesDasCondicoes } from "@/features/financeiro/lib/financeiro";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { encerrarVinculo, obterVinculo, proporCondicoes, responderProposta, servicosParaProposta, type LadoDaTela } from "../lib/api-equipe";
 import { outraParteDoVinculo, rascunhoInicial, situacaoDoVinculo, textoDaGrade } from "../lib/equipe";
@@ -38,6 +39,13 @@ export function CondicoesDaProposta({ proposta, titulo }: { proposta: PropostaVi
         <span className="text-conteudo-suave">Horários: </span>
         {textoDaGrade(proposta.periodos)}
       </p>
+      {proposta.financeiro && (
+        <ul data-condicoes-financeiras className="flex flex-col gap-0.5 rounded-jaa-compacto bg-superficie-suave p-2 text-sm text-conteudo">
+          {frasesDasCondicoes(proposta.financeiro, proposta.servicos).map((frase) => (
+            <li key={frase}>{frase}</li>
+          ))}
+        </ul>
+      )}
       {proposta.mensagem && <p className="whitespace-pre-line rounded-jaa-compacto bg-superficie-suave p-2 text-sm text-conteudo">“{proposta.mensagem}”</p>}
     </Cartao>
   );

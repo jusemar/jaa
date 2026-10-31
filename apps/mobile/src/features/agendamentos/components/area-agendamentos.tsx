@@ -149,7 +149,7 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
 
   function aplicar(acao: AcaoDeMudanca, comMotivo?: string) {
     setOcupado(true);
-    void mudarAgendamento(papel, agendamentoId, acao, comMotivo).then((resposta) => {
+    void mudarAgendamento(papel, agendamentoId, acao, comMotivo ? { motivo: comMotivo } : undefined).then((resposta) => {
       setOcupado(false);
       if (resposta.ok) adotar(resposta.dados);
       else Alert.alert("Não foi possível concluir", resposta.mensagem);
@@ -185,7 +185,7 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
       <Linha rotulo="Valor" valor={`${formatarPrecoCentavos(agendamento.servico.precoCentavos)} · ${formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)}`} />
       {agendamento.observacao && <Linha rotulo="Observação" valor={agendamento.observacao} />}
 
-      <OperacaoDoAtendimento papel={papel} agendamento={agendamento} adotar={adotar} concluir={() => mudarAgendamento(papel, agendamentoId, "concluir")} aoAgendarRetorno={() => setRetorno(true)} />
+      <OperacaoDoAtendimento papel={papel} agendamento={agendamento} adotar={adotar} concluir={(formaPagamento) => mudarAgendamento(papel, agendamentoId, "concluir", formaPagamento ? { formaPagamento } : undefined)} aoAgendarRetorno={() => setRetorno(true)} />
 
       {textoPrazoAlteracao(agendamento) && <Texto variante="pequeno" cor="conteudoSuave">{textoPrazoAlteracao(agendamento)}</Texto>}
 
