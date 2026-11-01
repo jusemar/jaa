@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import type { IdentidadeOperavel, ItemListaConversas } from "@jaa/contratos";
 import { areasDaIdentidade } from "../../../components/navegacao/areas";
 import { filtrarConversas } from "../../conversas/lib/lista-conversas";
-import { organizarResultados } from "../../contatos/lib/pesquisa-jaa";
 import { ehSuporte, seloDaIdentidade } from "./suporte";
 
 const suporte = { identidadeId: "0199b000-0000-7000-8000-00000000a500", nomeExibicao: "Suporte", nomeUsuario: "suporte", fotoUrl: null };
@@ -23,13 +22,6 @@ describe("Suporte oficial na interface", () => {
     const itens = [item({ tipo: "empresarial", identidadeId: suporte.identidadeId }), item(loja), item(pessoa)];
     assert.deepEqual(filtrarConversas(itens, "empresas", null, suporte.identidadeId).map((conversa) => conversa.id), [loja.identidadeId]);
     assert.equal(filtrarConversas(itens, "todas", null, suporte.identidadeId).length, 3);
-  });
-
-  it("pesquisa: o Suporte fica à parte (Suporte oficial), nunca entre as Empresas", () => {
-    const resultado = (identidade: { tipo: "pessoal" | "empresarial"; identidadeId: string }) => ({ identidade: { ...identidade, nomeExibicao: "x", nomeUsuario: "x", fotoUrl: null }, ehContato: false, apelido: null });
-    const organizados = organizarResultados({ contatos: [], externos: [resultado({ tipo: "empresarial", identidadeId: suporte.identidadeId }), resultado(loja)] }, [], "tudo", suporte.identidadeId);
-    assert.deepEqual([organizados.oficiais.length, organizados.empresas.length], [1, 1]);
-    assert.equal(organizarResultados({ contatos: [], externos: [resultado({ tipo: "empresarial", identidadeId: suporte.identidadeId })] }, [], "empresas", suporte.identidadeId).vazio, true);
   });
 
   it("agindo como Suporte, só Conversas; empresa comum continua com Pedidos, Produtos, Logística e Perfil", () => {

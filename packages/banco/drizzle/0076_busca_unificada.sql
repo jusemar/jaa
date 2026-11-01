@@ -1,0 +1,8 @@
+CREATE INDEX "empresas_tipo_descricao_busca_trgm" ON "empresas" USING gin (jaa_normalizar("tipo_descricao") gin_trgm_ops) WHERE "empresas"."tipo_descricao" is not null;--> statement-breakpoint
+CREATE INDEX "categorias_produto_nome_busca_trgm" ON "categorias_produto" USING gin (jaa_normalizar("nome") gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "produtos_nome_busca_trgm" ON "produtos" USING gin (jaa_normalizar("nome") gin_trgm_ops) WHERE "produtos"."disponibilidade" = 'disponivel';--> statement-breakpoint
+CREATE INDEX "produtos_descricao_busca_trgm" ON "produtos" USING gin (jaa_normalizar("descricao") gin_trgm_ops) WHERE "produtos"."disponibilidade" = 'disponivel' and "produtos"."descricao" is not null;--> statement-breakpoint
+CREATE INDEX "produtos_categoria_disponiveis_idx" ON "produtos" USING btree ("empresa_id","categoria_id") WHERE "produtos"."disponibilidade" = 'disponivel' and "produtos"."categoria_id" is not null;--> statement-breakpoint
+CREATE INDEX "bases_empresa_ponto_gist" ON "bases_empresa" USING gist ((ST_SetSRID(ST_MakePoint(("longitude")::double precision, ("latitude")::double precision), 4326)::geography)) WHERE "bases_empresa"."latitude" is not null;--> statement-breakpoint
+CREATE INDEX "identidades_nome_exibicao_busca_trgm" ON "identidades" USING gin (jaa_normalizar("nome_exibicao") gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "identidades_nome_usuario_busca_trgm" ON "identidades" USING gin ("nome_usuario" gin_trgm_ops);

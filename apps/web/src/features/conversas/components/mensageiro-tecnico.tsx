@@ -1,15 +1,17 @@
 "use client";
 
-import type {
-  EventoNotificacaoNovaMensagem,
-  IdentidadeVisivel,
-  ParticipanteConversa,
-  TipoIdentidade,
+import {
+  TERMO_BUSCA_TAMANHO_MINIMO,
+  type EventoNotificacaoNovaMensagem,
+  type IdentidadeVisivel,
+  type ParticipanteConversa,
+  type TipoIdentidade,
 } from "@jaa/contratos";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { exigeConta } from "@/lib/conta-necessaria";
 import { IconeConversa } from "@/components/ui/icones";
+import { AreaBusca, type DestinoDaBusca } from "@/features/busca/components/area-busca";
 import { PesquisaJaa } from "@/features/contatos/components/pesquisa-jaa";
 import { useEffect, useState, type ReactNode } from "react";
 import { useSuporte } from "@/features/suporte/lib/suporte";
@@ -147,7 +149,15 @@ export function MensageiroTecnico({
     void lista.recarregarPrimeiraPagina();
     return null;
   }
-  const conversaEmLeituraId = documentoVisivel
+  /*
+   * A BUSCA toma a área central (a conversa aberta volta quando ela fecha). Na janela larga ela aparece a partir
+   * de 2 letras; na estreita, ao tocar no campo, porque o painel some e o campo passa para dentro dela.
+   */
+  const [termoBusca, setTermoBusca] = useState("");
+  const [buscaAbertaNoCelular, setBuscaAbertaNoCelular] = useState(false);
+  const [versaoAgenda, setVersaoAgenda] = useState(0);
+  const buscaAtiva = buscaAbertaNoCelular || termoBusca.trim().length >= TERMO_BUSCA_TAMANHO_MINIMO;
+  const conversaEmLeituraId = documentoVisivel && !buscaAtiva
     ? (conversaAberta?.id ?? null)
     : null;
   const notificacoes = useNotificacoesInternas({
@@ -170,8 +180,8 @@ export function MensageiroTecnico({
   }, [totalNaoLidas]);
 
   useEffect(() => {
-    aoAlterarConversaAberta?.(conversaAberta !== null);
-  }, [conversaAberta, aoAlterarConversaAberta]);
+    aoAlterarConversaAberta?.(conversaAberta !== null || buscaAbertaNoCelular);
+  }, [conversaAberta, buscaAbertaNoCelular, aoAlterarConversaAberta]);
 
   function abrirPelaNotificacao(aviso: EventoNotificacaoNovaMensagem) {
     /*
@@ -212,7 +222,7 @@ export function MensageiroTecnico({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirConversaCom]);
 
-  async function abrirCom(nomeUsuario: string, abrirCardapio = false, rascunho: string | null = null) {
+  async function abrirCom(nomeUsuario: string, abrirCardapio = false, rascunho: string | null = null, contexto: Pick<ConversaAberta, "produtoId" | "agendar"> = {}) {
     setErro(null);
     setAbrindo(true);
     try {
@@ -225,10 +235,27 @@ export function MensageiroTecnico({
       const outra: IdentidadeVisivel | undefined =
         aberta.dados.participantes.find((p) => p.identidadeId !== identidadeId);
       if (outra)
-        setConversaAberta({ id: aberta.dados.id, outraIdentidade: outra, ...(abrirCardapio ? { abrirCardapio: true } : {}), ...(rascunho ? { rascunho } : {}) });
+        setConversaAberta({ id: aberta.dados.id, outraIdentidade: outra, ...(abrirCardapio ? { abrirCardapio: true } : {}), ...(rascunho ? { rascunho } : {}), ...contexto });
     } finally {
       setAbrindo(false);
     }
+  }
+
+  function fecharBusca() {
+    setTermoBusca("");
+    setBuscaAbertaNoCelular(false);
+  }
+
+  function aoFocarBusca() {
+    if (typeof window !== "undefined" && !window.matchMedia("(min-width: 48rem)").matches) setBuscaAbertaNoCelular(true);
+  }
+
+  // Resultado escolhido: a busca fecha e a conversa de sempre abre, já no contexto certo.
+  function abrirDaBusca(destino: DestinoDaBusca) {
+    fecharBusca();
+    if (destino.tipo === "cardapio") void abrirCom(destino.nomeUsuario, true, null, destino.produtoId ? { produtoId: destino.produtoId } : {});
+    else if (destino.tipo === "agendar") void abrirCom(destino.nomeUsuario, false, null, { agendar: destino.modo });
+    else void abrirCom(destino.nomeUsuario);
   }
 
   const { recolhido, alternar } = usePainelRecolhido();
@@ -274,14 +301,13 @@ export function MensageiroTecnico({
         // A MESMA agenda de sempre, agora no painel: escolher alguém abre a conversa ao lado.
         <div data-painel-contatos className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 pb-24 md:pb-4">
           {avisosDeAbertura}
-          <AreaContatos aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />
+          <AreaContatos aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} termoBusca={termoBusca} aoMudarTermoBusca={setTermoBusca} aoFocarBusca={aoFocarBusca} versaoAgenda={versaoAgenda} />
         </div>
       ) : (
         <>
           <div className="flex shrink-0 flex-col gap-3 border-b border-borda p-4">
-            {/* Uma busca só: pessoas e empresas, contatos primeiro. Tocar no resultado abre a conversa. */}
-            {/* Profissionais (busca geográfica) é recurso de conta: o visitante pesquisa pessoas e empresas. */}
-            <PesquisaJaa comProfissionais={!capacidades.visitante} aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />
+            {/* Uma busca só: os resultados aparecem na área central, e tocar num deles abre o destino certo. */}
+            <PesquisaJaa termo={termoBusca} aoMudar={setTermoBusca} aoFocar={aoFocarBusca} />
 
             <div role="tablist" aria-label="Filtrar conversas" className="flex gap-2">
               {FILTROS_CONVERSAS.map((opcao) => {
@@ -334,7 +360,17 @@ export function MensageiroTecnico({
   // Painel recolhido: o caminho de volta fica no próprio conteúdo (cabeçalho da conversa ou tela vazia).
   const abrirPainel = recolhido ? <BotaoPainelLateral recolhido aoAlternar={alternar} /> : null;
 
-  const conteudo = conversaAberta ? (
+  const conteudo = buscaAtiva ? (
+    <AreaBusca
+      key={identidadeId}
+      identidadeId={identidadeId}
+      termo={termoBusca}
+      aoMudarTermo={setTermoBusca}
+      aoFechar={fecharBusca}
+      aoAbrir={abrirDaBusca}
+      aoSalvarContato={() => setVersaoAgenda((versao) => versao + 1)}
+    />
+  ) : conversaAberta ? (
     // `key`: trocar de conversa recomeça o estado (histórico, envio pendente, atividade) do zero.
     <ConversaTecnica
       key={`${conversaAberta.id}:${versaoLimpeza}`}
@@ -361,7 +397,7 @@ export function MensageiroTecnico({
         rotuloPainel={painel === "contatos" ? "Contatos" : "Conversas"}
         painel={painelLateral}
         conteudo={conteudo}
-        conteudoEmFoco={conversaAberta !== null}
+        conteudoEmFoco={conversaAberta !== null || buscaAtiva}
         recolhido={recolhido}
       />
 

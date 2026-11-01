@@ -40,6 +40,19 @@ export async function listarZonasAtivas(banco: Banco, empresaId: string): Promis
   return (await listarZonas(banco, empresaId)).filter((zona) => zona.ativa);
 }
 
+/** Zonas ativas de várias empresas de uma vez (a busca classifica o mesmo ponto para a página inteira). */
+export async function listarZonasAtivasDasEmpresas(banco: Banco, empresaIds: readonly string[]): Promise<Map<string, ZonaRegistro[]>> {
+  const zonas = new Map<string, ZonaRegistro[]>();
+  if (empresaIds.length === 0) return zonas;
+  const linhas = await banco
+    .select()
+    .from(zonasEntrega)
+    .where(and(inArray(zonasEntrega.empresaId, [...empresaIds]), eq(zonasEntrega.ativa, true)))
+    .orderBy(asc(zonasEntrega.nome), asc(zonasEntrega.id));
+  for (const linha of linhas) zonas.set(linha.empresaId, [...(zonas.get(linha.empresaId) ?? []), comVertices(linha)]);
+  return zonas;
+}
+
 export async function buscarZona(banco: Banco, empresaId: string, zonaId: string): Promise<ZonaRegistro | null> {
   const [zona] = await banco
     .select()

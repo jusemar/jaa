@@ -50,6 +50,8 @@ export const empresas = pgTable(
   (tabela) => [
     uniqueIndex("empresas_slug_unico").on(tabela.slug),
     index("empresas_tipo_empresa_id_idx").on(tabela.tipoEmpresaId),
+    // Busca unificada (0076): a atividade descrita quando o tipo é "Outro".
+    index("empresas_tipo_descricao_busca_trgm").using("gin", sql`jaa_normalizar(${tabela.tipoDescricao}) gin_trgm_ops`).where(sql`${tabela.tipoDescricao} is not null`),
     check("empresas_tipo_descricao_valida", sql`${tabela.tipoDescricao} is null or (${tabela.tipoEmpresaId} is not null and char_length(${tabela.tipoDescricao}) between 3 and 60)`),
     // Mantido em sincronia com slugEmpresaSchema em @jaa/contratos.
     check("empresas_fuso_horario_valido", sql`char_length(${tabela.fusoHorario}) between 1 and 64`),

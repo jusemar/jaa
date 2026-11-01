@@ -7,7 +7,6 @@ import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
 import { PesquisaJaa } from "@/features/contatos/components/pesquisa-jaa";
 import { useAppVisivel } from "@/lib/use-app-visivel";
-import { useAbrirConversa } from "../hooks/use-abrir-conversa";
 import { useConfirmacaoRecebimento } from "../hooks/use-confirmacao-recebimento";
 import { useListaConversas } from "../hooks/use-lista-conversas";
 import { rotaDaConversa } from "../lib/abrir-conversa";
@@ -54,7 +53,6 @@ export function TelaConversas({ identidadeId }: { identidadeId: string; tipoIden
   const conversaAbertaId = useSyncExternalStore(assinarConversaEmLeitura, obterConversaEmLeitura, () => null);
   const conversaEmLeituraId = appVisivel ? conversaAbertaId : null;
 
-  const { abrirCom, abrindo, erro } = useAbrirConversa(identidadeId);
   const [atualizando, setAtualizando] = useState(false);
   const [alvoAcoes, setAlvoAcoes] = useState<ItemListaConversas | null>(null);
   // Recorte de leitura da inbox (Todas / Não lidas / Empresas), derivado da lista que já veio.
@@ -77,8 +75,8 @@ export function TelaConversas({ identidadeId }: { identidadeId: string; tipoIden
       <BarraTopo />
 
       <View style={estilos.buscaEFiltros}>
-        {/* Uma busca só: pessoas e empresas, contatos primeiro. Tocar no resultado abre a conversa. */}
-        <PesquisaJaa aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} />
+        {/* Uma busca só, em tela cheia: tocar num resultado abre o destino certo. */}
+        <PesquisaJaa />
 
         <View accessibilityRole="tablist" accessibilityLabel="Filtrar conversas" style={estilos.filtros}>
           {FILTROS_CONVERSAS.map((opcao) => {
@@ -100,16 +98,6 @@ export function TelaConversas({ identidadeId }: { identidadeId: string; tipoIden
           })}
         </View>
 
-        {abrindo && (
-          <Texto variante="pequeno" cor="conteudoSuave">
-            Abrindo conversa…
-          </Texto>
-        )}
-        {erro && (
-          <Texto cor="perigo" accessibilityRole="alert">
-            {erro}
-          </Texto>
-        )}
         {/* Onde a pessoa espera mensagens: o convite para receber avisos com o app fechado. */}
         <CartaoAvisosNoCelular />
       </View>

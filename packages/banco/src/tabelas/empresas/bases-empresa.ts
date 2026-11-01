@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, integer, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { empresas } from "./empresas.js";
 
 /**
@@ -36,6 +36,13 @@ export const basesEmpresa = pgTable(
       .$onUpdate(() => new Date()),
   },
   (tabela) => [
+    /*
+     * Busca unificada (0076): "empresas perto deste ponto", no banco e com índice. É só um índice de
+     * EXPRESSÃO sobre as colunas de sempre: a base continua em numeric e nada da logística muda.
+     */
+    index("bases_empresa_ponto_gist")
+      .using("gist", sql`(ST_SetSRID(ST_MakePoint((${tabela.longitude})::double precision, (${tabela.latitude})::double precision), 4326)::geography)`)
+      .where(sql`${tabela.latitude} is not null`),
     // Ou o ponto está confirmado por inteiro, ou não existe confirmação nenhuma.
     check(
       "bases_empresa_localizacao_completa",

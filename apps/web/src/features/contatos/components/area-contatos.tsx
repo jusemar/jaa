@@ -15,20 +15,25 @@ import { ehSuporte, seloDaIdentidade, useSuporte } from "@/features/suporte/lib/
  *
  * A pesquisa fica no topo porque é assim que se usa uma agenda: procura-se antes de rolar.
  */
-export function AreaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuario: string) => void }) {
+export function AreaContatos({
+  aoAbrirConversa,
+  termoBusca,
+  aoMudarTermoBusca,
+  aoFocarBusca,
+  versaoAgenda = 0,
+}: {
+  aoAbrirConversa: (nomeUsuario: string) => void;
+  termoBusca: string;
+  aoMudarTermoBusca: (termo: string) => void;
+  aoFocarBusca: () => void;
+  // Cresce quando alguém é salvo pela busca, que fica na área central: a agenda relê.
+  versaoAgenda?: number;
+}) {
   // Visitante pesquisa e conversa, mas AGENDA é da conta: a lista nem é pedida (o servidor recusaria).
   const { visitante } = useCapacidadesSessao();
   const suporte = useSuporte();
   const [contatos, setContatos] = useState<Contato[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-
-  async function recarregar() {
-    const resposta = await listarContatos();
-    if (resposta.ok) {
-      setContatos(resposta.dados.contatos);
-      setErro(null);
-    } else setErro(resposta.mensagem);
-  }
 
   useEffect(() => {
     if (visitante) return;
@@ -41,7 +46,7 @@ export function AreaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuari
     return () => {
       ativo = false;
     };
-  }, [visitante]);
+  }, [visitante, versaoAgenda]);
 
   async function remover(contato: Contato) {
     const resposta = await removerContato(contato.identidade.identidadeId);
@@ -55,12 +60,7 @@ export function AreaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuari
   return (
     <div className="flex flex-col gap-6">
       <Secao titulo="Pesquisar no Jaaa" descricao="Procure pelo nome ou @usuario. Seus contatos aparecem primeiro.">
-        <PesquisaJaa
-          aoAbrirConversa={aoAbrirConversa}
-          aoSalvarContato={() => {
-            void recarregar();
-          }}
-        />
+        <PesquisaJaa termo={termoBusca} aoMudar={aoMudarTermoBusca} aoFocar={aoFocarBusca} />
       </Secao>
 
       {visitante ? (

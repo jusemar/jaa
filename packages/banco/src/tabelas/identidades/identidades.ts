@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "../autenticacao/better-auth.js";
 import { empresas } from "../empresas/empresas.js";
 
@@ -35,6 +35,9 @@ export const identidades = pgTable(
   },
   (tabela) => [
     uniqueIndex("identidades_nome_usuario_unico").on(tabela.nomeUsuario),
+    // Busca unificada (0076): nome sem acento/caixa e por trigramas; ver features/busca na API.
+    index("identidades_nome_exibicao_busca_trgm").using("gin", sql`jaa_normalizar(${tabela.nomeExibicao}) gin_trgm_ops`),
+    index("identidades_nome_usuario_busca_trgm").using("gin", sql`${tabela.nomeUsuario} gin_trgm_ops`),
     // Alvo de FK composta (id, tipo): permite ao banco exigir identidade PESSOAL (ex.: perfil profissional).
     uniqueIndex("identidades_id_tipo_unico").on(tabela.id, tabela.tipo),
     // Exatamente uma identidade pessoal por conta, garantido pelo banco.

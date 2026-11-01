@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { describe, it, mock } from "node:test";
+import {
+  ESCADA_RAIOS_BUSCA_KM,
+  buscaUnificadaEntradaSchema,
+  criarAgendadorDeBusca,
+  juntarPaginaDoBloco,
+  parametrosDaBusca,
+  rotuloDistanciaBusca,
+  rotuloDoBloco,
+  rotuloEntregaBusca,
+  rotuloFuncionamentoBusca,
+  textoBuscaSemResultados,
+  type BlocoBusca,
+} from "./busca-unificada.ts";
+
+const pendente = <T,>() => {
+  let resolver: (valor: T) => void = () => {};
+  const promessa = new Promise<T>((resolve) => {
+    resolver = resolve;
+  });
+  return { promessa, resolver };
+};
+
+describe("enquanto digita", () => {
+  it("espera a digitação parar: várias teclas viram uma consulta só, a última", () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const consultas: string[] = [];
+    const agendador = criarAgendadorDeBusca({ esperaMs: 300, consultar: async (chave) => void consultas.push(chave), aoIniciar: () => {}, aoResponder: () => {} });
+    agendador.pedir("zo");
+    mock.timers.tick(100);
+    agendador.pedir("zor");
+    mock.timers.tick(100);
+    agendador.pedir("zorr");
+    mock.timers.tick(299);
+    assert.deepEqual(consultas, []);
+    mock.timers.tick(1);
+    assert.deepEqual(consultas, ["zorr"]);
+    mock.timers.reset();
+  });
+
+  it("resposta antiga nunca vence a nova, mesmo chegando depois", async () => {
+    const primeira = pendente<string>();
+    const segunda = pendente<string>();
+    const fila = [primeira, segunda];
+    const respostas: string[] = [];
+    const sinais: AbortSignal[] = [];
+    const agendador = criarAgendadorDeBusca<string>({
+      consultar: (_chave, sinal) => {
+        sinais.push(sinal);
+        return fila.shift()?.promessa ?? Promise.resolve("");
+      },
+      aoIniciar: () => {},
+      aoResponder: (resposta) => {
+        respostas.push(resposta);
+      },
+    });
+    agendador.pedir("pi", { imediato: true });
+    agendador.pedir("piz", { imediato: true });
+    assert.equal(sinais[0]?.aborted, true, "a consulta antiga é cancelada");
+    segunda.resolver("nova");
+    await segunda.promessa;
+    primeira.resolver("antiga");
+    await primeira.promessa;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(respostas, ["nova"]);
+  });
+
+  it("a mesma consulta não é repetida; depois de um erro, pode ser refeita", async () => {
+    let chamadas = 0;
+    let resultado: boolean | void = undefined;
+    const agendador = criarAgendadorDeBusca({ consultar: async () => void (chamadas += 1), aoIniciar: () => {}, aoResponder: () => resultado });
+    agendador.pedir("pizza", { imediato: true });
+    agendador.pedir("pizza", { imediato: true });
+    assert.equal(chamadas, 1);
+    resultado = false;
+    agendador.pedir("outra", { imediato: true });
+    await new Promise((resolve) => setImmediate(resolve));
+    agendador.pedir("outra", { imediato: true });
+    assert.equal(chamadas, 3);
+  });
+});
+
+describe("entrada e parâmetros", () => {
+  it("mínimo de 2 caracteres e filtros só do tipo certo", () => {
+    assert.equal(buscaUnificadaEntradaSchema.safeParse({ termo: " a " }).success, false);
+    assert.equal(buscaUnificadaEntradaSchema.safeParse({ termo: "ab" }).success, true);
+    assert.equal(buscaUnificadaEntradaSchema.safeParse({ termo: "ab", latitude: "1" }).success, false, "latitude sem longitude");
+    assert.equal(buscaUnificadaEntradaSchema.safeParse({ termo: "ab", tipo: "produtos", agendavel: "true" }).success, false);
+    assert.equal(buscaUnificadaEntradaSchema.safeParse({ termo: "ab", tipo: "servicos", agendavel: "true" }).success, true);
+    assert.equal(buscaUnificadaEntradaSchema.safeParse({ termo: "ab", tipo: "empresas", qualquer: "x" }).success, false);
+  });
+
+  it("os parâmetros levam só o que o tipo aceita e o que está ligado", () => {
+    const texto = parametrosDaBusca({ termo: " pizza ", tipo: "empresas", local: { latitude: -19.9, longitude: -43.9 }, pagina: 2, filtros: { abertoAgora: true, entrega: false, precoMaxCentavos: 100, raioKm: 20 } });
+    const lidos = new URLSearchParams(texto);
+    assert.equal(lidos.get("termo"), "pizza");
+    assert.equal(lidos.get("abertoAgora"), "true");
+    assert.equal(lidos.get("entrega"), null);
+    assert.equal(lidos.get("precoMaxCentavos"), null);
+    assert.equal(lidos.get("raioKm"), "20");
+    assert.equal(lidos.get("pagina"), "2");
+    assert.equal(buscaUnificadaEntradaSchema.safeParse(Object.fromEntries(lidos)).success, true);
+  });
+
+  it("o raio automático só usa os raios que já existem, a partir do padrão", () => {
+    assert.deepEqual([...ESCADA_RAIOS_BUSCA_KM], [10, 20, 30, 50]);
+  });
+});
+
+describe("apresentação", () => {
+  it("o número entre parênteses é o total, nunca a quantidade na tela", () => {
+    assert.equal(rotuloDoBloco("empresas", 18), "Empresas (18)");
+  });
+
+  it("textos de distância, entrega e funcionamento", () => {
+    assert.equal(rotuloDistanciaBusca(null), null);
+    assert.equal(rotuloDistanciaBusca(800), "800 m");
+    assert.equal(rotuloDistanciaBusca(2500), "2,5 km");
+    assert.equal(rotuloEntregaBusca("indisponivel", false), "Entrega indisponível para sua região");
+    assert.equal(rotuloEntregaBusca("indisponivel", true), "Só retirada na sua região");
+    assert.equal(rotuloEntregaBusca("disponivel", false), "Entrega disponível na sua região");
+    assert.equal(rotuloEntregaBusca("nao_oferece", true), "Somente retirada");
+    assert.equal(rotuloEntregaBusca("nao_oferece", false), null);
+    assert.equal(rotuloFuncionamentoBusca({ abertoAgora: false, controlado: true }), "Fechado");
+    assert.equal(rotuloFuncionamentoBusca({ abertoAgora: true, controlado: false }), null, "sem horário configurado, nada a dizer");
+    assert.equal(textoBuscaSemResultados("moto", "empresas"), "Nada encontrado em Empresas para “moto”.");
+  });
+
+  it("Mostrar mais não repete e preserva o aviso de ampliação e as intenções", () => {
+    const base = { total: 3, pagina: 0, temMais: true, raioKm: 20, ampliado: true, precisaDeLocal: false, indisponivel: false };
+    const item = (identidadeId: string) => ({ identidadeId }) as never;
+    const atual: BlocoBusca = { tipo: "profissionais", ...base, itens: [item("a"), item("b")], intencoes: [{ rotulo: "x" } as never] };
+    const nova: BlocoBusca = { tipo: "profissionais", ...base, pagina: 1, temMais: false, ampliado: false, itens: [item("b"), item("c")], intencoes: [] };
+    const junto = juntarPaginaDoBloco(atual, nova);
+    assert.equal(junto.itens.length, 3);
+    assert.equal(junto.temMais, false);
+    assert.equal(junto.ampliado, true);
+    assert.equal(junto.tipo === "profissionais" && junto.intencoes.length, 1);
+  });
+});

@@ -1,7 +1,9 @@
 import type { Banco } from "@jaa/banco";
 import { contatos, empresas, identidades, preferenciasIdentidade, users } from "@jaa/banco/schema";
 import { LIMITE_RESULTADOS_EXTERNOS } from "@jaa/contratos";
-import { and, asc, eq, ilike, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
+import { semBloqueioEntre } from "../../bloqueios/repositorios/repositorio-bloqueios.js";
+import { casaTexto, nivelTexto, type TextoBusca } from "../../busca/lib/texto-busca.js";
 import { naoEhVisitante } from "../../visitantes/repositorios/repositorio-visitantes.js";
 
 /*
@@ -83,9 +85,13 @@ export async function buscarIdentidadePublica(banco: Banco, identidadeId: string
   return linha ?? null;
 }
 
-/** Contatos que casam com o termo (nome ou @usuario). Busca na MINHA agenda, sempre primeiro. */
-export async function buscarNosContatos(banco: Banco, identidadeId: string, termo: string): Promise<ContatoRegistro[]> {
-  const padrao = `%${termo}%`;
+/**
+ * Contatos que casam com o termo (nome, @usuario ou apelido), sem acento nem caixa. Busca na MINHA agenda,
+ * sempre primeiro. Dentro dela o conjunto é pequeno: "contém" vale mesmo com 2 letras.
+ * Bloqueio em qualquer sentido tira da pesquisa; o contato continua na agenda, sem sumir de lá.
+ */
+export async function buscarNosContatos(banco: Banco, identidadeId: string, texto: TextoBusca): Promise<ContatoRegistro[]> {
+  const padrao = `%${texto.literal}%`;
   const linhas = await banco
     .select({ ...colunasPublicas, apelido: contatos.apelido, favorito: contatos.favorito, criadoEm: contatos.criadoEm })
     .from(contatos)
@@ -93,7 +99,8 @@ export async function buscarNosContatos(banco: Banco, identidadeId: string, term
     .where(
       and(
         eq(contatos.identidadeId, identidadeId),
-        or(ilike(identidades.nomeExibicao, padrao), ilike(identidades.nomeUsuario, padrao), ilike(sql`coalesce(${contatos.apelido}, '')`, padrao)),
+        semBloqueioEntre(identidades.id, identidadeId),
+        sql`(jaa_normalizar(${identidades.nomeExibicao}) like ${padrao} or ${identidades.nomeUsuario} like ${padrao} or jaa_normalizar(coalesce(${contatos.apelido}, '')) like ${padrao})`,
       ),
     )
     .orderBy(asc(identidades.nomeExibicao))
@@ -103,17 +110,19 @@ export async function buscarNosContatos(banco: Banco, identidadeId: string, term
 }
 
 /**
- * DESCOBERTA no Jaa, limitada. Encontra por nome e @usuario; por TELEFONE só encontra quem escolheu
- * ser encontrado assim (`preferencias_identidade.buscavel_por_telefone`, padrão FALSE).
+ * DESCOBERTA no Jaa, limitada. Encontra por nome e @usuario (sem acento nem caixa, igual antes de começo de
+ * palavra antes de parecido, para o limite nunca derrubar quem foi digitado por inteiro); por TELEFONE só
+ * encontra quem escolheu ser encontrado assim (`preferencias_identidade.buscavel_por_telefone`, padrão FALSE).
  *
  * O telefone jamais é devolvido — ele só participa da comparação, dentro do banco.
  */
 export async function buscarNoJaa(
   banco: Banco,
-  { identidadeAtual, termo, telefoneNormalizado, excluir }: { identidadeAtual: string; termo: string; telefoneNormalizado: string | null; excluir: string[] },
+  { identidadeAtual, texto, telefoneNormalizado, excluir }: { identidadeAtual: string; texto: TextoBusca; telefoneNormalizado: string | null; excluir: string[] },
 ): Promise<IdentidadePublica[]> {
-  const padrao = `%${termo}%`;
-  const condicoes = [or(ilike(identidades.nomeExibicao, padrao), ilike(identidades.nomeUsuario, padrao))];
+  const nome = sql`jaa_normalizar(${identidades.nomeExibicao})`;
+  const usuario = sql`${identidades.nomeUsuario}`;
+  const condicoes = [casaTexto(nome, texto), casaTexto(usuario, texto)];
 
   if (telefoneNormalizado) {
     // Opt-in: sem a preferência ligada, a pessoa simplesmente não aparece na busca por telefone.
@@ -131,6 +140,7 @@ export async function buscarNoJaa(
   const filtros = [
     or(...condicoes),
     ne(identidades.id, identidadeAtual),
+    semBloqueioEntre(identidades.id, identidadeAtual),
     // Visitante (conta temporária do Link do Jaa) nunca aparece em pesquisa.
     naoEhVisitante(identidades.id),
     // Empresa só aparece quando está ativa (a identidade empresarial é a loja).
@@ -143,7 +153,7 @@ export async function buscarNoJaa(
     .select(colunasPublicas)
     .from(identidades)
     .where(and(...filtros))
-    .orderBy(asc(identidades.nomeExibicao))
+    .orderBy(sql`least(${nivelTexto(nome, texto)}, ${nivelTexto(usuario, texto)})`, asc(identidades.nomeExibicao))
     .limit(LIMITE_RESULTADOS_EXTERNOS);
 }
 

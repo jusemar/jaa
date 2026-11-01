@@ -1,5 +1,6 @@
 import type { Contato } from "@jaa/contratos";
-import { useEffect, useState } from "react";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Botao } from "@/components/ui/botao";
@@ -42,6 +43,15 @@ export function TelaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuari
     };
   }, []);
 
+  // Voltando da pesquisa, a agenda confere quem foi salvo por lá.
+  useFocusEffect(
+    useCallback(() => {
+      void listarContatos().then((resposta) => {
+        if (resposta.ok) setContatos(resposta.dados.contatos);
+      });
+    }, []),
+  );
+
   async function remover(contato: Contato) {
     const resposta = await removerContato(contato.identidade.identidadeId);
     if (!resposta.ok) {
@@ -59,7 +69,7 @@ export function TelaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuari
         void recarregar().finally(() => setAtualizando(false));
       }}>
       <Secao titulo="Pesquisar no Jaaa" descricao="Procure pelo nome ou @usuario. Seus contatos aparecem primeiro.">
-        <PesquisaJaa aoAbrirConversa={aoAbrirConversa} aoSalvarContato={() => void recarregar()} />
+        <PesquisaJaa />
       </Secao>
 
       <Secao titulo="Meus contatos" descricao={contatos ? `${contatos.length} salvo${contatos.length === 1 ? "" : "s"}` : undefined}>

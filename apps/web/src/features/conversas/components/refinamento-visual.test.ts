@@ -254,7 +254,7 @@ describe("contatos no mestre-detalhe", () => {
   });
 
   it("escolher um contato abre a conversa AO LADO, sem trocar de área nem desmontar a lista", () => {
-    assert.ok(/<AreaContatos aoAbrirConversa=\{\(nomeUsuario\) => void abrirCom\(nomeUsuario\)\} \/>/.test(mensageiro));
+    assert.ok(/<AreaContatos aoAbrirConversa=\{\(nomeUsuario\) => void abrirCom\(nomeUsuario\)\}/.test(mensageiro));
     assert.ok(mensageiro.includes('rotuloPainel={painel === "contatos" ? "Contatos" : "Conversas"}'));
     const vazio = html(createElement(ConversaNaoEscolhida, { painel: "contatos" }));
     assert.ok(vazio.includes("Selecione um contato na lista ao lado"));

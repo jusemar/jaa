@@ -73,6 +73,30 @@ export async function resolverIntencoesProfissionais(banco: Banco, termo: string
   return [...exatas, livre, ...doCatalogo.filter((intencao) => !intencao.exata)];
 }
 
+/** A intenção vem do cliente: atividade ativa e especialidade/opção ativas DESSA atividade. */
+export async function intencaoDoCatalogoValida(banco: Banco, { servicoId, especialidadeId, opcaoId }: { servicoId: string; especialidadeId?: string | undefined; opcaoId?: string | undefined }): Promise<boolean> {
+  const [servico] = await banco
+    .select({ id: servicosProfissionais.id })
+    .from(servicosProfissionais)
+    .where(and(eq(servicosProfissionais.id, servicoId), eq(servicosProfissionais.ativo, true)));
+  if (!servico) return false;
+  if (especialidadeId) {
+    const [especialidade] = await banco
+      .select({ id: especialidadesServico.id })
+      .from(especialidadesServico)
+      .where(and(eq(especialidadesServico.id, especialidadeId), eq(especialidadesServico.servicoId, servicoId), eq(especialidadesServico.ativa, true)));
+    if (!especialidade) return false;
+  }
+  if (opcaoId) {
+    const [opcao] = await banco
+      .select({ id: opcoesAtributo.id })
+      .from(opcoesAtributo)
+      .where(and(eq(opcoesAtributo.id, opcaoId), eq(opcoesAtributo.servicoId, servicoId), eq(opcoesAtributo.ativa, true)));
+    if (!opcao) return false;
+  }
+  return true;
+}
+
 export type ResultadoBuscaProfissionais =
   | { tipo: "encontrados"; pagina: PaginaProfissionaisEncontrados }
   | { tipo: "dados-invalidos"; mensagem: string }
@@ -106,25 +130,7 @@ export async function buscarProfissionais(banco: Banco, pesquisadorPessoalId: st
     return paginaDe(banco, compativeis, pagina);
   }
 
-  const [servico] = await banco
-    .select({ id: servicosProfissionais.id })
-    .from(servicosProfissionais)
-    .where(and(eq(servicosProfissionais.id, servicoId), eq(servicosProfissionais.ativo, true)));
-  if (!servico) return { tipo: "intencao-invalida" };
-  if (especialidadeId) {
-    const [especialidade] = await banco
-      .select({ id: especialidadesServico.id })
-      .from(especialidadesServico)
-      .where(and(eq(especialidadesServico.id, especialidadeId), eq(especialidadesServico.servicoId, servicoId), eq(especialidadesServico.ativa, true)));
-    if (!especialidade) return { tipo: "intencao-invalida" };
-  }
-  if (opcaoId) {
-    const [opcao] = await banco
-      .select({ id: opcoesAtributo.id })
-      .from(opcoesAtributo)
-      .where(and(eq(opcoesAtributo.id, opcaoId), eq(opcoesAtributo.servicoId, servicoId), eq(opcoesAtributo.ativa, true)));
-    if (!opcao) return { tipo: "intencao-invalida" };
-  }
+  if (!(await intencaoDoCatalogoValida(banco, { servicoId, especialidadeId, opcaoId }))) return { tipo: "intencao-invalida" };
 
   const compativeis = await buscarProfissionaisCompativeis(banco, {
     ...comum,

@@ -25,10 +25,13 @@ type Montagem = { produto: ProdutoPublico; grupos: GrupoOpcoesPublico[]; chave: 
 
 export function CatalogoDaEmpresa({
   identidadeEmpresaId,
+  produtoInicialId,
   aoFechar,
   aoAdicionarAoCarrinho,
 }: {
   identidadeEmpresaId: string;
+  // Aberto a partir de um resultado da busca: o produto já vem à mostra (e continua relido do servidor).
+  produtoInicialId?: string | undefined;
   aoFechar: () => void;
   // Ausente quando quem olha é a própria empresa (não faz pedido de si mesma).
   aoAdicionarAoCarrinho?: (
@@ -91,6 +94,18 @@ export function CatalogoDaEmpresa({
    * Seções na ordem em que o cliente as vê (montagem primeiro). São calculadas aqui, e não na
    * apresentação, porque é a seção aberta que decide se há grupos de opções a buscar no servidor.
    */
+  useEffect(() => {
+    if (!produtoInicialId) return;
+    let ativo = true;
+    void obterProdutoDoCatalogo(identidadeEmpresaId, produtoInicialId).then((resultado) => {
+      // Saiu do cardápio desde a busca: abre a lista normal, sem erro.
+      if (ativo && resultado.ok) setAberto({ produto: resultado.dados.produto, grupos: resultado.dados.grupos });
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [identidadeEmpresaId, produtoInicialId]);
+
   const secoes = useMemo(() => montarSecoes(catalogo?.categorias ?? [], catalogo?.produtos ?? []), [catalogo]);
   const aberta = secaoAtiva(secoes, secaoEscolhidaId);
 

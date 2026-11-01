@@ -121,6 +121,10 @@ export type ConversaAberta = {
   previaFotoUrl?: string | null;
   // Texto já no campo de mensagem ao abrir (ex.: "Não encontrei minha atividade…"); a pessoa decide enviar.
   rascunho?: string;
+  // Veio de um resultado da busca: o cardápio aberto (num produto) ou o fluxo certo de agendar.
+  abrirCardapio?: boolean;
+  produtoId?: string;
+  agendar?: "agenda" | "equipe";
 };
 
 /** Remonta a conversa quando ela é LIMPA (aqui ou em outro aparelho) e fecha quando é APAGADA. */
@@ -214,10 +218,13 @@ function Conversa({
   const [audioPendente, setAudioPendente] = useState<{ tentativa: TentativaAudio; situacao: "enviando" | "falhou"; idsAntesDoEnvio: ReadonlySet<string> } | null>(null);
   const gravacao = useGravacaoAudio({ aoErro: setErro });
   // Catálogo (consulta de cliente) aberto dentro da conversa com uma empresa.
-  const [catalogoAberto, setCatalogoAberto] = useState(false);
+  const [catalogoAberto, setCatalogoAberto] = useState(conversa.abrirCardapio === true && conversa.outraIdentidade.tipo === "empresarial");
   // "Agendar" só aparece para uma PESSOA com agenda pública de verdade (o servidor decide).
   // "com-outro": marcar com a outra pessoa (ela tem agenda); "na-minha-agenda": agendá-la como meu cliente.
-  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda" | "equipe">(false);
+  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda" | "equipe">(
+    // Só uma PESSOA agenda como cliente, como no botão "Agendar".
+    tipoIdentidade !== "pessoal" || !conversa.agendar ? false : conversa.agendar === "equipe" ? "equipe" : "com-outro",
+  );
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
   // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
   const suporte = useSuporte();
@@ -912,7 +919,7 @@ function Conversa({
       {/* CENTRO. O CARDÁPIO ocupa o lugar das mensagens quando aberto; o compositor fica sempre no rodapé. */}
       {catalogoAberto && outraEhLoja ? (
         <ScrollView style={estilos.flex} keyboardShouldPersistTaps="handled">
-          <CatalogoDaEmpresa identidadeEmpresaId={outro.identidadeId} aoFechar={() => setCatalogoAberto(false)} {...(podeComprar ? { aoAdicionarAoCarrinho: adicionarProduto } : {})} />
+          <CatalogoDaEmpresa identidadeEmpresaId={outro.identidadeId} {...(conversa.produtoId ? { produtoInicialId: conversa.produtoId } : {})} aoFechar={() => setCatalogoAberto(false)} {...(podeComprar ? { aoAdicionarAoCarrinho: adicionarProduto } : {})} />
         </ScrollView>
       ) : mensagens.length === 0 && !fotoPendenteVisivel && !audioPendenteVisivel ? (
         <View style={estilos.vazio}>

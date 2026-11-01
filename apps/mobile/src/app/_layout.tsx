@@ -39,6 +39,7 @@ export default function LayoutRaiz() {
             <Stack.Screen name="(abas)" />
             {/* A conversa aberta toma a tela inteira: a navegação inferior sai do caminho, como na Web. */}
             <Stack.Screen name="conversa/[id]" options={{ animation: "slide_from_right" }} />
+            <Stack.Screen name="busca" options={{ animation: "fade" }} />
             {/* TEMPORÁRIO: diagnóstico de desenvolvimento, aberto a partir de Perfil. */}
             <Stack.Screen name="diagnostico" options={{ headerShown: true, title: "Diagnóstico", headerTintColor: Cores.marca, headerShadowVisible: false }} />
           </Stack>

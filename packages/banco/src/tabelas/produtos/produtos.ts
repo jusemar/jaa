@@ -55,6 +55,11 @@ export const produtos = pgTable(
     }),
     // Listagem administrativa (e futura consulta pública) sempre filtra por empresa.
     index("produtos_empresa_id_criado_em_idx").on(tabela.empresaId, tabela.criadoEm),
+    // Busca unificada (0076): só o que está à venda entra na busca global.
+    index("produtos_nome_busca_trgm").using("gin", sql`jaa_normalizar(${tabela.nome}) gin_trgm_ops`).where(sql`${tabela.disponibilidade} = 'disponivel'`),
+    index("produtos_descricao_busca_trgm").using("gin", sql`jaa_normalizar(${tabela.descricao}) gin_trgm_ops`).where(sql`${tabela.disponibilidade} = 'disponivel' and ${tabela.descricao} is not null`),
+    // Produtos de uma categoria encontrada pelo nome.
+    index("produtos_categoria_disponiveis_idx").on(tabela.empresaId, tabela.categoriaId).where(sql`${tabela.disponibilidade} = 'disponivel' and ${tabela.categoriaId} is not null`),
     // Alvo da FK composta dos itens de pedido: o produto do item é da mesma empresa do pedido.
     uniqueIndex("produtos_empresa_id_id_unico").on(tabela.empresaId, tabela.id),
     // Mantidos em sincronia com os schemas de @jaa/contratos (produtos/produto.ts).

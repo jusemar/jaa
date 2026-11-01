@@ -9,7 +9,7 @@ import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-i
 export default function ConversaScreen() {
   const router = useRouter();
   const { ativa } = useIdentidadeAtiva();
-  const params = useLocalSearchParams<{ id: string; identidadeId?: string; tipo?: string; nomeExibicao?: string; nomeUsuario?: string; previaFotoUrl?: string; rascunho?: string }>();
+  const params = useLocalSearchParams<{ id: string; identidadeId?: string; tipo?: string; nomeExibicao?: string; nomeUsuario?: string; previaFotoUrl?: string; rascunho?: string; abrirCardapio?: string; produtoId?: string; agendar?: string }>();
   const tipo = tipoIdentidadeSchema.safeParse(params.tipo);
   const valida = Boolean(params.id && params.identidadeId && params.nomeExibicao && params.nomeUsuario && tipo.success);
 
@@ -32,6 +32,10 @@ export default function ConversaScreen() {
         previaFotoUrl: previaDaRota(params.previaFotoUrl),
         // Texto sugerido para o campo de mensagem (nunca enviado sozinho), limitado ao tamanho de uma mensagem.
         ...(typeof params.rascunho === "string" && params.rascunho ? { rascunho: params.rascunho.slice(0, 4000) } : {}),
+        // Vindo de um resultado da busca: abre já no contexto certo. Quem autoriza continua sendo a API.
+        ...(params.abrirCardapio === "1" ? { abrirCardapio: true } : {}),
+        ...(typeof params.produtoId === "string" && params.produtoId ? { produtoId: params.produtoId } : {}),
+        ...(params.agendar === "agenda" || params.agendar === "equipe" ? { agendar: params.agendar } : {}),
       }}
     />
   );

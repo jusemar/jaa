@@ -26,6 +26,7 @@ import {
   type ProfissionalEncontrado,
 } from "@jaa/contratos";
 import { eq, inArray, sql, type SQL } from "drizzle-orm";
+import { semBloqueioEntre } from "../../bloqueios/repositorios/repositorio-bloqueios.js";
 
 /*
  * MATCHING GEOGRÁFICO DETERMINÍSTICO: "quem oferece este serviço (com estas especialidades/opções) e
@@ -82,6 +83,10 @@ export interface ConsultaMatching {
   limite?: number | undefined;
   // Paginação da busca (ordem estável: distância e id). O chamador limita quantas páginas existem.
   deslocamento?: number | undefined;
+  // Texto livre também pelo NOME/@usuario do profissional (só a busca unificada pede).
+  incluirNome?: boolean | undefined;
+  // Quem pesquisa: identidades com bloqueio (em qualquer sentido) com ela não aparecem.
+  semBloqueioCom?: string | undefined;
 }
 
 // "Agora" = { instante: new Date() }; "terça às 15:00" = { diaSemana: 2, hora: "15:00" }.
@@ -103,6 +108,8 @@ export interface ProfissionalCompativel {
   distanciaBaseMetros: number | null;
   // Dentro da grade DESTE serviço no horário consultado; null = nenhum horário consultado.
   atendeNoHorario: boolean | null;
+  // Quantos resultados a consulta tem ao todo, além desta página. Dado interno.
+  totalDaConsulta: number;
 }
 
 const LIMITE_PADRAO = 20;
@@ -114,7 +121,7 @@ const lista = (ids: string[]) => sql.join(ids.map((id) => sql`${id}::uuid`), sql
  * Atividades de perfil (servico_perfil_id) em que o TEXTO aparece, com a relevância (0, 1 ou 2).
  * `c.padrao` é o texto normalizado com %, _ e \ escapados para LIKE.
  */
-function correspondenciasDoTexto(termo: string, fontes: "todas" | "do-profissional" = "todas"): SQL {
+function correspondenciasDoTexto(termo: string, fontes: "todas" | "do-profissional" = "todas", comNome = false): SQL {
   const nivel = (igual: SQL, comecoDePalavra: SQL) => sql`case when ${igual} then 0 when ${comecoDePalavra} then 1 else 2 end`;
   // Termo do dicionário da atividade, de especialidade ou de opção — esta só para quem a ESCOLHEU.
   const doCatalogo = sql`
@@ -130,6 +137,18 @@ function correspondenciasDoTexto(termo: string, fontes: "todas" | "do-profission
        and (t.opcao_id is null or exists (
              select 1 from ${opcoesServicoPerfil} o where o.servico_perfil_id = sp.id and o.opcao_id = t.opcao_id))
     union all`;
+  // Só a busca unificada procura pelo NOME: a busca por atividade continua sendo por atividade.
+  const peloNome = sql`
+    union all
+    select sp.id,
+           ${nivel(sql`jaa_normalizar(i.nome_exibicao) = c.n or i.nome_usuario = c.n`, sql`jaa_normalizar(i.nome_exibicao) like c.padrao || '%' or jaa_normalizar(i.nome_exibicao) like '% ' || c.padrao || '%' or i.nome_usuario like c.padrao || '%'`)}
+      from ${identidades} i
+      cross join consulta c
+      join ${perfisProfissionais} p on p.identidade_id = i.id
+      join ${servicosPerfil} sp on sp.perfil_id = p.id
+     where jaa_normalizar(i.nome_exibicao) = c.n or i.nome_usuario = c.n
+        or jaa_normalizar(i.nome_exibicao) like c.padrao || '%' or jaa_normalizar(i.nome_exibicao) like '% ' || c.padrao || '%'
+        or i.nome_usuario like c.padrao || '%' or c.n <% jaa_normalizar(i.nome_exibicao)`;
   return sql`
     with consulta as (
       select n, regexp_replace(n, '[^a-z0-9]', '', 'g') as compacto,
@@ -142,7 +161,8 @@ function correspondenciasDoTexto(termo: string, fontes: "todas" | "do-profission
       from ${servicosOferecidos} so
       cross join consulta c
      where so.ativo
-       and (so.nome_normalizado = c.n or (' ' || so.nome_normalizado) like '% ' || c.padrao || '%' or c.n <% so.nome_normalizado)
+       -- Começo de palavra escrito sobre a própria coluna: é a forma que o GIN de trigramas consegue usar.
+       and (so.nome_normalizado = c.n or so.nome_normalizado like c.padrao || '%' or so.nome_normalizado like '% ' || c.padrao || '%' or c.n <% so.nome_normalizado)
     union all
     -- Palavra-chave é do PERFIL: vale para todas as atividades dele.
     select sp.id,
@@ -151,7 +171,8 @@ function correspondenciasDoTexto(termo: string, fontes: "todas" | "do-profission
       cross join consulta c
       join ${servicosPerfil} sp on sp.perfil_id = k.perfil_id
      where k.termo_normalizado = c.n or (c.compacto <> '' and k.termo_compacto = c.compacto)
-        or (' ' || k.termo_normalizado) like '% ' || c.padrao || '%' or c.n <% k.termo_normalizado`;
+        or k.termo_normalizado like c.padrao || '%' or k.termo_normalizado like '% ' || c.padrao || '%' or c.n <% k.termo_normalizado
+    ${comNome ? peloNome : sql``}`;
 }
 
 /**
@@ -170,7 +191,7 @@ export async function textoApareceEmPerfisAtivos(banco: Banco, termo: string): P
 }
 
 // Expressão booleana "o serviço sp atende no horário", avaliada no fuso do perfil p.
-function atendeNoHorarioSql(horario: HorarioConsulta): SQL {
+export function atendeNoHorarioSql(horario: HorarioConsulta): SQL {
   if ("instante" in horario) {
     if (Number.isNaN(horario.instante.getTime())) throw new RangeError("Instante inválido.");
     const local = sql`(${horario.instante.toISOString()}::timestamptz at time zone p.fuso_horario)`;
@@ -187,58 +208,14 @@ function atendeNoHorarioSql(horario: HorarioConsulta): SQL {
       and pa.inicio <= ${hora}::time and ${hora}::time < pa.fim)`;
 }
 
-export async function buscarProfissionaisCompativeis(banco: Banco, consulta: ConsultaMatching): Promise<ProfissionalCompativel[]> {
-  if ((consulta.servicoId === undefined) === (consulta.termoLivre === undefined)) throw new Error("Informe servicoId OU termoLivre.");
-  const ponto = pontoGeografico(consulta.ponto);
+/*
+ * CTEs `municipio_pela_malha`, `municipio_do_ponto` e `cobertura`: quais ÁREAS ATIVAS cobrem o ponto, pelos
+ * três caminhos indexados. É A definição de cobertura: o matching e a busca de serviços usam esta mesma.
+ */
+export function coberturaDoPontoSql(pontoConsulta: PontoGeografico, codigoInformado: string | null = null): SQL {
+  const ponto = pontoGeografico(pontoConsulta);
   const geometriaPonto = sql`(${ponto})::geometry`;
-  const especialidades = consulta.especialidadeIds ?? [];
-  const opcoes = consulta.opcaoIds ?? [];
-  const limite = Math.min(Math.max(consulta.limite ?? LIMITE_PADRAO, 1), LIMITE_MAXIMO);
-  const deslocamento = Math.max(Math.trunc(consulta.deslocamento ?? 0), 0);
-  const codigoInformado = consulta.codigoIbgeDoPonto ?? null;
-
-  const filtros: SQL[] = [];
-  if (especialidades.length > 0) {
-    filtros.push(
-      sql`(select count(*) from ${especialidadesServicoPerfil} e where e.servico_perfil_id = sp.id and e.especialidade_id in (${lista(especialidades)})) = ${especialidades.length}`,
-    );
-  }
-  if (opcoes.length > 0) {
-    filtros.push(sql`(select count(*) from ${opcoesServicoPerfil} o where o.servico_perfil_id = sp.id and o.opcao_id in (${lista(opcoes)})) = ${opcoes.length}`);
-  }
-  const atende = consulta.horario ? atendeNoHorarioSql(consulta.horario) : null;
-  if (atende && consulta.somenteNoHorario) filtros.push(atende);
-  if (consulta.raioBuscaMetros !== undefined) {
-    filtros.push(sql`ST_DWithin((b.ponto)::geography, ${ponto}, ${consulta.raioBuscaMetros}::double precision)`);
-  }
-  if (consulta.excluirIdentidadeId) filtros.push(sql`p.identidade_id <> ${consulta.excluirIdentidadeId}::uuid`);
-  const filtrosExtras = filtros.length > 0 ? sql` and ${sql.join(filtros, sql` and `)}` : sql``;
-
-  // Qual atividade do perfil entra, e com que relevância: a do catálogo pedida (0) ou as do texto.
-  const atividades =
-    consulta.servicoId !== undefined
-      ? sql`join ${servicosPerfil} sp on sp.perfil_id = p.id and sp.servico_id = ${consulta.servicoId}::uuid
-            cross join (select 0 as relevancia) m`
-      : sql`join ${servicosPerfil} sp on sp.perfil_id = p.id
-            join (select servico_perfil_id, min(relevancia) as relevancia
-                    from (${correspondenciasDoTexto(consulta.termoLivre ?? "")}) as todas
-                   group by servico_perfil_id) m on m.servico_perfil_id = sp.id`;
-
-  const resultado = await banco.execute<{
-    perfil_id: string;
-    identidade_id: string;
-    nome_exibicao: string;
-    nome_usuario: string;
-    servico_perfil_id: string;
-    servico_id: string;
-    servico_nome: string;
-    cidade: string;
-    uf: string;
-    coberto_por_raio: boolean;
-    distancia_base_metros: number | null;
-    atende_no_horario: boolean | null;
-  }>(sql`
-    with municipio_pela_malha as (
+  return sql`municipio_pela_malha as (
       select m.codigo_ibge from ${malhasMunicipio} m
        where m.vigente and ST_Covers(m.geometria, ${geometriaPonto})
     ),
@@ -263,8 +240,63 @@ export async function buscarProfissionaisCompativeis(banco: Banco, consulta: Con
       select a.id, a.perfil_id, a.todos_os_servicos, false
         from ${areasAtuacao} a
        where a.modalidade = 'municipio' and a.ativa and a.codigo_ibge in (select codigo_ibge from municipio_do_ponto)
-    )
-    select * from (
+    )`;
+}
+
+export async function buscarProfissionaisCompativeis(banco: Banco, consulta: ConsultaMatching): Promise<ProfissionalCompativel[]> {
+  if ((consulta.servicoId === undefined) === (consulta.termoLivre === undefined)) throw new Error("Informe servicoId OU termoLivre.");
+  const ponto = pontoGeografico(consulta.ponto);
+  const especialidades = consulta.especialidadeIds ?? [];
+  const opcoes = consulta.opcaoIds ?? [];
+  const limite = Math.min(Math.max(consulta.limite ?? LIMITE_PADRAO, 1), LIMITE_MAXIMO);
+  const deslocamento = Math.max(Math.trunc(consulta.deslocamento ?? 0), 0);
+  const codigoInformado = consulta.codigoIbgeDoPonto ?? null;
+
+  const filtros: SQL[] = [];
+  if (especialidades.length > 0) {
+    filtros.push(
+      sql`(select count(*) from ${especialidadesServicoPerfil} e where e.servico_perfil_id = sp.id and e.especialidade_id in (${lista(especialidades)})) = ${especialidades.length}`,
+    );
+  }
+  if (opcoes.length > 0) {
+    filtros.push(sql`(select count(*) from ${opcoesServicoPerfil} o where o.servico_perfil_id = sp.id and o.opcao_id in (${lista(opcoes)})) = ${opcoes.length}`);
+  }
+  const atende = consulta.horario ? atendeNoHorarioSql(consulta.horario) : null;
+  if (atende && consulta.somenteNoHorario) filtros.push(atende);
+  if (consulta.raioBuscaMetros !== undefined) {
+    filtros.push(sql`ST_DWithin((b.ponto)::geography, ${ponto}, ${consulta.raioBuscaMetros}::double precision)`);
+  }
+  if (consulta.excluirIdentidadeId) filtros.push(sql`p.identidade_id <> ${consulta.excluirIdentidadeId}::uuid`);
+  if (consulta.semBloqueioCom) filtros.push(semBloqueioEntre(sql`p.identidade_id`, consulta.semBloqueioCom));
+  const filtrosExtras = filtros.length > 0 ? sql` and ${sql.join(filtros, sql` and `)}` : sql``;
+
+  // Qual atividade do perfil entra, e com que relevância: a do catálogo pedida (0) ou as do texto.
+  const atividades =
+    consulta.servicoId !== undefined
+      ? sql`join ${servicosPerfil} sp on sp.perfil_id = p.id and sp.servico_id = ${consulta.servicoId}::uuid
+            cross join (select 0 as relevancia) m`
+      : sql`join ${servicosPerfil} sp on sp.perfil_id = p.id
+            join (select servico_perfil_id, min(relevancia) as relevancia
+                    from (${correspondenciasDoTexto(consulta.termoLivre ?? "", "todas", consulta.incluirNome === true)}) as todas
+                   group by servico_perfil_id) m on m.servico_perfil_id = sp.id`;
+
+  const resultado = await banco.execute<{
+    perfil_id: string;
+    identidade_id: string;
+    nome_exibicao: string;
+    nome_usuario: string;
+    servico_perfil_id: string;
+    servico_id: string;
+    servico_nome: string;
+    cidade: string;
+    uf: string;
+    coberto_por_raio: boolean;
+    distancia_base_metros: number | null;
+    atende_no_horario: boolean | null;
+    total_da_consulta: string;
+  }>(sql`
+    with ${coberturaDoPontoSql(consulta.ponto, codigoInformado)}
+    select *, count(*) over () as total_da_consulta from (
       select p.id as perfil_id, p.identidade_id, i.nome_exibicao, i.nome_usuario,
              sp.id as servico_perfil_id, s.id as servico_id, s.nome as servico_nome,
              b.cidade, b.uf,
@@ -302,6 +334,7 @@ export async function buscarProfissionaisCompativeis(banco: Banco, consulta: Con
     cobertoPorRaio: linha.coberto_por_raio,
     distanciaBaseMetros: linha.distancia_base_metros === null ? null : Number(linha.distancia_base_metros),
     atendeNoHorario: linha.atende_no_horario,
+    totalDaConsulta: Number(linha.total_da_consulta),
   }));
 }
 

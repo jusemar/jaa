@@ -37,10 +37,15 @@ const ehUf = (valor: string): valor is Uf => UNIDADES_FEDERACAO.some((uf) => uf 
  */
 export function BuscaProfissionais({
   intencao,
+  localInicial = null,
+  raioInicial = RAIO_BUSCA_PROFISSIONAIS_PADRAO_KM,
   aoFechar,
   aoAbrirConversa,
 }: {
   intencao: IntencaoProfissional;
+  // Vindo da busca unificada: local e raio já escolhidos lá, sem perguntar de novo. A lista já abre pesquisada.
+  localInicial?: LocalPesquisa | null;
+  raioInicial?: number;
   aoFechar: () => void;
   aoAbrirConversa: (nomeUsuario: string) => void;
 }) {
@@ -50,9 +55,9 @@ export function BuscaProfissionais({
   const [localEscolhido, setLocalEscolhido] = useState<string | null>(null);
   const [digitandoEndereco, setDigitandoEndereco] = useState(false);
   const [mapa, setMapa] = useState<MapaAberto | null>(null);
-  const [local, setLocal] = useState<LocalPesquisa | null>(null);
+  const [local, setLocal] = useState<LocalPesquisa | null>(localInicial);
   const [gps, setGps] = useState<"ocioso" | "obtendo" | "erro">("ocioso");
-  const [raioKm, setRaioKm] = useState<number>(RAIO_BUSCA_PROFISSIONAIS_PADRAO_KM);
+  const [raioKm, setRaioKm] = useState<number>(raioInicial);
 
   const [resultados, setResultados] = useState<ProfissionalEncontrado[] | null>(null);
   const [pagina, setPagina] = useState(0);
@@ -151,6 +156,15 @@ export function BuscaProfissionais({
       aoFechar();
     }
   }
+
+  const pesquisouInicial = useRef(false);
+  useEffect(() => {
+    if (!localInicial || pesquisouInicial.current) return;
+    pesquisouInicial.current = true;
+    void Promise.resolve().then(() => pesquisar(0));
+    // Só na abertura: depois, mudar local ou raio pede "Pesquisar" como sempre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const salvoEscolhido = locais?.find((item) => item.chave === localEscolhido) ?? null;
   const enviadas = [...situacoes.values()].filter((situacao) => situacao.tipo === "enviada").length;

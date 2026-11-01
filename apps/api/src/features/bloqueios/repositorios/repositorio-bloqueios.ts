@@ -1,6 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { bloqueiosIdentidade, identidades } from "@jaa/banco/schema";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 
 export type Transacao = Parameters<Parameters<Banco["transaction"]>[0]>[0];
 export type Executor = Banco | Transacao;
@@ -62,4 +63,14 @@ export async function apagarBloqueio(banco: Executor, bloqueador: string, bloque
 export async function tipoDaIdentidade(banco: Executor, identidadeId: string): Promise<"pessoal" | "empresarial" | null> {
   const [linha] = await banco.select({ tipo: identidades.tipo }).from(identidades).where(eq(identidades.id, identidadeId)).limit(1);
   return linha?.tipo ?? null;
+}
+
+/**
+ * Condição para BUSCAS: nenhum bloqueio, em qualquer sentido, entre a identidade da linha e quem pesquisa.
+ * Quem me bloqueou não fica sabendo que apareceu, e quem eu bloqueei não volta pela descoberta.
+ */
+export function semBloqueioEntre(identidadeDaLinha: SQL | PgColumn, observadorId: string): SQL {
+  return sql`not exists (select 1 from ${bloqueiosIdentidade} bl
+    where (bl.bloqueador_identidade_id = ${observadorId}::uuid and bl.bloqueado_identidade_id = ${identidadeDaLinha})
+       or (bl.bloqueado_identidade_id = ${observadorId}::uuid and bl.bloqueador_identidade_id = ${identidadeDaLinha}))`;
 }

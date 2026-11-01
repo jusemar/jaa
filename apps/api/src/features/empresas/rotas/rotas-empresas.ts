@@ -86,6 +86,8 @@ export function registrarRotasEmpresas(servidor: FastifyInstance, dependencias: 
 
   // Segmentos e tipos ATIVOS, com as capacidades padrão de cada um (a tela de criação monta tudo daqui).
   servidor.get("/tipos-empresa", { preHandler }, async () => catalogoTiposEmpresaSchema.parse(await catalogoDeTipos(dependencias.banco)));
+  // O mesmo catálogo para o filtro de "Tipo" da busca, que quem ainda não tem conta também usa: é dado público.
+  servidor.get("/publico/tipos-empresa", async () => catalogoTiposEmpresaSchema.parse(await catalogoDeTipos(dependencias.banco)));
 
   // Trocar (ou escolher, na empresa antiga) o tipo: nunca remove capacidade; acrescenta as padrão do novo.
   servidor.put("/empresas/:empresaId/tipo", { preHandler }, async (requisicao, resposta) => {

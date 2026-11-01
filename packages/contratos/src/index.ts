@@ -28,6 +28,7 @@ export * from "./entregas/zonas.ts";
 export * from "./entregas/rota.ts";
 export * from "./entregas/rastreamento.ts";
 export * from "./profissionais/perfil-profissional.ts";
+export * from "./busca/busca-unificada.ts";
 export * from "./profissionais/horarios-atendimento.ts";
 export * from "./profissionais/busca-profissionais.ts";
 export * from "./profissionais/servicos-oferecidos.ts";

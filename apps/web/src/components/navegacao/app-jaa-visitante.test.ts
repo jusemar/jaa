@@ -137,7 +137,7 @@ describe("Perfil, Empresas e Perfil profissional para o visitante: VER ≠ ALTER
     const contatos = fonte("../../features/contatos/components/area-contatos.tsx");
     assert.ok(contatos.includes('titulo="Sua agenda no Jaaa"') && contatos.includes("if (visitante) return;"));
     // Pesquisar continua; SALVAR contato pede conta.
-    assert.ok(fonte("../../features/contatos/components/pesquisa-jaa.tsx").includes('exigirConta("Para salvar contatos, você precisa de uma conta no Jaaa.")'));
+    assert.ok(fonte("../../features/busca/components/area-busca.tsx").includes('exigirConta("Para salvar contatos, você precisa de uma conta no Jaaa.")'));
   });
 });
 

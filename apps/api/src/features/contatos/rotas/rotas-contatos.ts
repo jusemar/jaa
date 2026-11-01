@@ -13,6 +13,9 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ArmazenamentoDeArquivos } from "../../../lib/armazenamento/armazenamento-arquivos.js";
 import { comFotosVisiveis, resolverFotosVisiveis } from "../../perfil/lib/visibilidade-foto.js";
 import * as z from "zod";
+import { consumirLimiteDeUso } from "../../../lib/limite-de-uso.js";
+import { LIMITE_BUSCA_POR_CONTA } from "../../busca/lib/limites-busca.js";
+import { interpretarTexto } from "../../busca/lib/texto-busca.js";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAtuante, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import { normalizarCelularBrasileiro } from "../../autenticacao/lib/telefone.js";
@@ -113,7 +116,10 @@ export function registrarRotasContatos(servidor: FastifyInstance, dependencias: 
    * O telefone NUNCA volta no resultado.
    */
   servidor.get("/busca", { preHandler: preHandlerBusca }, async (requisicao, resposta) => {
-    const { identidadeId, visitante } = obterIdentidadeExigida(requisicao);
+    const { identidadeId, visitante, usuarioId } = obterIdentidadeExigida(requisicao);
+    // A mesma cota da busca unificada: é a mesma pessoa pesquisando.
+    const limite = await consumirLimiteDeUso(banco, `busca:conta:${usuarioId}`, LIMITE_BUSCA_POR_CONTA);
+    if (!limite.permitido) return resposta.code(429).header("Retry-After", String(limite.tenteNovamenteEmSegundos)).send({ codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitas pesquisas em pouco tempo. Aguarde um pouco." } satisfies ErroApi);
     const consulta = z.object({ termo: z.string().optional() }).safeParse(requisicao.query);
     const digitado = consulta.success ? (consulta.data.termo ?? "").trim() : "";
     // "@joao" procura o @usuario joao: o @ é só a forma de dizer "pessoa/empresa", não faz parte do nome.
@@ -123,13 +129,14 @@ export function registrarRotasContatos(servidor: FastifyInstance, dependencias: 
       return vazia;
     }
 
-    const daAgenda = await buscarNosContatos(banco, identidadeId, termo);
+    const texto = await interpretarTexto(banco, termo);
+    const daAgenda = await buscarNosContatos(banco, identidadeId, texto);
     // Telefone só entra na comparação quando o termo realmente parece um celular brasileiro.
     // Visitante (sessão anônima, descartável) nunca procura por telefone: seria enumeração de números.
     const telefone = !visitante && termoParecePelefone(termo) ? normalizarCelularBrasileiro(termo) : null;
     const externos = await buscarNoJaa(banco, {
       identidadeAtual: identidadeId,
-      termo,
+      texto,
       telefoneNormalizado: telefone,
       excluir: daAgenda.map((contato) => contato.identidade.identidadeId),
     });
@@ -144,7 +151,6 @@ export function registrarRotasContatos(servidor: FastifyInstance, dependencias: 
       ),
     };
     // Nada de telefone no payload, mesmo quando a busca foi feita por telefone.
-    void resposta;
     return busca;
   });
 }

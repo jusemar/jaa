@@ -28,6 +28,8 @@ export const categoriasProduto = pgTable(
   },
   (tabela) => [
     index("categorias_produto_empresa_posicao_idx").on(tabela.empresaId, tabela.posicao),
+    // Busca unificada (0076): produto encontrado pelo nome da categoria.
+    index("categorias_produto_nome_busca_trgm").using("gin", sql`jaa_normalizar(${tabela.nome}) gin_trgm_ops`),
     // Nome único dentro da empresa, sem depender de maiúsculas: "Bebidas" e "bebidas" são a mesma.
     uniqueIndex("categorias_produto_nome_por_empresa_unico").on(tabela.empresaId, sql`lower(${tabela.nome})`),
     // Alvo da FK composta em produtos: a categoria do produto é da mesma empresa do produto.
