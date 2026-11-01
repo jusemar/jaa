@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { LancamentoFinanceiro } from "@jaa/contratos";
-import { condicoesDoRascunhoFinanceiro, dataCurta, frasesDasCondicoes, opcoesDePeriodo, percentualParaPontosBase, pontosBaseParaCampo, rascunhoFinanceiroDe, regraDoRascunho, textoDaRegra, textoDoEfeito, tituloDoLancamento, valorDigitado } from "./financeiro";
+import { condicoesDoRascunhoFinanceiro, dataCurta, frasesDasCondicoes, opcoesDePeriodo, percentualParaPontosBase, pontosBaseParaCampo, rascunhoFinanceiroDe, regraDoRascunho, textoDaRegra, textoDoEfeito, textoDoPedido, tituloDoLancamento, valorDigitado } from "./financeiro";
 
 describe("percentual sem número fracionário", () => {
   it("texto vira pontos-base exatos", () => {
@@ -64,6 +64,11 @@ describe("período e lançamentos", () => {
     assert.equal(textoDoEfeito({ tipo: "atendimento", efeitoParaMimCentavos: 0 }).tom, "neutro");
     assert.equal(textoDoEfeito({ tipo: "acerto", efeitoParaMimCentavos: 5000 }).texto, "Você pagou R$ 50,00");
     assert.equal(textoDoEfeito({ tipo: "acerto", efeitoParaMimCentavos: -5000 }).texto, "Você recebeu R$ 50,00");
+  });
+  it("pedido de correção, de cada lado", () => {
+    const pedido = { tipo: "ajuste", valorCentavos: 500, outraParteNome: "João" } as const;
+    assert.equal(textoDoPedido({ ...pedido, podeResponder: true }), "João pediu um ajuste de R$ 5,00 na conta entre vocês. Só vale com o seu aceite.");
+    assert.equal(textoDoPedido({ ...pedido, podeResponder: false }), "Você pediu um ajuste de R$ 5,00. Aguardando João responder.");
   });
   it("títulos", () => {
     const base = { tipo: "acerto", pagador: "empresa", autor: "empresa", atendimento: null } as unknown as LancamentoFinanceiro;

@@ -4,6 +4,8 @@ import {
   financeiroDoAgendamentoSchema,
   lancamentoFinanceiroSchema,
   listaLancamentosSchema,
+  listaPedidosCorrecaoSchema,
+  pedidoCorrecaoSchema,
   type ConsultaDemonstrativo,
   type ConsultaLancamentos,
   type DemonstrativoFinanceiro,
@@ -11,9 +13,12 @@ import {
   type FinanceiroDoAgendamento,
   type LancamentoFinanceiro,
   type ListaLancamentos,
+  type ListaPedidosCorrecao,
+  type PedidoCorrecao,
   type RegistrarAcertoEntrada,
   type RegistrarAjusteEntrada,
   type RegistrarEstornoEntrada,
+  type SolicitarCorrecaoEntrada,
 } from "@jaa/contratos";
 import { requisitarApi, type ResultadoApi } from "@/lib/api";
 import { URL_API } from "@/lib/configuracao";
@@ -66,6 +71,15 @@ export async function baixarDemonstrativo(lado: LadoFinanceiroDaTela, filtro: Co
     return { ok: false, mensagem: "Sem conexão com o servidor." };
   }
 }
+
+/* A correção que favorece quem pede só vale com o aceite do outro lado. */
+export const listarPedidosCorrecao = (lado: LadoFinanceiroDaTela): Promise<ResultadoApi<ListaPedidosCorrecao>> => requisitarApi(`${base(lado)}/pedidos-correcao`, listaPedidosCorrecaoSchema);
+
+export const solicitarCorrecao = (lado: LadoFinanceiroDaTela, vinculoId: string, entrada: SolicitarCorrecaoEntrada): Promise<ResultadoApi<PedidoCorrecao>> =>
+  requisitarApi(`${base(lado)}/vinculos/${vinculoId}/pedidos-correcao`, pedidoCorrecaoSchema, postar(entrada));
+
+export const responderCorrecao = (lado: LadoFinanceiroDaTela, vinculoId: string, pedidoId: string, acao: "aceitar" | "recusar" | "retirar"): Promise<ResultadoApi<PedidoCorrecao>> =>
+  requisitarApi(`${base(lado)}/vinculos/${vinculoId}/pedidos-correcao/${pedidoId}/${acao}`, pedidoCorrecaoSchema, { method: "POST" });
 
 /* ---------- Um atendimento ---------- */
 

@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { AVISO_ENCAIXE_COM_RISCO, demonstrativoFinanceiroSchema, detalheAgendamentoSchema, financeiroDoAgendamentoSchema, lancamentoFinanceiroSchema, linkDemonstrativoSchema, listaLancamentosSchema, type ErroApi } from "@jaa/contratos";
+import { AVISO_ENCAIXE_COM_RISCO, demonstrativoFinanceiroSchema, detalheAgendamentoSchema, financeiroDoAgendamentoSchema, lancamentoFinanceiroSchema, linkDemonstrativoSchema, listaLancamentosSchema, listaPedidosCorrecaoSchema, pedidoCorrecaoSchema, type ErroApi } from "@jaa/contratos";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Lado, ResultadoGestao } from "../../agendamentos/casos-de-uso/gerir-agendamento.js";
@@ -14,15 +14,19 @@ import {
   criarLinkDoDemonstrativo,
   demonstrativoFinanceiro,
   listarLancamentosDoLado,
+  listarPedidosDeCorrecao,
   pdfDoDemonstrativo,
   pdfPeloLink,
   registrarAcerto,
   registrarAjuste,
   registrarEstorno,
+  responderCorrecao,
   snapshotDoAtendimento,
+  solicitarCorrecao,
   type ContextoFinanceiro,
   type ErroFinanceiro,
   type ResultadoLancamento,
+  type ResultadoPedido,
 } from "../casos-de-uso/conta-do-vinculo.js";
 import { concederDesconto, responderDesconto, retirarDesconto } from "../casos-de-uso/descontos.js";
 
@@ -44,6 +48,11 @@ function erroFinanceiro(resposta: FastifyReply, erro: ErroFinanceiro) {
 function concluirLancamento(resposta: FastifyReply, resultado: ResultadoLancamento) {
   if (resultado.tipo !== "ok") return erroFinanceiro(resposta, resultado);
   return resposta.code(resultado.criado ? 201 : 200).send(lancamentoFinanceiroSchema.parse(resultado.lancamento));
+}
+
+function concluirPedido(resposta: FastifyReply, resultado: ResultadoPedido) {
+  if (resultado.tipo !== "ok") return erroFinanceiro(resposta, resultado);
+  return resposta.code(resultado.criado ? 201 : 200).send(pedidoCorrecaoSchema.parse(resultado.pedido));
 }
 
 function concluirGestao(resposta: FastifyReply, resultado: ResultadoGestao) {
@@ -136,6 +145,13 @@ export function registrarRotasFinanceiro(servidor: FastifyInstance, dependencias
       return resposta.code(201).send(linkDemonstrativoSchema.parse(resultado.link));
     });
 
+    servidor.get(`${prefixo}/pedidos-correcao`, { preHandler: daPessoa }, async (requisicao, resposta) => {
+      const quem = await contexto(requisicao, "ver-financeiro");
+      if (!quem) return responder(resposta, 404, NAO_ENCONTRADO);
+      resposta.header("cache-control", "no-store");
+      return listaPedidosCorrecaoSchema.parse(await listarPedidosDeCorrecao(banco, quem));
+    });
+
     const noVinculo = async (requisicao: FastifyRequest) => {
       const vinculo = z.object({ vinculoId: z.uuid() }).safeParse(requisicao.params);
       const quem = vinculo.success ? await contexto(requisicao, "gerenciar-financeiro") : null;
@@ -146,6 +162,20 @@ export function registrarRotasFinanceiro(servidor: FastifyInstance, dependencias
       const alvo = await noVinculo(requisicao);
       return alvo ? concluirLancamento(resposta, await registrarAcerto(comCard, alvo.quem, alvo.vinculoId, requisicao.body)) : responder(resposta, 404, NAO_ENCONTRADO);
     });
+
+    servidor.post(`${prefixo}/vinculos/:vinculoId/pedidos-correcao`, { preHandler: daPessoa }, async (requisicao, resposta) => {
+      const alvo = await noVinculo(requisicao);
+      return alvo ? concluirPedido(resposta, await solicitarCorrecao(comCard, alvo.quem, alvo.vinculoId, requisicao.body)) : responder(resposta, 404, NAO_ENCONTRADO);
+    });
+
+    for (const acao of ["aceitar", "recusar", "retirar"] as const) {
+      servidor.post(`${prefixo}/vinculos/:vinculoId/pedidos-correcao/:pedidoId/${acao}`, { preHandler: daPessoa }, async (requisicao, resposta) => {
+        const alvo = await noVinculo(requisicao);
+        const pedido = z.object({ pedidoId: z.uuid() }).safeParse(requisicao.params);
+        if (!alvo || !pedido.success) return responder(resposta, 404, NAO_ENCONTRADO);
+        return concluirPedido(resposta, await responderCorrecao(comCard, alvo.quem, alvo.vinculoId, pedido.data.pedidoId, acao));
+      });
+    }
 
     servidor.post(`${prefixo}/vinculos/:vinculoId/ajustes`, { preHandler: daPessoa }, async (requisicao, resposta) => {
       const alvo = await noVinculo(requisicao);

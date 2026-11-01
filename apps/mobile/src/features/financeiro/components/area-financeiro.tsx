@@ -1,4 +1,4 @@
-import { FORMAS_ACERTO, NOME_FORMA_ACERTO, NOME_FORMA_PAGAMENTO_CLIENTE, NOME_RECEBEDOR, NOME_TIPO_LANCAMENTO, type ContaDoVinculo, type DemonstrativoFinanceiro, type FiltroLancamento, type FormaAcerto, type LadoFinanceiro, type LancamentoFinanceiro, type PeriodicidadeAcerto } from "@jaa/contratos";
+import { FORMAS_ACERTO, NOME_FORMA_ACERTO, NOME_FORMA_PAGAMENTO_CLIENTE, NOME_RECEBEDOR, NOME_TIPO_LANCAMENTO, type ContaDoVinculo, type DemonstrativoFinanceiro, type FiltroLancamento, type FormaAcerto, type LadoFinanceiro, type LancamentoFinanceiro, type PedidoCorrecao, type PeriodicidadeAcerto } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
@@ -9,11 +9,11 @@ import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { URL_API } from "@/lib/configuracao";
 import { gerarIdCliente } from "@/lib/id-cliente";
-import { buscarDemonstrativo, buscarLancamentos, linkDoDemonstrativo, registrarAcerto, registrarAjuste, registrarEstorno, type LadoFinanceiroDaTela } from "../lib/api-financeiro";
-import { dataCurta, opcoesDePeriodo, textoDaRegra, textoDoEfeito, tituloDoLancamento, valorDigitado } from "../lib/financeiro";
+import { buscarDemonstrativo, buscarLancamentos, linkDoDemonstrativo, listarPedidosCorrecao, registrarAcerto, registrarAjuste, registrarEstorno, responderCorrecao, solicitarCorrecao, type LadoFinanceiroDaTela } from "../lib/api-financeiro";
+import { dataCurta, opcoesDePeriodo, textoDaRegra, textoDoEfeito, textoDoPedido, tituloDoLancamento, valorDigitado } from "../lib/financeiro";
 import { Opcoes } from "./secao-financeira-da-proposta";
 
-type Formulario = { tipo: "acerto"; conta: ContaDoVinculo } | { tipo: "ajuste"; conta: ContaDoVinculo } | { tipo: "estorno"; lancamento: LancamentoFinanceiro } | null;
+type Formulario = { tipo: "acerto"; conta: ContaDoVinculo } | { tipo: "ajuste"; conta: ContaDoVinculo } | { tipo: "estorno"; lancamento: LancamentoFinanceiro; pedirAceite: boolean } | null;
 
 const OUTRO: Record<LadoFinanceiro, LadoFinanceiro> = { empresa: "profissional", profissional: "empresa" };
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,6 +31,7 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
   const [formulario, setFormulario] = useState<Formulario>(null);
   const [gerando, setGerando] = useState(false);
   const [versao, setVersao] = useState(0);
+  const [pedidos, setPedidos] = useState<PedidoCorrecao[]>([]);
   const chaveLado = lado.lado === "empresa" ? lado.empresaId : "profissional";
 
   const consulta = useMemo(() => ({ ...(periodo.de ? { de: periodo.de } : {}), ...(periodo.ate ? { ate: periodo.ate } : {}), ...(vinculoId ? { vinculoId } : {}) }), [periodo, vinculoId]);
@@ -63,6 +64,17 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chaveLado, consulta, filtro, pagina, versao]);
+
+  useEffect(() => {
+    let ativo = true;
+    void listarPedidosCorrecao(lado).then((resposta) => {
+      if (ativo && resposta.ok) setPedidos(resposta.dados.itens);
+    });
+    return () => {
+      ativo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveLado, versao]);
 
   const recarregar = useCallback(() => {
     setPagina(0);
@@ -112,6 +124,10 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
       <Texto variante="pequeno" cor="conteudoSuave">
         Saldo de hoje, somando todos os períodos. Controle entre as partes: nenhum valor é movimentado pelo Jaaa.
       </Texto>
+
+      {pedidos.map((pedido) => (
+        <PedidoDeCorrecao key={pedido.id} pedido={pedido} lado={lado} aoMudar={recarregar} />
+      ))}
 
       <View style={estilos.linha}>
         {opcoesDePeriodo(hoje, periodicidades).map((opcao) => {
@@ -211,7 +227,7 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
       </View>
       {!lancamentos && <Carregando />}
       {lancamentos?.length === 0 && <Texto cor="conteudoSuave">Nenhum lançamento neste período.</Texto>}
-      {lancamentos?.map((item) => <ItemLancamento key={item.id} item={item} aoEstornar={() => setFormulario({ tipo: "estorno", lancamento: item })} />)}
+      {lancamentos?.map((item) => <ItemLancamento key={item.id} item={item} aoEstornar={(pedirAceite) => setFormulario({ tipo: "estorno", lancamento: item, pedirAceite })} />)}
       {temMais && <Botao rotulo="Ver mais" aparencia="secundario" onPress={() => setPagina((atual) => atual + 1)} />}
     </View>
   );
@@ -235,7 +251,29 @@ function Linha({ rotulo, valor, ativo, aoTocar }: { rotulo: string; valor: strin
   );
 }
 
-function ItemLancamento({ item, aoEstornar }: { item: LancamentoFinanceiro; aoEstornar: () => void }) {
+function PedidoDeCorrecao({ pedido, lado, aoMudar }: { pedido: PedidoCorrecao; lado: LadoFinanceiroDaTela; aoMudar: () => void }) {
+  const [ocupado, setOcupado] = useState(false);
+  async function agir(acao: "aceitar" | "recusar" | "retirar") {
+    setOcupado(true);
+    const resposta = await responderCorrecao(lado, pedido.vinculoId, pedido.id, acao);
+    setOcupado(false);
+    if (!resposta.ok) return Alert.alert("Não foi possível concluir", resposta.mensagem);
+    aoMudar();
+  }
+  return (
+    <View style={estilos.pedido}>
+      <Texto>{textoDoPedido(pedido)}</Texto>
+      <Texto variante="pequeno" cor="conteudoSuave">{`Motivo: ${pedido.motivo}`}</Texto>
+      <View style={estilos.linha}>
+        {pedido.podeResponder && <Botao rotulo="Aceitar" compacto disabled={ocupado} onPress={() => void agir("aceitar")} />}
+        {pedido.podeResponder && <Botao rotulo="Recusar" aparencia="secundario" compacto disabled={ocupado} onPress={() => void agir("recusar")} />}
+        {pedido.podeRetirar && <Botao rotulo="Retirar pedido" aparencia="secundario" compacto disabled={ocupado} onPress={() => void agir("retirar")} />}
+      </View>
+    </View>
+  );
+}
+
+function ItemLancamento({ item, aoEstornar }: { item: LancamentoFinanceiro; aoEstornar: (pedirAceite: boolean) => void }) {
   const [aberto, setAberto] = useState(false);
   const efeito = textoDoEfeito(item);
   const { atendimento } = item;
@@ -271,7 +309,9 @@ function ItemLancamento({ item, aoEstornar }: { item: LancamentoFinanceiro; aoEs
           <Texto variante="pequeno" cor="conteudoSuave">
             Registrado {item.autor === "empresa" ? "pela empresa" : "pelo profissional"} em {new Date(item.em).toLocaleString("pt-BR")}
           </Texto>
-          {item.podeEstornar && <Botao rotulo="Estornar" aparencia="discreto" compacto onPress={aoEstornar} />}
+          {item.aceitoPor && <Texto variante="pequeno" cor="conteudoSuave">{`Com o aceite ${item.aceitoPor === "empresa" ? "da empresa" : "do profissional"}`}</Texto>}
+          {item.podeEstornar && <Botao rotulo="Estornar" aparencia="discreto" compacto onPress={() => aoEstornar(false)} />}
+          {item.podePedirEstorno && <Botao rotulo="Pedir estorno" aparencia="discreto" compacto onPress={() => aoEstornar(true)} />}
         </View>
       )}
     </Cartao>
@@ -288,6 +328,8 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
   // Fixo enquanto o formulário está aberto: reenviar é a MESMA tentativa e o servidor não duplica.
   const [idCliente] = useState(gerarIdCliente);
   const saldo = formulario.tipo === "estorno" ? null : formulario.conta.totais.saldoTotal;
+  const [aMeuFavor, setAMeuFavor] = useState(false);
+  const pedeAceite = formulario.tipo === "ajuste" ? aMeuFavor : formulario.tipo === "estorno" && formulario.pedirAceite;
   const aFavor = OUTRO[meuLado];
 
   async function enviar() {
@@ -298,8 +340,13 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
     if (formulario.tipo === "acerto" && !DATA.test(data)) return setErro("Informe a data como AAAA-MM-DD.");
     setOcupado(true);
     setErro(null);
-    const resposta =
-      formulario.tipo === "acerto"
+    const resposta = pedeAceite
+      ? await solicitarCorrecao(
+          lado,
+          formulario.tipo === "estorno" ? formulario.lancamento.vinculoId : formulario.tipo === "ajuste" ? formulario.conta.vinculoId : "",
+          formulario.tipo === "estorno" ? { tipo: "estorno", idCliente, originalId: formulario.lancamento.id, ...(centavos ? { valorCentavos: centavos } : {}), motivo: texto.trim() } : { tipo: "ajuste", idCliente, valorCentavos: centavos ?? 0, motivo: texto.trim() },
+        )
+      : formulario.tipo === "acerto"
         ? await registrarAcerto(lado, formulario.conta.vinculoId, { idCliente, valorCentavos: centavos ?? 0, data, forma, ...(texto.trim() ? { observacao: texto.trim() } : {}) })
         : formulario.tipo === "ajuste"
           ? await registrarAjuste(lado, formulario.conta.vinculoId, { idCliente, valorCentavos: centavos ?? 0, aFavorDe: aFavor, motivo: texto.trim() })
@@ -311,9 +358,19 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
 
   return (
     <Cartao style={estilos.bloco}>
-      <Texto variante="corpoForte">{formulario.tipo === "acerto" ? "Registrar acerto feito fora do Jaaa" : formulario.tipo === "ajuste" ? `Ajuste a favor de ${aFavor === "empresa" ? "a empresa" : "o profissional"}` : "Estornar lançamento"}</Texto>
+      <Texto variante="corpoForte">{formulario.tipo === "acerto" ? "Registrar acerto feito fora do Jaaa" : formulario.tipo === "ajuste" ? "Ajuste na conta" : formulario.pedirAceite ? "Pedir estorno" : "Estornar lançamento"}</Texto>
       {formulario.tipo === "acerto" && saldo && <Texto variante="pequeno" cor="conteudoSuave">{`Saldo pendente: ${formatarPrecoCentavos(saldo.aReceberCentavos + saldo.aPagarCentavos)}. Pode ser um valor parcial.`}</Texto>}
-      {formulario.tipo === "ajuste" && <Texto variante="pequeno" cor="conteudoSuave">Um ajuste a seu favor precisa ser registrado pela outra parte.</Texto>}
+      {formulario.tipo === "ajuste" && (
+        <Opcoes
+          rotulo="A favor de"
+          valor={aMeuFavor ? "meu" : "outro"}
+          opcoes={[
+            ["outro", aFavor === "empresa" ? "A empresa" : "O profissional"],
+            ["meu", `${meuLado === "empresa" ? "A empresa" : "O profissional"} (pede aceite)`],
+          ]}
+          aoMudar={(valorEscolhido) => setAMeuFavor(valorEscolhido === "meu")}
+        />
+      )}
       {formulario.tipo === "estorno" && <Texto variante="pequeno" cor="conteudoSuave">O lançamento original continua no histórico. Em branco, estorna o valor restante.</Texto>}
       <CampoTexto rotulo={formulario.tipo === "estorno" ? "Valor (opcional)" : "Valor (R$)"} keyboardType="decimal-pad" value={valor} onChangeText={setValor} />
       {formulario.tipo === "acerto" && (
@@ -323,8 +380,9 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
         </>
       )}
       <CampoTexto rotulo={formulario.tipo === "acerto" ? "Observação (opcional)" : "Motivo"} maxLength={200} value={texto} onChangeText={setTexto} />
+      {pedeAceite && <Texto variante="pequeno" cor="conteudoSuave">Esta correção favorece você: só vale depois que a outra parte aceitar.</Texto>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
-      <Botao rotulo="Registrar" carregando={ocupado} onPress={() => void enviar()} />
+      <Botao rotulo={pedeAceite ? "Enviar pedido" : "Registrar"} carregando={ocupado} onPress={() => void enviar()} />
       <Botao rotulo="Cancelar" aparencia="discreto" onPress={aoFechar} />
     </Cartao>
   );
@@ -340,6 +398,7 @@ const estilos = StyleSheet.create({
   flex: { flex: 1 },
   linha: { flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },
   linhaTotal: { alignItems: "center", flexDirection: "row", gap: Espaco.dois, minHeight: ALTURA_TOQUE },
+  pedido: { backgroundColor: Cores.marcaSuave, borderColor: Cores.marca, borderRadius: Raio.compacto, borderWidth: 1, gap: Espaco.dois, padding: Espaco.tres },
   saldo: { flexBasis: 140, flexGrow: 1, gap: Espaco.um },
   total: { alignItems: "center", flexDirection: "row", gap: Espaco.dois, justifyContent: "space-between" },
 });

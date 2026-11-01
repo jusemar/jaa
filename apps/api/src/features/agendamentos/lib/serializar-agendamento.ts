@@ -56,6 +56,7 @@ function operacaoDoAtendimento(linha: AgendamentoComPartes, papel: PapelNoAgenda
     descontoCentavos: pagamentoRegistrado?.descontoCentavos ?? descontoAplicado,
     cobradoCentavos: pagamentoRegistrado?.cobradoCentavos ?? Math.max(totalCentavos - descontoAplicado, 0),
     formaPagamento: pagamentoRegistrado?.formaPagamento ?? null,
+    pagamentoRegistrado: pagamentoRegistrado !== null,
     // Pedido de desconto e limites são entre empresa e profissional: o cliente nunca os recebe.
     financeiro:
       papel === "cliente" || !regrasDesconto

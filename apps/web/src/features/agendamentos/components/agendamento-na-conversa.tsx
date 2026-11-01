@@ -1,9 +1,8 @@
 "use client";
 
-import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, type PapelNoAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
+import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, valorDoCardAgendamento, type PapelNoAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
 import { useState, type ReactNode } from "react";
 import { IconeCalendario } from "@/components/ui/icones";
-import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { FolhaAgendamento } from "./area-agendamentos";
 
 /*
@@ -46,8 +45,9 @@ export function AgendamentoNaConversaApresentacao({ resumo, rodape, aoVer }: { r
         </dd>
         <dt className="sr-only">Valor e duração</dt>
         <dd className="text-conteudo-suave">
-          <span className="whitespace-nowrap">{formatarPrecoCentavos(resumo.precoCentavos)}</span> · <span className="whitespace-nowrap">{formatarDuracaoMinutos(resumo.duracaoMinutos)}</span>
+          <span data-valor-card className="whitespace-nowrap">{valorDoCardAgendamento(resumo).principal}</span> · <span className="whitespace-nowrap">{formatarDuracaoMinutos(resumo.duracaoMinutos)}</span>
         </dd>
+        {valorDoCardAgendamento(resumo).detalhe && <dd className="text-xs text-conteudo-suave">{valorDoCardAgendamento(resumo).detalhe}</dd>}
       </dl>
       <div className="flex items-end justify-between gap-2">
         <button

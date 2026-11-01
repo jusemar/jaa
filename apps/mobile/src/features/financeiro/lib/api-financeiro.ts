@@ -5,6 +5,8 @@ import {
   lancamentoFinanceiroSchema,
   linkDemonstrativoSchema,
   listaLancamentosSchema,
+  listaPedidosCorrecaoSchema,
+  pedidoCorrecaoSchema,
   type ConsultaDemonstrativo,
   type ConsultaLancamentos,
   type DemonstrativoFinanceiro,
@@ -13,9 +15,12 @@ import {
   type LancamentoFinanceiro,
   type LinkDemonstrativo,
   type ListaLancamentos,
+  type ListaPedidosCorrecao,
+  type PedidoCorrecao,
   type RegistrarAcertoEntrada,
   type RegistrarAjusteEntrada,
   type RegistrarEstornoEntrada,
+  type SolicitarCorrecaoEntrada,
 } from "@jaa/contratos";
 import { requisitarApi, type RespostaApi } from "@/lib/api";
 import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
@@ -54,6 +59,15 @@ export const registrarEstorno = (lado: LadoFinanceiroDaTela, vinculoId: string, 
 
 export const linkDoDemonstrativo = (lado: LadoFinanceiroDaTela, filtro: ConsultaDemonstrativo): Promise<RespostaApi<LinkDemonstrativo>> =>
   requisitarApi(`${base(lado)}/demonstrativo/link`, linkDemonstrativoSchema, postar(filtro));
+
+/* A correção que favorece quem pede só vale com o aceite do outro lado. */
+export const listarPedidosCorrecao = (lado: LadoFinanceiroDaTela): Promise<RespostaApi<ListaPedidosCorrecao>> => requisitarApi(`${base(lado)}/pedidos-correcao`, listaPedidosCorrecaoSchema);
+
+export const solicitarCorrecao = (lado: LadoFinanceiroDaTela, vinculoId: string, entrada: SolicitarCorrecaoEntrada): Promise<RespostaApi<PedidoCorrecao>> =>
+  requisitarApi(`${base(lado)}/vinculos/${vinculoId}/pedidos-correcao`, pedidoCorrecaoSchema, postar(entrada));
+
+export const responderCorrecao = (lado: LadoFinanceiroDaTela, vinculoId: string, pedidoId: string, acao: "aceitar" | "recusar" | "retirar"): Promise<RespostaApi<PedidoCorrecao>> =>
+  requisitarApi(`${base(lado)}/vinculos/${vinculoId}/pedidos-correcao/${pedidoId}/${acao}`, pedidoCorrecaoSchema, { method: "POST" });
 
 /* ---------- Um atendimento ---------- */
 

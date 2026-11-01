@@ -1,11 +1,10 @@
-import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, type PapelNoAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
+import { formatarDuracaoMinutos, quandoCardAgendamento, tituloCardAgendamento, valorDoCardAgendamento, type PapelNoAgendamento, type ResumoAgendamentoNaConversa, type StatusAgendamento } from "@jaa/contratos";
 import { useState, type ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icone } from "@/components/ui/icone";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { Detalhe } from "./area-agendamentos";
 
 /*
@@ -38,7 +37,8 @@ export function AgendamentoNaConversa({
   const tom = TOM[resumo.status];
   const titulo = tituloCardAgendamento(resumo.status, resumo.etapa);
   const quando = quandoCardAgendamento(resumo);
-  const valor = `${formatarPrecoCentavos(resumo.precoCentavos)} · ${formatarDuracaoMinutos(resumo.duracaoMinutos)}`;
+  const { principal, detalhe } = valorDoCardAgendamento(resumo);
+  const valor = `${principal} · ${formatarDuracaoMinutos(resumo.duracaoMinutos)}`;
 
   return (
     <View style={estilos.cartao}>
@@ -65,6 +65,11 @@ export function AgendamentoNaConversa({
           <Texto variante="pequeno" cor="conteudoSuave">
             {valor}
           </Texto>
+          {detalhe && (
+            <Texto variante="pequeno" cor="conteudoSuave">
+              {detalhe}
+            </Texto>
+          )}
         </View>
       </Pressable>
       <View style={estilos.base}>

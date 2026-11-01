@@ -91,6 +91,8 @@ export const dadosNotificacaoVinculoSchema = z
     // Financeiro: o que a outra parte registrou na conta do vínculo.
     lancamento: z.enum(["acerto", "ajuste", "estorno"]).optional(),
     valorCentavos: z.number().int().optional(),
+    // Pedido de correção da conta: feito, aceito ou recusado pela outra parte.
+    correcao: z.enum(["pedida", "aceita", "recusada"]).optional(),
   })
   .strict();
 
@@ -167,6 +169,8 @@ export function textoNotificacaoVinculo(tipo: TipoNotificacaoVinculo, dados: Dad
       return { titulo: "Proposta recusada", texto: `${dados.outraParteNome} recusou a proposta.` };
     case "vinculo_financeiro": {
       const valor = formatarCentavos(dados.valorCentavos ?? 0);
+      if (dados.correcao === "pedida") return { titulo: "Pedido de correção", texto: `${dados.outraParteNome} pediu uma correção de ${valor} na conta. Sua resposta é necessária.` };
+      if (dados.correcao) return { titulo: "Pedido de correção", texto: `${dados.outraParteNome} ${dados.correcao === "aceita" ? "aceitou" : "recusou"} a correção de ${valor}.` };
       const nome = dados.lancamento === "acerto" ? "um acerto" : dados.lancamento === "estorno" ? "um estorno" : "um ajuste";
       return { titulo: "Conta do vínculo", texto: `${dados.outraParteNome} registrou ${nome} de ${valor}.` };
     }

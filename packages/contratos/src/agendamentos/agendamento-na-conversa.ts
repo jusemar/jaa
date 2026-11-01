@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { statusAgendamentoSchema, type StatusAgendamento } from "./agendamento.ts";
 import { ROTULO_ETAPA_ATENDIMENTO, etapaAtendimentoSchema, type EtapaAtendimento } from "./atendimento.ts";
+import { formatarCentavos } from "../financeiro/regras.ts";
 
 /*
  * AGENDAMENTO NA CONVERSA — o card que mostra, na conversa entre cliente e profissional, o compromisso
@@ -28,6 +29,12 @@ export const resumoAgendamentoNaConversaSchema = z
     viaEmpresa: z.boolean().optional(),
     // A etapa de agora (Chegou, Em atendimento), lida do próprio agendamento como o resto.
     etapa: etapaAtendimentoSchema.optional(),
+    /*
+     * O VALOR REAL, quando já difere do contratado ou foi registrado: `pago` (conclusão registrada), `a_pagar` (com
+     * desconto aplicado ou extra autorizado) ou `total` (concluído com extra, sem registro de pagamento). Null = só
+     * o contratado. Nunca comissão, divisão ou pedido de desconto em aberto.
+     */
+    cobranca: z.object({ situacao: z.enum(["pago", "a_pagar", "total"]), valorCentavos: z.number().int(), descontoCentavos: z.number().int() }).strict().nullable().optional(),
   })
   .strict();
 
@@ -46,6 +53,19 @@ const TITULO_CARD: Record<StatusAgendamento, string> = {
 /** Título do card pelo status REAL de agora — nunca uma frase que o status atual desminta. */
 export const tituloCardAgendamento = (status: StatusAgendamento, etapa?: EtapaAtendimento): string =>
   etapa === "chegou" || etapa === "em_atendimento" ? ROTULO_ETAPA_ATENDIMENTO[etapa] : TITULO_CARD[status];
+
+const ROTULO_COBRANCA = { pago: "Pago", a_pagar: "A pagar", total: "Total" } as const;
+
+/** O valor do card, igual na Web e no app: nunca o contratado como se fosse o pago. */
+export function valorDoCardAgendamento(resumo: Pick<ResumoAgendamentoNaConversa, "precoCentavos" | "cobranca">): { principal: string; detalhe: string | null } {
+  const { cobranca } = resumo;
+  if (!cobranca) return { principal: formatarCentavos(resumo.precoCentavos), detalhe: null };
+  const { situacao, valorCentavos, descontoCentavos } = cobranca;
+  return {
+    principal: `${ROTULO_COBRANCA[situacao]} ${formatarCentavos(valorCentavos)}`,
+    detalhe: descontoCentavos > 0 ? `Valor original ${formatarCentavos(valorCentavos + descontoCentavos)}, desconto de ${formatarCentavos(descontoCentavos)}` : null,
+  };
+}
 
 /** "20/10 às 10:00". */
 export const quandoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, "data" | "hora">): string => `${resumo.data.slice(8, 10)}/${resumo.data.slice(5, 7)} às ${resumo.hora}`;

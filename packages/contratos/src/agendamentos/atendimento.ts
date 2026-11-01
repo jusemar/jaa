@@ -168,6 +168,8 @@ export const operacaoAtendimentoSchema = z
     descontoCentavos: z.number().int().optional(),
     cobradoCentavos: z.number().int().optional(),
     formaPagamento: formaPagamentoClienteSchema.nullable().optional(),
+    // O valor de `cobradoCentavos` já foi registrado na conclusão: é o que foi pago, não uma previsão.
+    pagamentoRegistrado: z.boolean().optional(),
     // Só para quem administra um atendimento de vínculo com condições combinadas. Nunca chega ao cliente.
     financeiro: operacaoFinanceiraSchema.nullable().optional(),
   })

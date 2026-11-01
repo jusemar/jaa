@@ -52,11 +52,11 @@ export function FinanceiroDoAtendimento({ porta, papel, agendamento, ocupado, ex
 
   return (
     <>
-      {(operacao.descontoCentavos ?? 0) > 0 && !snapshot && (
+      {((operacao.descontoCentavos ?? 0) > 0 || operacao.pagamentoRegistrado === true) && !snapshot && (
         <View>
-          <LinhaValor rotulo="Valor" valor={formatarPrecoCentavos(operacao.totalCentavos)} />
-          <LinhaValor rotulo="Desconto" valor={`- ${formatarPrecoCentavos(operacao.descontoCentavos ?? 0)}`} />
-          <LinhaValor rotulo={concluido ? "Pago" : "A pagar"} valor={formatarPrecoCentavos(operacao.cobradoCentavos ?? operacao.totalCentavos)} forte />
+          {(operacao.descontoCentavos ?? 0) > 0 && <LinhaValor rotulo="Valor original" valor={formatarPrecoCentavos(operacao.totalCentavos)} />}
+          {(operacao.descontoCentavos ?? 0) > 0 && <LinhaValor rotulo="Desconto" valor={`- ${formatarPrecoCentavos(operacao.descontoCentavos ?? 0)}`} />}
+          <LinhaValor rotulo={operacao.pagamentoRegistrado ? "Pago" : "A pagar"} valor={formatarPrecoCentavos(operacao.cobradoCentavos ?? operacao.totalCentavos)} forte />
         </View>
       )}
       {operacao.formaPagamento && !snapshot && (

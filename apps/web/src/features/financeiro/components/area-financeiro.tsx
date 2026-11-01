@@ -1,14 +1,14 @@
 "use client";
 
-import { FORMAS_ACERTO, NOME_FORMA_ACERTO, NOME_FORMA_PAGAMENTO_CLIENTE, NOME_RECEBEDOR, NOME_TIPO_LANCAMENTO, type ContaDoVinculo, type DemonstrativoFinanceiro, type FiltroLancamento, type FormaAcerto, type LadoFinanceiro, type LancamentoFinanceiro, type PeriodicidadeAcerto } from "@jaa/contratos";
+import { FORMAS_ACERTO, NOME_FORMA_ACERTO, NOME_FORMA_PAGAMENTO_CLIENTE, NOME_RECEBEDOR, NOME_TIPO_LANCAMENTO, type ContaDoVinculo, type DemonstrativoFinanceiro, type FiltroLancamento, type FormaAcerto, type LadoFinanceiro, type LancamentoFinanceiro, type PedidoCorrecao, type PeriodicidadeAcerto } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { Aviso, Botao, Carregando, Cartao, CampoSelecao, CampoTexto, EstadoVazio, Selo } from "@/components/ui/primitivos";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
-import { baixarDemonstrativo, buscarDemonstrativo, buscarLancamentos, registrarAcerto, registrarAjuste, registrarEstorno, type LadoFinanceiroDaTela } from "../lib/api-financeiro";
-import { dataCurta, opcoesDePeriodo, textoDaRegra, textoDoEfeito, tituloDoLancamento, valorDigitado } from "../lib/financeiro";
+import { baixarDemonstrativo, buscarDemonstrativo, buscarLancamentos, listarPedidosCorrecao, registrarAcerto, registrarAjuste, registrarEstorno, responderCorrecao, solicitarCorrecao, type LadoFinanceiroDaTela } from "../lib/api-financeiro";
+import { dataCurta, opcoesDePeriodo, textoDaRegra, textoDoEfeito, textoDoPedido, tituloDoLancamento, valorDigitado } from "../lib/financeiro";
 
-type Formulario = { tipo: "acerto"; conta: ContaDoVinculo } | { tipo: "ajuste"; conta: ContaDoVinculo } | { tipo: "estorno"; lancamento: LancamentoFinanceiro } | null;
+type Formulario = { tipo: "acerto"; conta: ContaDoVinculo } | { tipo: "ajuste"; conta: ContaDoVinculo } | { tipo: "estorno"; lancamento: LancamentoFinanceiro; pedirAceite: boolean } | null;
 
 const OUTRO: Record<LadoFinanceiro, string> = { empresa: "profissional", profissional: "empresa" };
 
@@ -29,6 +29,7 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
   const [formulario, setFormulario] = useState<Formulario>(null);
   const [gerando, setGerando] = useState(false);
   const [versao, setVersao] = useState(0);
+  const [pedidos, setPedidos] = useState<PedidoCorrecao[]>([]);
 
   const consulta = useMemo(() => ({ ...(periodo.de ? { de: periodo.de } : {}), ...(periodo.ate ? { ate: periodo.ate } : {}), ...(vinculoId ? { vinculoId } : {}) }), [periodo, vinculoId]);
 
@@ -57,6 +58,16 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
       ativo = false;
     };
   }, [lado, consulta, filtro, pagina, versao]);
+
+  useEffect(() => {
+    let ativo = true;
+    void listarPedidosCorrecao(lado).then((resposta) => {
+      if (ativo && resposta.ok) setPedidos(resposta.dados.itens);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [lado, versao]);
 
   const recarregar = useCallback(() => {
     setPagina(0);
@@ -91,6 +102,14 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
         </Cartao>
       </div>
       <p className="text-xs text-conteudo-suave">Saldo de hoje, somando todos os períodos. Controle entre as partes: nenhum valor é movimentado pelo Jaaa.</p>
+
+      {pedidos.length > 0 && (
+        <section aria-label="Pedidos de correção" data-pedidos-correcao className="flex flex-col gap-2">
+          {pedidos.map((pedido) => (
+            <PedidoDeCorrecao key={pedido.id} pedido={pedido} lado={lado} aoMudar={recarregar} />
+          ))}
+        </section>
+      )}
 
       <section aria-label="Filtros" className="flex flex-col gap-2">
         <div className="flex flex-wrap gap-2">
@@ -223,7 +242,7 @@ export function AreaFinanceiro({ lado }: { lado: LadoFinanceiroDaTela }) {
         {lancamentos?.length === 0 && <p className="text-sm text-conteudo-suave">Nenhum lançamento neste período.</p>}
         <ul className="flex flex-col gap-2">
           {lancamentos?.map((item) => (
-            <ItemLancamento key={item.id} item={item} aoEstornar={() => setFormulario({ tipo: "estorno", lancamento: item })} />
+            <ItemLancamento key={item.id} item={item} aoEstornar={(pedirAceite) => setFormulario({ tipo: "estorno", lancamento: item, pedirAceite })} />
           ))}
         </ul>
         {temMais && (
@@ -253,7 +272,43 @@ function Linha({ rotulo, valor, filtro, ativo, aoFiltrar }: { rotulo: string; va
   );
 }
 
-function ItemLancamento({ item, aoEstornar }: { item: LancamentoFinanceiro; aoEstornar: () => void }) {
+/** Um pedido em aberto: quem recebeu responde; quem pediu pode retirar. Até o aceite, nada muda na conta. */
+function PedidoDeCorrecao({ pedido, lado, aoMudar }: { pedido: PedidoCorrecao; lado: LadoFinanceiroDaTela; aoMudar: () => void }) {
+  const [ocupado, setOcupado] = useState(false);
+  async function agir(acao: "aceitar" | "recusar" | "retirar", mensagem: string) {
+    setOcupado(true);
+    const resposta = await responderCorrecao(lado, pedido.vinculoId, pedido.id, acao);
+    setOcupado(false);
+    if (!resposta.ok) return avisar.erro(resposta.mensagem);
+    avisar.sucesso(mensagem);
+    aoMudar();
+  }
+  return (
+    <div data-pedido-correcao={pedido.situacao} className="flex flex-col gap-2 rounded-jaa-compacto border border-marca bg-marca-suave p-3">
+      <p className="text-sm text-conteudo [overflow-wrap:anywhere]">{textoDoPedido(pedido)}</p>
+      <p className="text-sm text-conteudo-suave [overflow-wrap:anywhere]">Motivo: {pedido.motivo}</p>
+      <div className="flex flex-wrap gap-2">
+        {pedido.podeResponder && (
+          <>
+            <Botao data-aceitar-correcao disabled={ocupado} onClick={() => void agir("aceitar", "Correção aceita")}>
+              Aceitar
+            </Botao>
+            <Botao aparencia="secundario" disabled={ocupado} onClick={() => void agir("recusar", "Correção recusada")}>
+              Recusar
+            </Botao>
+          </>
+        )}
+        {pedido.podeRetirar && (
+          <Botao data-retirar-correcao aparencia="secundario" disabled={ocupado} onClick={() => void agir("retirar", "Pedido retirado")}>
+            Retirar pedido
+          </Botao>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ItemLancamento({ item, aoEstornar }: { item: LancamentoFinanceiro; aoEstornar: (pedirAceite: boolean) => void }) {
   const [aberto, setAberto] = useState(false);
   const efeito = textoDoEfeito(item);
   const { atendimento } = item;
@@ -297,9 +352,15 @@ function ItemLancamento({ item, aoEstornar }: { item: LancamentoFinanceiro; aoEs
           {item.motivo && <p className="text-conteudo [overflow-wrap:anywhere]">Motivo: {item.motivo}</p>}
           {item.observacao && <p className="text-conteudo [overflow-wrap:anywhere]">Observação: {item.observacao}</p>}
           <p className="text-xs text-conteudo-suave">Registrado {item.autor === "empresa" ? "pela empresa" : "pelo profissional"} em {new Date(item.em).toLocaleString("pt-BR")}</p>
+          {item.aceitoPor && <p className="text-xs text-conteudo-suave">Com o aceite {item.aceitoPor === "empresa" ? "da empresa" : "do profissional"}</p>}
           {item.podeEstornar && (
-            <button type="button" data-estornar onClick={aoEstornar} className="min-h-11 self-start text-sm font-medium text-marca sm:min-h-9">
+            <button type="button" data-estornar onClick={() => aoEstornar(false)} className="min-h-11 self-start text-sm font-medium text-marca sm:min-h-9">
               Estornar
+            </button>
+          )}
+          {item.podePedirEstorno && (
+            <button type="button" data-pedir-estorno onClick={() => aoEstornar(true)} className="min-h-11 self-start text-sm font-medium text-marca sm:min-h-9">
+              Pedir estorno
             </button>
           )}
         </div>
@@ -315,10 +376,12 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
   const [texto, setTexto] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [aMeuFavor, setAMeuFavor] = useState(false);
   // Fixo enquanto o formulário está aberto: reenviar é a MESMA tentativa e o servidor não duplica.
   const [idCliente] = useState(() => crypto.randomUUID());
   const saldo = formulario.tipo === "estorno" ? null : formulario.conta.totais.saldoTotal;
-  const titulo = formulario.tipo === "acerto" ? "Registrar acerto feito fora do Jaaa" : formulario.tipo === "ajuste" ? `Ajuste a favor de ${OUTRO[meuLado] === "empresa" ? "a empresa" : "o profissional"}` : "Estornar lançamento";
+  const pedeAceite = formulario.tipo === "ajuste" ? aMeuFavor : formulario.tipo === "estorno" && formulario.pedirAceite;
+  const titulo = formulario.tipo === "acerto" ? "Registrar acerto feito fora do Jaaa" : formulario.tipo === "ajuste" ? "Ajuste na conta" : formulario.pedirAceite ? "Pedir estorno" : "Estornar lançamento";
 
   async function enviar() {
     const centavos = valor.trim() ? valorDigitado(valor) : null;
@@ -327,23 +390,34 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
     if (formulario.tipo !== "acerto" && texto.trim().length < 3) return setErro("Informe o motivo.");
     setOcupado(true);
     setErro(null);
-    const resposta =
-      formulario.tipo === "acerto"
+    const resposta = pedeAceite
+      ? await solicitarCorrecao(
+          lado,
+          formulario.tipo === "estorno" ? formulario.lancamento.vinculoId : formulario.tipo === "ajuste" ? formulario.conta.vinculoId : "",
+          formulario.tipo === "estorno" ? { tipo: "estorno", idCliente, originalId: formulario.lancamento.id, ...(centavos ? { valorCentavos: centavos } : {}), motivo: texto.trim() } : { tipo: "ajuste", idCliente, valorCentavos: centavos ?? 0, motivo: texto.trim() },
+        )
+      : formulario.tipo === "acerto"
         ? await registrarAcerto(lado, formulario.conta.vinculoId, { idCliente, valorCentavos: centavos ?? 0, data, forma, ...(texto.trim() ? { observacao: texto.trim() } : {}) })
         : formulario.tipo === "ajuste"
           ? await registrarAjuste(lado, formulario.conta.vinculoId, { idCliente, valorCentavos: centavos ?? 0, aFavorDe: OUTRO[meuLado] as LadoFinanceiro, motivo: texto.trim() })
           : await registrarEstorno(lado, formulario.lancamento.vinculoId, formulario.lancamento.id, { idCliente, ...(centavos ? { valorCentavos: centavos } : {}), motivo: texto.trim() });
     setOcupado(false);
     if (!resposta.ok) return setErro(resposta.mensagem);
-    aoFeito(formulario.tipo === "acerto" ? "Acerto registrado" : formulario.tipo === "ajuste" ? "Ajuste registrado" : "Estorno registrado");
+    aoFeito(pedeAceite ? "Pedido enviado para aceite" : formulario.tipo === "acerto" ? "Acerto registrado" : formulario.tipo === "ajuste" ? "Ajuste registrado" : "Estorno registrado");
   }
 
   return (
     <Cartao data-formulario-financeiro={formulario.tipo} className="flex flex-col gap-3 p-4">
       <h3 className="font-bold text-conteudo">{titulo}</h3>
       {formulario.tipo === "acerto" && saldo && <p className="text-sm text-conteudo-suave">Saldo pendente: {formatarPrecoCentavos(saldo.aReceberCentavos + saldo.aPagarCentavos)}. Pode ser um valor parcial.</p>}
-      {formulario.tipo === "ajuste" && <p className="text-sm text-conteudo-suave">Um ajuste a seu favor precisa ser registrado pela outra parte.</p>}
+      {formulario.tipo === "ajuste" && (
+        <CampoSelecao id="financeiro-a-favor" rotulo="A favor de" data-financeiro-a-favor value={aMeuFavor ? "meu" : "outro"} onChange={(evento) => setAMeuFavor(evento.target.value === "meu")}>
+          <option value="outro">{OUTRO[meuLado] === "empresa" ? "A empresa" : "O profissional"}</option>
+          <option value="meu">{meuLado === "empresa" ? "A empresa" : "O profissional"} (pede aceite)</option>
+        </CampoSelecao>
+      )}
       {formulario.tipo === "estorno" && <p className="text-sm text-conteudo-suave">O lançamento original continua no histórico. Em branco, estorna o valor restante.</p>}
+      {pedeAceite && <p data-aviso-aceite className="text-sm text-conteudo-suave">Esta correção favorece você: só vale depois que a outra parte aceitar.</p>}
       <CampoTexto id="financeiro-valor" rotulo={formulario.tipo === "estorno" ? "Valor (opcional)" : "Valor (R$)"} inputMode="decimal" data-financeiro-valor value={valor} onChange={(evento) => setValor(evento.target.value)} />
       {formulario.tipo === "acerto" && (
         <div className="grid grid-cols-2 gap-2">
@@ -364,7 +438,7 @@ function FormularioFinanceiro({ lado, formulario, hoje, meuLado, aoFechar, aoFei
           Cancelar
         </Botao>
         <Botao data-enviar-financeiro carregando={ocupado} onClick={() => void enviar()}>
-          Registrar
+          {pedeAceite ? "Enviar pedido" : "Registrar"}
         </Botao>
       </div>
     </Cartao>

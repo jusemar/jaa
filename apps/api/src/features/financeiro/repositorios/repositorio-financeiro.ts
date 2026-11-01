@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { itensSnapshotFinanceiro, lancamentosFinanceiros, propostasVinculo, snapshotsFinanceirosAtendimento, vinculosProfissionais } from "@jaa/banco/schema";
+import { itensSnapshotFinanceiro, lancamentosFinanceiros, pedidosCorrecaoFinanceira, propostasVinculo, snapshotsFinanceirosAtendimento, vinculosProfissionais } from "@jaa/banco/schema";
 import type { FiltroLancamento } from "@jaa/contratos";
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -89,10 +89,11 @@ function doFiltro(filtro: FiltroLancamento | undefined): SQL | undefined {
 /** Os lançamentos do período, do mais recente ao mais antigo, com o snapshot, os itens e quanto já foi estornado. */
 export async function listarLancamentos(banco: Executor, escopo: SQL, periodo: { de: string; ate: string } | null, filtro: FiltroLancamento | undefined, limite: number, deslocamento: number, apenasId?: string) {
   const linhas = await banco
-    .select({ lancamento: lancamentosFinanceiros, originalTipo: original.tipo, vinculoEmpresaId: vinculosProfissionais.empresaId })
+    .select({ lancamento: lancamentosFinanceiros, originalTipo: original.tipo, vinculoEmpresaId: vinculosProfissionais.empresaId, aceitoPor: pedidosCorrecaoFinanceira.respondidoPorLado, aceitoEm: pedidosCorrecaoFinanceira.respondidoEm })
     .from(lancamentosFinanceiros)
     .innerJoin(vinculosProfissionais, eq(vinculosProfissionais.id, lancamentosFinanceiros.vinculoId))
     .leftJoin(original, eq(original.id, lancamentosFinanceiros.originalId))
+    .leftJoin(pedidosCorrecaoFinanceira, eq(pedidosCorrecaoFinanceira.lancamentoId, lancamentosFinanceiros.id))
     .where(and(escopo, periodo ? and(gte(lancamentosFinanceiros.referencia, periodo.de), lte(lancamentosFinanceiros.referencia, periodo.ate)) : undefined, doFiltro(filtro), apenasId ? eq(lancamentosFinanceiros.id, apenasId) : undefined))
     .orderBy(desc(lancamentosFinanceiros.referencia), desc(lancamentosFinanceiros.id))
     .limit(limite)
@@ -151,4 +152,40 @@ export async function jaEstornado(banco: Executor, originalId: string): Promise<
 export async function buscarLancamentoDoVinculo(banco: Executor, vinculoId: string, id: string): Promise<LancamentoRegistro | null> {
   const [linha] = await banco.select().from(lancamentosFinanceiros).where(and(eq(lancamentosFinanceiros.id, id), eq(lancamentosFinanceiros.vinculoId, vinculoId)));
   return linha ?? null;
+}
+
+/* ---------- Pedidos de correção ---------- */
+
+export type PedidoCorrecaoRegistro = typeof pedidosCorrecaoFinanceira.$inferSelect;
+
+export async function pedidoPorTentativa(banco: Executor, vinculoId: string, idCliente: string): Promise<PedidoCorrecaoRegistro | null> {
+  const [linha] = await banco.select().from(pedidosCorrecaoFinanceira).where(and(eq(pedidosCorrecaoFinanceira.vinculoId, vinculoId), eq(pedidosCorrecaoFinanceira.idCliente, idCliente)));
+  return linha ?? null;
+}
+
+export async function pedidoDoVinculo(banco: Executor, vinculoId: string, id: string): Promise<PedidoCorrecaoRegistro | null> {
+  const [linha] = await banco.select().from(pedidosCorrecaoFinanceira).where(and(eq(pedidosCorrecaoFinanceira.id, id), eq(pedidosCorrecaoFinanceira.vinculoId, vinculoId)));
+  return linha ?? null;
+}
+
+export async function inserirPedidoCorrecao(banco: Executor, dados: typeof pedidosCorrecaoFinanceira.$inferInsert): Promise<PedidoCorrecaoRegistro> {
+  const [linha] = await banco.insert(pedidosCorrecaoFinanceira).values(dados).returning();
+  if (!linha) throw new Error("Pedido de correção não gravado.");
+  return linha;
+}
+
+export async function responderPedidoCorrecao(banco: Executor, id: string, resposta: Pick<PedidoCorrecaoRegistro, "situacao" | "respondidoEm" | "respondidoPorLado" | "respondidoPorIdentidadeId" | "respondidoPorUsuarioId" | "lancamentoId">): Promise<PedidoCorrecaoRegistro> {
+  const [linha] = await banco.update(pedidosCorrecaoFinanceira).set(resposta).where(eq(pedidosCorrecaoFinanceira.id, id)).returning();
+  if (!linha) throw new Error("Pedido de correção não encontrado.");
+  return linha;
+}
+
+/** Os pedidos em aberto dos vínculos de quem pergunta, do mais antigo ao mais novo. */
+export function listarPedidosPendentes(banco: Executor, escopo: SQL) {
+  return banco
+    .select({ pedido: pedidosCorrecaoFinanceira })
+    .from(pedidosCorrecaoFinanceira)
+    .innerJoin(vinculosProfissionais, eq(vinculosProfissionais.id, pedidosCorrecaoFinanceira.vinculoId))
+    .where(and(escopo, eq(pedidosCorrecaoFinanceira.situacao, "pendente")))
+    .orderBy(asc(pedidosCorrecaoFinanceira.id));
 }

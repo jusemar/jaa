@@ -37,16 +37,22 @@ export function FinanceiroDoAtendimento({ porta, papel, agendamento, ocupado, ex
   const desconto = operacao.financeiro?.desconto ?? null;
   const pendente = desconto?.situacao === "pendente" ? desconto : null;
   const comDesconto = (operacao.descontoCentavos ?? 0) > 0;
+  // O mesmo critério do card: desconto aplicado, ou valor já registrado na conclusão.
+  const mostrarCobranca = comDesconto || operacao.pagamentoRegistrado === true;
 
   return (
     <>
-      {comDesconto && !snapshot && (
+      {mostrarCobranca && !snapshot && (
         <dl data-valor-cobrado className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
-          <dt className="text-conteudo-suave">Valor</dt>
-          <dd className="text-right text-conteudo">{formatarPrecoCentavos(operacao.totalCentavos)}</dd>
-          <dt className="text-conteudo-suave">Desconto</dt>
-          <dd className="text-right text-conteudo">- {formatarPrecoCentavos(operacao.descontoCentavos ?? 0)}</dd>
-          <dt className="font-semibold text-conteudo">{concluido ? "Pago" : "A pagar"}</dt>
+          {comDesconto && (
+            <>
+              <dt className="text-conteudo-suave">Valor original</dt>
+              <dd className="text-right text-conteudo">{formatarPrecoCentavos(operacao.totalCentavos)}</dd>
+              <dt className="text-conteudo-suave">Desconto</dt>
+              <dd className="text-right text-conteudo">- {formatarPrecoCentavos(operacao.descontoCentavos ?? 0)}</dd>
+            </>
+          )}
+          <dt className="font-semibold text-conteudo">{operacao.pagamentoRegistrado ? "Pago" : "A pagar"}</dt>
           <dd className="text-right font-semibold text-conteudo">{formatarPrecoCentavos(operacao.cobradoCentavos ?? operacao.totalCentavos)}</dd>
         </dl>
       )}

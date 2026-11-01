@@ -15,6 +15,7 @@ export async function apagarVinculosDasEmpresas(banco: Banco, empresaIds: string
     const pelaEmpresa = transacao.select({ id: agendamentos.id }).from(agendamentos).where(inArray(agendamentos.vinculoId, vinculos));
     // O financeiro também é indelével (0074): só aqui ele sai, antes de tudo o que ele referencia.
     const financeiro = [
+      ["pedidos_correcao_financeira", "pedidos_correcao_alteracao_valida"],
       ["lancamentos_financeiros", "lancamentos_financeiros_somente_acrescimo"],
       ["itens_snapshot_financeiro", "itens_snapshot_financeiro_somente_acrescimo"],
       ["snapshots_financeiros_atendimento", "snapshots_financeiros_somente_acrescimo"],
@@ -22,6 +23,7 @@ export async function apagarVinculosDasEmpresas(banco: Banco, empresaIds: string
       ["condicoes_financeiras_proposta", "condicoes_financeiras_proposta_somente_acrescimo"],
     ] as const;
     for (const [tabela, gatilho] of financeiro) await transacao.execute(sql.raw(`alter table ${tabela} disable trigger ${gatilho}`));
+    await transacao.execute(sql`delete from pedidos_correcao_financeira where vinculo_id in ${vinculos}`);
     await transacao.execute(sql`delete from lancamentos_financeiros where original_id is not null and vinculo_id in ${vinculos}`);
     await transacao.execute(sql`delete from lancamentos_financeiros where vinculo_id in ${vinculos}`);
     await transacao.execute(sql`delete from itens_snapshot_financeiro where snapshot_id in (select id from snapshots_financeiros_atendimento where vinculo_id in ${vinculos})`);

@@ -176,6 +176,9 @@ export const itensSnapshotFinanceiro = pgTable(
   ],
 );
 
+export const tipoPedidoCorrecao = pgEnum("tipo_pedido_correcao", ["ajuste", "estorno"]);
+export const situacaoPedidoCorrecao = pgEnum("situacao_pedido_correcao", ["pendente", "aceito", "recusado", "retirado"]);
+
 /**
  * LANÇAMENTOS: a conta contínua do vínculo, só por acréscimo. `efeito_centavos` tem SINAL:
  * positivo = a empresa passa a dever mais ao profissional; negativo = o profissional passa a dever mais à empresa.
@@ -226,5 +229,56 @@ export const lancamentosFinanceiros = pgTable(
     ),
     check("lancamentos_financeiros_motivo_valido", sql`${tabela.motivo} is null or (char_length(${tabela.motivo}) between 3 and 200 and ${tabela.motivo} = btrim(${tabela.motivo}))`),
     check("lancamentos_financeiros_observacao_valida", sql`${tabela.observacao} is null or (char_length(${tabela.observacao}) between 1 and 200 and ${tabela.observacao} = btrim(${tabela.observacao}))`),
+  ],
+);
+
+/**
+ * PEDIDO DE CORREÇÃO (0075): a correção que favorece quem pede só vale com o aceite do OUTRO lado. Pendente não mexe
+ * na conta; aceito, aponta para o lançamento compensatório criado. O pedido não muda nem é apagado (triggers da 0075).
+ */
+export const pedidosCorrecaoFinanceira = pgTable(
+  "pedidos_correcao_financeira",
+  {
+    id: uuid().primaryKey().default(sql`uuidv7()`),
+    vinculoId: uuid()
+      .notNull()
+      .references(() => vinculosProfissionais.id, { onDelete: "restrict" }),
+    tipo: tipoPedidoCorrecao().notNull(),
+    originalId: uuid(),
+    valorCentavos: bigint({ mode: "number" }).notNull(),
+    motivo: text().notNull(),
+    idCliente: uuid().notNull(),
+    situacao: situacaoPedidoCorrecao().notNull().default("pendente"),
+    solicitanteLado: ladoVinculo().notNull(),
+    solicitanteIdentidadeId: uuid()
+      .notNull()
+      .references(() => identidades.id, { onDelete: "restrict" }),
+    operadorUsuarioId: text().references(() => users.id, { onDelete: "set null" }),
+    criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    respondidoEm: timestamp({ withTimezone: true }),
+    respondidoPorLado: ladoVinculo(),
+    respondidoPorIdentidadeId: uuid().references(() => identidades.id, { onDelete: "restrict" }),
+    respondidoPorUsuarioId: text().references(() => users.id, { onDelete: "set null" }),
+    lancamentoId: uuid(),
+  },
+  (tabela) => [
+    uniqueIndex("pedidos_correcao_id_cliente_unico").on(tabela.vinculoId, tabela.idCliente),
+    uniqueIndex("pedidos_correcao_um_pendente_por_original").on(tabela.originalId).where(sql`${tabela.situacao} = 'pendente' and ${tabela.originalId} is not null`),
+    uniqueIndex("pedidos_correcao_lancamento_unico").on(tabela.lancamentoId).where(sql`${tabela.lancamentoId} is not null`),
+    index("pedidos_correcao_pendentes_idx").on(tabela.vinculoId, tabela.id).where(sql`${tabela.situacao} = 'pendente'`),
+    foreignKey({ name: "pedidos_correcao_original_fk", columns: [tabela.originalId, tabela.vinculoId], foreignColumns: [lancamentosFinanceiros.id, lancamentosFinanceiros.vinculoId] }).onDelete("restrict"),
+    foreignKey({ name: "pedidos_correcao_lancamento_fk", columns: [tabela.lancamentoId, tabela.vinculoId], foreignColumns: [lancamentosFinanceiros.id, lancamentosFinanceiros.vinculoId] }).onDelete("restrict"),
+    check("pedidos_correcao_valor_positivo", sql`${tabela.valorCentavos} > 0`),
+    check("pedidos_correcao_motivo_valido", sql`char_length(${tabela.motivo}) between 3 and 200 and ${tabela.motivo} = btrim(${tabela.motivo})`),
+    check("pedidos_correcao_original_do_tipo", sql`(${tabela.tipo}::text = 'estorno') = (${tabela.originalId} is not null)`),
+    check(
+      "pedidos_correcao_resposta_coerente",
+      sql`case ${tabela.situacao}::text
+        when 'pendente' then ${tabela.respondidoEm} is null and ${tabela.respondidoPorLado} is null and ${tabela.lancamentoId} is null
+        when 'aceito' then ${tabela.respondidoEm} is not null and ${tabela.respondidoPorLado}::text <> ${tabela.solicitanteLado}::text and ${tabela.lancamentoId} is not null
+        when 'recusado' then ${tabela.respondidoEm} is not null and ${tabela.respondidoPorLado}::text <> ${tabela.solicitanteLado}::text and ${tabela.lancamentoId} is null
+        else ${tabela.respondidoEm} is not null and ${tabela.respondidoPorLado}::text = ${tabela.solicitanteLado}::text and ${tabela.lancamentoId} is null
+      end`,
+    ),
   ],
 );

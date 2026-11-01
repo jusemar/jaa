@@ -10,6 +10,7 @@ import {
   type CondicoesFinanceiras,
   type LadoFinanceiro,
   type LancamentoFinanceiro,
+  type PedidoCorrecao,
   type PeriodicidadeAcerto,
   type QuemConcedeDesconto,
   type RegraComissao,
@@ -162,6 +163,13 @@ export function tituloDoLancamento(item: LancamentoFinanceiro): string {
     case "estorno":
       return `Estorno registrado ${PELO_LADO[item.autor]}`;
   }
+}
+
+/** Um pedido de correção em uma frase, de quem olha. */
+export function textoDoPedido(pedido: Pick<PedidoCorrecao, "tipo" | "valorCentavos" | "podeResponder" | "outraParteNome">): string {
+  const valor = formatarPrecoCentavos(pedido.valorCentavos);
+  const nome = pedido.tipo === "estorno" ? "estorno" : "ajuste";
+  return pedido.podeResponder ? `${pedido.outraParteNome} pediu um ${nome} de ${valor} na conta entre vocês. Só vale com o seu aceite.` : `Você pediu um ${nome} de ${valor}. Aguardando ${pedido.outraParteNome} responder.`;
 }
 
 /** Reais digitados para o acerto/ajuste: inteiros, sem conta com número fracionário. */

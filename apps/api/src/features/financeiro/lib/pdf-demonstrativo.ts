@@ -64,6 +64,7 @@ export function linhasDoDemonstrativo(demonstrativo: DemonstrativoFinanceiro, la
     }
     if (item.forma) linhas.push({ texto: `Forma: ${NOME_FORMA_ACERTO[item.forma]}`, recuo: 12 });
     if (item.motivo) linhas.push({ texto: limitar(`Motivo: ${item.motivo}`), recuo: 12 });
+    if (item.aceitoPor) linhas.push({ texto: `Com o aceite ${item.aceitoPor === "empresa" ? "da empresa" : "do profissional"}`, recuo: 12 });
     if (item.observacao) linhas.push({ texto: limitar(`Observação: ${item.observacao}`), recuo: 12 });
   }
   if (totalNaoListado > 0) linhas.push({ texto: `E mais ${totalNaoListado} lançamentos: use um período menor para listá-los.` });

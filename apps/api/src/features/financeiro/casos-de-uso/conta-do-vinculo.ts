@@ -16,6 +16,7 @@ import {
   registrarAjusteEntradaSchema,
   registrarEstornoEntradaSchema,
   saldoDoPontoDeVista,
+  solicitarCorrecaoEntradaSchema,
   somarDias,
   type CodigoErroApi,
   type ContaDoVinculo,
@@ -23,6 +24,8 @@ import {
   type LadoFinanceiro,
   type LancamentoFinanceiro,
   type ListaLancamentos,
+  type ListaPedidosCorrecao,
+  type PedidoCorrecao,
   type RegraComissao,
   type SnapshotFinanceiro,
   type TotaisFinanceiros,
@@ -37,14 +40,20 @@ import { gerarPdfDemonstrativo, linhasDoDemonstrativo } from "../lib/pdf-demonst
 import {
   buscarLancamentoDoVinculo,
   inserirLancamento,
+  inserirPedidoCorrecao,
   jaEstornado,
   lancamentoPorTentativa,
   lerItensDoSnapshot,
   lerSnapshots,
   listarLancamentos,
+  listarPedidosPendentes,
+  pedidoDoVinculo,
+  pedidoPorTentativa,
+  responderPedidoCorrecao,
   saldoDoVinculo,
   totaisPorVinculo,
   type LancamentoRegistro,
+  type PedidoCorrecaoRegistro,
   type TotaisBrutos,
   type Transacao,
 } from "../repositorios/repositorio-financeiro.js";
@@ -53,12 +62,13 @@ import {
  * A CONTA DO VÍNCULO: uma visão contínua das obrigações entre as partes. Nada fecha, nada congela e nada bloqueia a
  * agenda: período é só filtro e referência. Sempre de UM lado (a rota e a sessão dizem qual), e sempre 404 para o resto.
  *
- * Quem pode corrigir o quê, sem burocracia e sem deixar ninguém apagar a própria dívida:
+ * Quem pode corrigir o quê, sem deixar ninguém reduzir a própria dívida sozinho:
  * - ACERTO: qualquer lado registra (foi combinado fora do Jaaa). Quem paga é quem deve no saldo; não passa do saldo;
- * - AJUSTE: só A FAVOR DO OUTRO lado. Abrir mão é decisão de quem perde;
- * - ESTORNO de atendimento: só por quem PERDE com ele, pela mesma razão;
- * - ESTORNO de lançamento manual: qualquer lado (desfazer o próprio engano ou contestar um registro do outro);
- * - cada um deles avisa o outro lado, e fica para sempre quem fez, quando e por quê.
+ * - correção que PIORA a posição de quem registra (abrir mão, reconhecer dívida): vale na hora;
+ * - correção que FAVORECE quem registra: é um PEDIDO, e só vira lançamento com o aceite do outro lado;
+ * - única exceção: CONTESTAR um acerto que o OUTRO lado registrou vale na hora, senão um acerto falso seria definitivo;
+ * - tudo por lançamento novo, com motivo e autoria; o outro lado é avisado e nada antigo é reescrito.
+ * O banco confere a regra de novo no commit (`lancamentos_financeiros_sem_favorecer_o_autor`).
  */
 
 export type ContextoFinanceiro = { lado: "empresa"; usuarioId: string; identidadeId: string; empresaId: string } | { lado: "profissional"; usuarioId: string; identidadeId: string };
@@ -190,15 +200,20 @@ function serializarSnapshot({ snapshot, versao, desconto }: SnapshotLido, itens:
   };
 }
 
-/** Estornar um atendimento só quem perde com a reversão: nunca para reduzir a própria dívida. */
 const perdeComAReversao = (lado: LadoFinanceiro, efeito: number) => saldoDoPontoDeVista(lado, -efeito) < 0;
 
-const podeEstornar = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, estornado: number) =>
-  lancamento.tipo !== "estorno" && lancamento.efeitoCentavos !== 0 && estornado < Math.abs(lancamento.efeitoCentavos) && (lancamento.tipo !== "atendimento" || perdeComAReversao(lado, lancamento.efeitoCentavos));
+/** Ainda há o que estornar neste lançamento? */
+const estornavel = (lancamento: LancamentoRegistro, estornado: number) => lancamento.tipo !== "estorno" && lancamento.efeitoCentavos !== 0 && estornado < Math.abs(lancamento.efeitoCentavos);
+
+/** Vale na hora: quem estorna perde com isso, ou está contestando um acerto registrado pelo outro lado. */
+const estornoDireto = (lado: LadoFinanceiro, lancamento: LancamentoRegistro) => perdeComAReversao(lado, lancamento.efeitoCentavos) || (lancamento.tipo === "acerto" && lancamento.autorLado !== lado);
+
+const podeEstornar = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, estornado: number) => estornavel(lancamento, estornado) && estornoDireto(lado, lancamento);
+const podePedirEstorno = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, estornado: number) => estornavel(lancamento, estornado) && !estornoDireto(lado, lancamento);
 
 async function lancamentosSerializados(banco: Banco | Transacao, contexto: ContextoFinanceiro, lista: Awaited<ReturnType<typeof listarLancamentos>>, nomes: ReadonlyMap<string, string>): Promise<LancamentoFinanceiro[]> {
   const { linhas, estornos, snapshots, itens } = lista;
-  return linhas.map(({ lancamento, originalTipo }) => {
+  return linhas.map(({ lancamento, originalTipo, aceitoPor, aceitoEm }) => {
     const estornado = Number(estornos.find((item) => item.originalId === lancamento.id)?.total ?? 0);
     const snapshot = lancamento.snapshotId ? snapshots.find((item) => item.snapshot.id === lancamento.snapshotId) : undefined;
     const efeito = lancamento.efeitoCentavos;
@@ -221,6 +236,9 @@ async function lancamentosSerializados(banco: Banco | Transacao, contexto: Conte
       originalTipo,
       estornadoCentavos: estornado,
       podeEstornar: podeEstornar(contexto.lado, lancamento, estornado),
+      podePedirEstorno: podePedirEstorno(contexto.lado, lancamento, estornado),
+      aceitoPor,
+      aceitoEm: aceitoEm?.toISOString() ?? null,
       atendimento: snapshot ? serializarSnapshot(snapshot, itens.filter((item) => item.snapshotId === snapshot.snapshot.id)) : null,
     };
   });
@@ -433,7 +451,7 @@ export function registrarAjuste(dependencias: DependenciasFinanceiro, contexto: 
     vinculoId,
     idCliente,
     async (transacao, linha, autor) => {
-      if (aFavorDe === contexto.lado) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Um ajuste a seu favor precisa ser registrado pela outra parte.");
+      if (aFavorDe === contexto.lado) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Um ajuste a seu favor precisa do aceite da outra parte: faça um pedido de correção.");
       const lancamento = await inserirLancamento(transacao, { ...autor, tipo: "ajuste", efeitoCentavos: efeitoDoAjuste(aFavorDe, valorCentavos), referencia: dataLocalDoInstante(agora, linha.fusoHorario), motivo });
       return { lancamento, nome: "ajuste", valor: valorCentavos };
     },
@@ -454,9 +472,7 @@ export function registrarEstorno(dependencias: DependenciasFinanceiro, contexto:
       const original = await buscarLancamentoDoVinculo(transacao, vinculoId, originalId);
       if (!original) throw recusa(404, "LANCAMENTO_NAO_ENCONTRADO", "Lançamento não encontrado.");
       const estornado = await jaEstornado(transacao, originalId);
-      if (original.tipo === "atendimento" && original.efeitoCentavos !== 0 && !perdeComAReversao(contexto.lado, original.efeitoCentavos)) {
-        throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Este estorno reduziria o que você deve: quem pode registrá-lo é a outra parte.");
-      }
+      if (podePedirEstorno(contexto.lado, original, estornado)) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Este estorno favorece você e precisa do aceite da outra parte: faça um pedido de correção.");
       if (!podeEstornar(contexto.lado, original, estornado)) throw recusa(409, "ESTORNO_INVALIDO", "Este lançamento não pode ser estornado.");
       const restante = Math.abs(original.efeitoCentavos) - estornado;
       const valor = valorCentavos ?? restante;
@@ -466,4 +482,149 @@ export function registrarEstorno(dependencias: DependenciasFinanceiro, contexto:
     },
     (existente) => existente.tipo === "estorno" && existente.originalId === originalId && existente.motivo === motivo,
   );
+}
+
+/* ---------- Pedidos de correção ---------- */
+
+export type ResultadoPedido = { tipo: "ok"; criado: boolean; pedido: PedidoCorrecao } | ErroFinanceiro;
+
+function serializarPedido(contexto: ContextoFinanceiro, pedido: PedidoCorrecaoRegistro, outraParteNome: string): PedidoCorrecao {
+  const pendente = pedido.situacao === "pendente";
+  return {
+    id: pedido.id,
+    vinculoId: pedido.vinculoId,
+    outraParteNome,
+    tipo: pedido.tipo,
+    originalId: pedido.originalId,
+    valorCentavos: pedido.valorCentavos,
+    motivo: pedido.motivo,
+    situacao: pedido.situacao,
+    por: pedido.solicitanteLado,
+    em: pedido.criadoEm.toISOString(),
+    podeResponder: pendente && pedido.solicitanteLado !== contexto.lado,
+    podeRetirar: pendente && pedido.solicitanteLado === contexto.lado,
+  };
+}
+
+export async function listarPedidosDeCorrecao(banco: Banco, contexto: ContextoFinanceiro): Promise<ListaPedidosCorrecao> {
+  const [linhas, nomes] = await Promise.all([listarPedidosPendentes(banco, escopoDoLado(contexto)), nomesDosVinculos(banco, contexto)]);
+  return { itens: linhas.map(({ pedido }) => serializarPedido(contexto, pedido, nomes.get(pedido.vinculoId) ?? "")) };
+}
+
+/** Com o vínculo TRAVADO e o lado conferido; o aviso sai só depois do commit. */
+async function mudarPedido(
+  dependencias: DependenciasFinanceiro,
+  contexto: ContextoFinanceiro,
+  vinculoId: string,
+  alterar: (transacao: Transacao, linha: VinculoComPartes, avisar: (correcao: "pedida" | "aceita" | "recusada", pedido: PedidoCorrecaoRegistro) => Promise<void>) => Promise<{ pedido: PedidoCorrecaoRegistro; criado: boolean }>,
+): Promise<ResultadoPedido> {
+  const { banco } = dependencias;
+  let aviso: NotificacaoRegistro | null = null;
+  try {
+    const { pedido, criado, nome } = await banco.transaction(async (transacao) => {
+      const linha = await buscarVinculoDoLado(transacao, vinculoId, ladoDaBusca(contexto));
+      if (!linha || linha.vinculo.ativadoEm === null) throw new Interromper({ tipo: "nao-encontrado" });
+      await travarVinculo(transacao, vinculoId);
+      aviso = null;
+      const resultado = await alterar(transacao, linha, async (correcao, alvo) => {
+        const destino = outroLadoFinanceiro(contexto.lado);
+        aviso = await inserirNotificacaoVinculo(transacao, {
+          identidadeId: destino === "empresa" ? linha.empresa.identidadeId : linha.profissional.identidadeId,
+          tipo: "vinculo_financeiro",
+          vinculoId,
+          chave: `correcao:${alvo.id}:${correcao}`,
+          dados: { lado: destino, outraParteNome: contexto.lado === "empresa" ? linha.empresa.nomeExibicao : linha.profissional.nomeExibicao, correcao, valorCentavos: alvo.valorCentavos },
+        });
+      });
+      return { ...resultado, nome: nomeDaOutraParte(contexto, linha) };
+    });
+    const publicar = aviso as NotificacaoRegistro | null;
+    if (publicar) dependencias.eventosMensagens.publicar({ tipo: "notificacao-jaa", notificacao: publicar, destinatariosIdentidadeIds: [publicar.identidadeId] });
+    return { tipo: "ok", criado, pedido: serializarPedido(contexto, pedido, nome) };
+  } catch (erro) {
+    if (erro instanceof Interromper) return erro.erro;
+    if (restricaoViolada(erro, "23505") === "pedidos_correcao_um_pendente_por_original") return recusa(409, "PEDIDO_CORRECAO_INVALIDO", "Já existe um pedido em aberto para este lançamento.").erro;
+    throw erro;
+  }
+}
+
+export function solicitarCorrecao(dependencias: DependenciasFinanceiro, contexto: ContextoFinanceiro, vinculoId: string, entrada: unknown): Promise<ResultadoPedido> {
+  const lida = solicitarCorrecaoEntradaSchema.safeParse(entrada);
+  if (!lida.success) return Promise.resolve({ tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Dados inválidos." });
+  const dados = lida.data;
+  return mudarPedido(dependencias, contexto, vinculoId, async (transacao, _linha, avisar) => {
+    const existente = await pedidoPorTentativa(transacao, vinculoId, dados.idCliente);
+    if (existente) {
+      const mesmo = existente.tipo === dados.tipo && existente.motivo === dados.motivo && existente.originalId === (dados.tipo === "estorno" ? dados.originalId : null) && (dados.valorCentavos === undefined || existente.valorCentavos === dados.valorCentavos);
+      if (!mesmo) throw recusa(409, "ID_CLIENTE_REUTILIZADO", "Este registro já foi usado com outros dados.");
+      return { pedido: existente, criado: false };
+    }
+    if (await lancamentoPorTentativa(transacao, vinculoId, dados.idCliente)) throw recusa(409, "ID_CLIENTE_REUTILIZADO", "Este registro já foi usado com outros dados.");
+    let valor = dados.valorCentavos ?? 0;
+    if (dados.tipo === "estorno") {
+      const original = await buscarLancamentoDoVinculo(transacao, vinculoId, dados.originalId);
+      if (!original) throw recusa(404, "LANCAMENTO_NAO_ENCONTRADO", "Lançamento não encontrado.");
+      const estornado = await jaEstornado(transacao, original.id);
+      if (!podePedirEstorno(contexto.lado, original, estornado)) throw recusa(409, "PEDIDO_CORRECAO_INVALIDO", podeEstornar(contexto.lado, original, estornado) ? "Este estorno não precisa de aceite: registre direto." : "Este lançamento não pode ser estornado.");
+      const restante = Math.abs(original.efeitoCentavos) - estornado;
+      valor = dados.valorCentavos ?? restante;
+      if (valor > restante) throw recusa(409, "ESTORNO_INVALIDO", "O estorno é maior que o valor que resta deste lançamento.");
+    }
+    const pedido = await inserirPedidoCorrecao(transacao, {
+      vinculoId,
+      tipo: dados.tipo,
+      originalId: dados.tipo === "estorno" ? dados.originalId : null,
+      valorCentavos: valor,
+      motivo: dados.motivo,
+      idCliente: dados.idCliente,
+      solicitanteLado: contexto.lado,
+      solicitanteIdentidadeId: contexto.identidadeId,
+      operadorUsuarioId: contexto.usuarioId,
+    });
+    await avisar("pedida", pedido);
+    return { pedido, criado: true };
+  });
+}
+
+export function responderCorrecao(dependencias: DependenciasFinanceiro, contexto: ContextoFinanceiro, vinculoId: string, pedidoId: string, acao: "aceitar" | "recusar" | "retirar", agora = new Date()): Promise<ResultadoPedido> {
+  return mudarPedido(dependencias, contexto, vinculoId, async (transacao, linha, avisar) => {
+    const pedido = await pedidoDoVinculo(transacao, vinculoId, pedidoId);
+    if (!pedido) throw recusa(404, "PEDIDO_CORRECAO_NAO_ENCONTRADO", "Pedido de correção não encontrado.");
+    const situacaoFinal = acao === "aceitar" ? "aceito" : acao === "recusar" ? "recusado" : "retirado";
+    const meu = pedido.solicitanteLado === contexto.lado;
+    if (acao === "retirar" ? !meu : meu) throw recusa(409, "PEDIDO_CORRECAO_INVALIDO", acao === "retirar" ? "Só quem pediu pode retirar." : "Quem responde é a outra parte.");
+    // Repetir a mesma resposta (duplo toque, retry) devolve o que já aconteceu.
+    if (pedido.situacao === situacaoFinal) return { pedido, criado: false };
+    if (pedido.situacao !== "pendente") throw recusa(409, "PEDIDO_CORRECAO_INVALIDO", "Este pedido já foi respondido.");
+    const resposta = { respondidoEm: agora, respondidoPorLado: contexto.lado, respondidoPorIdentidadeId: contexto.identidadeId, respondidoPorUsuarioId: contexto.usuarioId };
+    if (acao !== "aceitar") {
+      const respondido = await responderPedidoCorrecao(transacao, pedido.id, { ...resposta, situacao: situacaoFinal, lancamentoId: null });
+      if (acao === "recusar") await avisar("recusada", respondido);
+      return { pedido: respondido, criado: false };
+    }
+    // A conta pode ter mudado desde o pedido: o estorno ainda precisa caber no que resta do original.
+    let efeito = efeitoDoAjuste(pedido.solicitanteLado, pedido.valorCentavos);
+    if (pedido.tipo === "estorno") {
+      const original = pedido.originalId ? await buscarLancamentoDoVinculo(transacao, vinculoId, pedido.originalId) : null;
+      if (!original) throw recusa(404, "LANCAMENTO_NAO_ENCONTRADO", "Lançamento não encontrado.");
+      if (pedido.valorCentavos > Math.abs(original.efeitoCentavos) - (await jaEstornado(transacao, original.id))) throw recusa(409, "ESTORNO_INVALIDO", "Este lançamento já foi estornado depois do pedido.");
+      efeito = original.efeitoCentavos > 0 ? -pedido.valorCentavos : pedido.valorCentavos;
+    }
+    // O autor é quem pediu; quem aceitou fica no pedido, ligado ao lançamento.
+    const lancamento = await inserirLancamento(transacao, {
+      vinculoId,
+      tipo: pedido.tipo,
+      efeitoCentavos: efeito,
+      referencia: dataLocalDoInstante(agora, linha.fusoHorario),
+      originalId: pedido.originalId,
+      motivo: pedido.motivo,
+      idCliente: pedido.idCliente,
+      autorLado: pedido.solicitanteLado,
+      autorIdentidadeId: pedido.solicitanteIdentidadeId,
+      operadorUsuarioId: pedido.operadorUsuarioId,
+    });
+    const respondido = await responderPedidoCorrecao(transacao, pedido.id, { ...resposta, situacao: "aceito", lancamentoId: lancamento.id });
+    await avisar("aceita", respondido);
+    return { pedido: respondido, criado: false };
+  });
 }

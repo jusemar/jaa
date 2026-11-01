@@ -39,6 +39,38 @@ export type RegistrarAjusteEntrada = z.input<typeof registrarAjusteEntradaSchema
 export const registrarEstornoEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema.optional(), motivo: textoObrigatorio("o motivo do estorno", 200) }).strict();
 export type RegistrarEstornoEntrada = z.input<typeof registrarEstornoEntradaSchema>;
 
+/*
+ * PEDIDO DE CORREÇÃO: a correção que FAVORECE quem pede (reduz a dívida dele) só vale com o aceite do outro lado.
+ * Até lá nada muda na conta; aceito, vira um lançamento compensatório novo, nunca a reescrita de um antigo.
+ */
+export const solicitarCorrecaoEntradaSchema = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("ajuste"), idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, motivo: textoObrigatorio("o motivo da correção", 200) }).strict(),
+  z.object({ tipo: z.literal("estorno"), idCliente: z.uuid(), originalId: z.uuid(), valorCentavos: valorLancamentoSchema.optional(), motivo: textoObrigatorio("o motivo da correção", 200) }).strict(),
+]);
+export type SolicitarCorrecaoEntrada = z.input<typeof solicitarCorrecaoEntradaSchema>;
+
+export const pedidoCorrecaoSchema = z
+  .object({
+    id: z.uuid(),
+    vinculoId: z.uuid(),
+    outraParteNome: z.string(),
+    tipo: z.enum(["ajuste", "estorno"]),
+    originalId: z.uuid().nullable(),
+    valorCentavos: z.number().int(),
+    motivo: z.string(),
+    situacao: z.enum(["pendente", "aceito", "recusado", "retirado"]),
+    // Quem pediu: a correção é sempre a favor dele.
+    por: ladoFinanceiroSchema,
+    em: z.iso.datetime(),
+    podeResponder: z.boolean(),
+    podeRetirar: z.boolean(),
+  })
+  .strict();
+export type PedidoCorrecao = z.infer<typeof pedidoCorrecaoSchema>;
+
+export const listaPedidosCorrecaoSchema = z.object({ itens: z.array(pedidoCorrecaoSchema) }).strict();
+export type ListaPedidosCorrecao = z.infer<typeof listaPedidosCorrecaoSchema>;
+
 export const JANELA_MAXIMA_DEMONSTRATIVO_DIAS = 366;
 
 export const consultaDemonstrativoSchema = z.object({ de: dataLocalSchema.optional(), ate: dataLocalSchema.optional(), vinculoId: z.uuid().optional() }).strict();
@@ -121,7 +153,13 @@ export const lancamentoFinanceiroSchema = z
     originalId: z.uuid().nullable(),
     originalTipo: tipoLancamentoSchema.nullable(),
     estornadoCentavos: z.number().int(),
+    // Estorno que vale na hora.
     podeEstornar: z.boolean(),
+    // Estorno que favorece quem olha: só com o aceite do outro lado.
+    podePedirEstorno: z.boolean(),
+    // Nasceu de um pedido de correção aceito: quem aceitou e quando.
+    aceitoPor: ladoFinanceiroSchema.nullable(),
+    aceitoEm: z.iso.datetime().nullable(),
     atendimento: snapshotFinanceiroSchema.nullable(),
   })
   .strict();
