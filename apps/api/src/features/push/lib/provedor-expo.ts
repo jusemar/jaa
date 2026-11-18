@@ -48,7 +48,7 @@ export function criarProvedorExpo({ tokenDeAcesso, buscar = fetch }: { tokenDeAc
           channelId: mensagem.canal,
           priority: "high",
           // No Android 8+ o som é do canal; o campo vale para quem não tem canais (iOS).
-          sound: "default",
+          ...(mensagem.comSom ? { sound: "default" } : {}),
         }));
         const { data } = respostaEnvioSchema.parse(await postar(URL_ENVIO, corpo));
         if (data.length !== lote.length) throw new Error("Expo Push devolveu quantidade de tickets diferente da enviada.");

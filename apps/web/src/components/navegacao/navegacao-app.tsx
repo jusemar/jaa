@@ -1,7 +1,10 @@
-import type { ReactNode } from "react";
-import { IconeConversa } from "@/components/ui/icones";
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { Folha } from "@/components/ui/folha";
+import { IconeConversa, IconeMenu } from "@/components/ui/icones";
 import { rotuloTotalNaoLidas } from "@/features/conversas/lib/nao-lidas-globais";
-import type { AreaApp } from "./areas";
+import { dividirBarraInferior, type AreaApp } from "./areas";
 
 /*
  * NAVEGAÇÃO — coluna estreita no desktop, barra inferior no celular.
@@ -10,7 +13,8 @@ import type { AreaApp } from "./areas";
  * para que a conversa (dois painéis: lista + mensagens) fique com a largura que merece — é ela a
  * tela principal do produto, e não o menu.
  *
- * No celular a barra fica embaixo, onde o polegar alcança, e respeita a área segura do aparelho.
+ * No celular a barra fica embaixo, onde o polegar alcança, e respeita a área segura do aparelho. Com
+ * mais de 5 áreas, as excedentes vão para "Mais" (`dividirBarraInferior`): nenhuma some.
  * `aria-current="page"` marca a área aberta para leitores de tela: a cor sozinha não conta.
  */
 
@@ -105,6 +109,8 @@ export function NavegacaoApp({
   // Pedidos recebidos aguardando a empresa: indicador no item Pedidos (pedido não é conversa).
   pedidosAguardando?: number;
 }) {
+  const barra = dividirBarraInferior(areas);
+  const [maisAberto, setMaisAberto] = useState(false);
   return (
     <>
       {/* Desktop: coluna de ícones. Some no celular, onde a barra de baixo assume. */}
@@ -125,10 +131,43 @@ export function NavegacaoApp({
         className={`fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie md:hidden ${ocultarNoCelular ? "hidden" : "flex"}`}
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
-        {areas.map((area) => (
+        {barra.visiveis.map((area) => (
           <Item key={area.id} area={area} ativa={area.id === areaAtiva} aoAbrir={aoAbrir} compacto naoLidas={area.id === "conversas" ? naoLidasConversas : 0} pedidosAguardando={area.id === "pedidos" ? pedidosAguardando : 0} />
         ))}
+        {barra.excedentes.length > 0 && (
+          <Item area={AREA_MAIS} ativa={barra.excedentes.some((area) => area.id === areaAtiva)} aoAbrir={() => setMaisAberto(true)} compacto />
+        )}
       </nav>
+
+      {maisAberto && (
+        <Folha rotulo="Mais áreas" titulo="Mais" aoFechar={() => setMaisAberto(false)}>
+          <ul data-areas-excedentes className="flex flex-col gap-1 pb-2">
+            {barra.excedentes.map(({ id, rotulo, descricao, Icone }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  data-area={id}
+                  aria-current={id === areaAtiva ? "page" : undefined}
+                  onClick={() => {
+                    setMaisAberto(false);
+                    aoAbrir(id);
+                  }}
+                  className={`flex min-h-14 w-full items-center gap-3 rounded-jaa-compacto px-3 text-left ${id === areaAtiva ? "bg-marca-suave text-marca" : "text-conteudo hover:bg-realce"}`}
+                >
+                  <Icone className="h-5 w-5 shrink-0" />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-sm font-bold">{rotulo}</span>
+                    <span className="truncate text-xs text-conteudo-suave">{descricao}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Folha>
+      )}
     </>
   );
 }
+
+// Entrada da barra para as áreas que não cabem nela (o id não é área: nunca vai para o endereço).
+const AREA_MAIS: AreaApp = { id: "mais", rotulo: "Mais", Icone: IconeMenu, descricao: "Outras áreas" };

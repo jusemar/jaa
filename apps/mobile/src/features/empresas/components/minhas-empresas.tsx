@@ -11,7 +11,6 @@ import { useContextoConta } from "@/features/conta/components/provedor-contexto-
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { criarEmpresa, listarMinhasEmpresas, obterEmpresa } from "../lib/api-empresas";
 import { ROTULO_PAPEL, ROTULO_STATUS_EMPRESA, formularioEmpresaPronto } from "../lib/minhas-empresas";
-import { sugerirSlug } from "../lib/sugerir-slug";
 
 /*
  * "MINHAS EMPRESAS" — criar e abrir as empresas desta CONTA, como na Web. A administração de cada
@@ -31,8 +30,7 @@ export function MinhasEmpresas() {
   const [nome, setNome] = useState("");
   const [nomeUsuario, setNomeUsuario] = useState("");
   const [slug, setSlug] = useState("");
-  // Enquanto a pessoa não editar o endereço, ele acompanha a sugestão feita a partir do nome.
-  const [slugEditado, setSlugEditado] = useState(false);
+  // @usuario e endereço da loja são ESCOLHA de quem cria: começam vazios e nada os deriva do nome.
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   // Só depois de a lista chegar: antes disso não se sabe se a conta já criou a dela.
@@ -80,7 +78,6 @@ export function MinhasEmpresas() {
     setNome("");
     setNomeUsuario("");
     setSlug("");
-    setSlugEditado(false);
     setErro(null);
     setCriando(true);
   }
@@ -98,7 +95,6 @@ export function MinhasEmpresas() {
       setNome("");
       setNomeUsuario("");
       setSlug("");
-      setSlugEditado(false);
       setCriando(false);
       setAberta(resultado.dados);
       await carregar();
@@ -126,24 +122,18 @@ export function MinhasEmpresas() {
             maxLength={50}
             placeholder="Nome do seu negócio"
             {...SEM_PREENCHIMENTO_AUTOMATICO}
-            onChangeText={(texto) => {
-              setNome(texto);
-              if (!slugEditado) setSlug(sugerirSlug(texto));
-            }}
+            onChangeText={setNome}
           />
-          <CampoTexto rotulo="@usuario da empresa" value={nomeUsuario} maxLength={31} autoCapitalize="none" autoCorrect={false} placeholder="@seunegocio" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setNomeUsuario} dica="É o endereço público da empresa no Jaaa." />
+          <CampoTexto rotulo="@usuario da empresa" value={nomeUsuario} maxLength={31} autoCapitalize="none" autoCorrect={false} placeholder="Usuário da empresa" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setNomeUsuario} dica="É o endereço público da empresa no Jaaa." />
           <CampoTexto
             rotulo="Endereço da loja"
             value={slug}
             maxLength={60}
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="seu-negocio"
+            placeholder="Endereço da loja"
             {...SEM_PREENCHIMENTO_AUTOMATICO}
-            onChangeText={(texto) => {
-              setSlug(texto);
-              setSlugEditado(true);
-            }}
+            onChangeText={setSlug}
             dica="Só letras minúsculas, números e hífen."
           />
           <View style={estilos.acoes}>

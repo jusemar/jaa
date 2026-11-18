@@ -1,6 +1,7 @@
 import {
   MENSAGEM_ARQUIVO_GRANDE,
   MENSAGEM_TIPO_INVALIDO,
+  PREVIA_AGENDAMENTO,
   PREVIA_AUDIO,
   PREVIA_IMAGEM,
   TAMANHO_MAXIMO_IMAGEM_BYTES,
@@ -96,9 +97,10 @@ export function idsDeImagensVisiveis(mensagens: readonly Mensagem[]): string[] {
   return mensagens.filter((mensagem) => mensagem.tipo === "imagem" && mensagem.anexo?.tipo === "imagem" && mensagem.excluidaEm === null).map((mensagem) => mensagem.id);
 }
 
-/** Texto de uma mensagem em prévias (resposta em composição, lista): imagem sem legenda = "Foto"; áudio = "Áudio". */
+/** Texto de uma mensagem em prévias (resposta em composição, lista): imagem sem legenda = "Foto"; áudio = "Áudio"; agendamento = "Agendamento". */
 export function conteudoParaPrevia(mensagem: Pick<Mensagem, "tipo" | "conteudo">): string {
   if (mensagem.tipo === "audio") return PREVIA_AUDIO;
+  if (mensagem.tipo === "agendamento") return PREVIA_AGENDAMENTO;
   return mensagem.tipo === "imagem" && mensagem.conteudo === "" ? PREVIA_IMAGEM : mensagem.conteudo;
 }
 

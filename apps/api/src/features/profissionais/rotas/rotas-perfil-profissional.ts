@@ -2,6 +2,8 @@ import type { Banco } from "@jaa/banco";
 import {
   catalogoServicosSchema,
   listaMunicipiosSchema,
+  pesquisaAtividadesEntradaSchema,
+  respostaPesquisaAtividadesSchema,
   type CodigoErroApi,
   type ErroApi,
   type RespostaPerfilProfissional,
@@ -28,9 +30,17 @@ import {
   removerServicoDoPerfilProfissional,
   salvarBaseProfissional,
 } from "../casos-de-uso/gerir-perfil-profissional.js";
+import {
+  adicionarServicoOferecido,
+  definirPalavrasChave,
+  editarServicoOferecido,
+  excluirServicoOferecido,
+  ordenarServicosOferecidos,
+} from "../casos-de-uso/gerir-oferta-profissional.js";
+import { adicionarBloqueioAgenda, definirConfiguracaoAgenda, removerBloqueioAgenda } from "../casos-de-uso/gerir-agenda.js";
 import { montarPerfilDoDono } from "../lib/serializar-perfil-dono.js";
 import { buscarBase, buscarMunicipiosPorNome, buscarPerfilPorIdentidade } from "../repositorios/repositorio-perfis-profissionais.js";
-import { listarCatalogoServicos } from "../repositorios/repositorio-taxonomia.js";
+import { listarCatalogoServicos, pesquisarAtividadesDoCatalogo } from "../repositorios/repositorio-taxonomia.js";
 
 /*
  * PERFIL PROFISSIONAL — rotas do PRÓPRIO profissional. Toda rota age sobre o perfil da identidade
@@ -59,12 +69,21 @@ const ERROS: Record<string, { status: number; codigo: CodigoErroApi; mensagem: s
   "geometria-invalida": { status: 400, codigo: "DADOS_INVALIDOS", mensagem: "Desenho da área inválido." },
   "municipio-nao-encontrado": { status: 404, codigo: "MUNICIPIO_NAO_ENCONTRADO", mensagem: "Município não encontrado." },
   "area-nao-encontrada": { status: 404, codigo: "AREA_NAO_ENCONTRADA", mensagem: "Área não encontrada." },
+  "servico-oferecido-nao-encontrado": { status: 404, codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." },
+  "servico-oferecido-duplicado": { status: 409, codigo: "SERVICO_OFERECIDO_DUPLICADO", mensagem: "Já existe um serviço com esse nome nesta atividade." },
+  "limite-servicos-oferecidos": { status: 409, codigo: "LIMITE_DE_SERVICOS_OFERECIDOS_ATINGIDO", mensagem: "Máximo de 20 serviços por atividade." },
+  "servico-com-agendamentos": { status: 409, codigo: "SERVICO_COM_AGENDAMENTOS", mensagem: "Este serviço já tem agendamentos. Desative-o em vez de excluir." },
+  "atividade-com-agendamentos": { status: 409, codigo: "ATIVIDADE_COM_AGENDAMENTOS", mensagem: "Esta atividade tem serviços com agendamentos e não pode ser removida." },
+  "bloqueio-nao-encontrado": { status: 404, codigo: "BLOQUEIO_AGENDA_NAO_ENCONTRADO", mensagem: "Bloqueio não encontrado." },
+  "limite-bloqueios": { status: 409, codigo: "LIMITE_DE_BLOQUEIOS_ATINGIDO", mensagem: "Máximo de 100 bloqueios a partir de hoje." },
 };
 
 const ROTULO_PENDENCIA: Record<string, string> = { base: "base", atividade: "atividade", area: "área de atuação" };
 
 const parametrosAtividade = z.object({ atividadeId: z.uuid() });
 const parametrosArea = z.object({ areaId: z.uuid() });
+const parametrosBloqueio = z.object({ bloqueioId: z.uuid() });
+const parametrosServicoOferecido = z.object({ atividadeId: z.uuid(), servicoId: z.uuid() });
 
 function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
   return resposta.code(status).send(erro);
@@ -118,6 +137,15 @@ export function registrarRotasPerfilProfissional(
   /* ---------- Catálogo e municípios (dados de apoio, sem nada privado) ---------- */
 
   servidor.get("/profissional/catalogo", { preHandler }, async () => catalogoServicosSchema.parse(await listarCatalogoServicos(banco)));
+
+  // Escolher a atividade digitando: até 5 do catálogo oficial, sem as que já estão no perfil. Nunca cria atividade.
+  servidor.get("/profissional/catalogo/atividades", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    if (!identidadeId) return resposta;
+    const consulta = pesquisaAtividadesEntradaSchema.safeParse(requisicao.query);
+    if (!consulta.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Digite ao menos 2 letras." });
+    return respostaPesquisaAtividadesSchema.parse({ atividades: await pesquisarAtividadesDoCatalogo(banco, consulta.data.termo, identidadeId) });
+  });
 
   // Catálogo LOCAL de municípios (PostgreSQL); nenhum serviço externo é consultado.
   servidor.get("/profissional/municipios", { preHandler }, async (requisicao, resposta) => {
@@ -223,6 +251,70 @@ export function registrarRotasPerfilProfissional(
     const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
     if (!identidadeId || !lidos) return resposta;
     return concluir(resposta, identidadeId, await definirConfiguracaoServico(banco, identidadeId, lidos.atividadeId, requisicao.body));
+  });
+
+  /* ---------- Serviços oferecidos (dentro de uma atividade) ---------- */
+
+  servidor.post("/profissional/perfil/atividades/:atividadeId/servicos", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!identidadeId || !lidos) return resposta;
+    const resultado = await adicionarServicoOferecido(banco, identidadeId, lidos.atividadeId, requisicao.body);
+    if (resultado.tipo === "adicionado") resposta.code(201);
+    return concluir(resposta, identidadeId, resultado);
+  });
+
+  // Só a ORDEM muda (a lista inteira da atividade). Registrada antes de `:servicoId` por legibilidade.
+  servidor.put("/profissional/perfil/atividades/:atividadeId/servicos/ordem", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    const lidos = identidadeId && parametros(parametrosAtividade, requisicao, resposta, "servico-nao-encontrado");
+    if (!identidadeId || !lidos) return resposta;
+    return concluir(resposta, identidadeId, await ordenarServicosOferecidos(banco, identidadeId, lidos.atividadeId, requisicao.body));
+  });
+
+  servidor.patch("/profissional/perfil/atividades/:atividadeId/servicos/:servicoId", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    const lidos = identidadeId && parametros(parametrosServicoOferecido, requisicao, resposta, "servico-oferecido-nao-encontrado");
+    if (!identidadeId || !lidos) return resposta;
+    return concluir(resposta, identidadeId, await editarServicoOferecido(banco, identidadeId, lidos.atividadeId, lidos.servicoId, requisicao.body));
+  });
+
+  servidor.delete("/profissional/perfil/atividades/:atividadeId/servicos/:servicoId", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    const lidos = identidadeId && parametros(parametrosServicoOferecido, requisicao, resposta, "servico-oferecido-nao-encontrado");
+    if (!identidadeId || !lidos) return resposta;
+    return concluir(resposta, identidadeId, await excluirServicoOferecido(banco, identidadeId, lidos.atividadeId, lidos.servicoId));
+  });
+
+  /* ---------- Palavras-chave ("Palavras pelas quais podem me encontrar") ---------- */
+
+  servidor.put("/profissional/perfil/palavras-chave", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    if (!identidadeId) return resposta;
+    return concluir(resposta, identidadeId, await definirPalavrasChave(banco, identidadeId, requisicao.body));
+  });
+
+  /* ---------- Agenda (regras e bloqueios; nenhuma reserva ainda) ---------- */
+
+  servidor.patch("/profissional/perfil/agenda", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    if (!identidadeId) return resposta;
+    return concluir(resposta, identidadeId, await definirConfiguracaoAgenda(banco, identidadeId, requisicao.body));
+  });
+
+  servidor.post("/profissional/perfil/agenda/bloqueios", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    if (!identidadeId) return resposta;
+    const resultado = await adicionarBloqueioAgenda(banco, identidadeId, requisicao.body);
+    if (resultado.tipo === "bloqueado") resposta.code(201);
+    return concluir(resposta, identidadeId, resultado);
+  });
+
+  servidor.delete("/profissional/perfil/agenda/bloqueios/:bloqueioId", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    const lidos = identidadeId && parametros(parametrosBloqueio, requisicao, resposta, "bloqueio-nao-encontrado");
+    if (!identidadeId || !lidos) return resposta;
+    return concluir(resposta, identidadeId, await removerBloqueioAgenda(banco, identidadeId, lidos.bloqueioId));
   });
 
   /* ---------- Áreas ---------- */

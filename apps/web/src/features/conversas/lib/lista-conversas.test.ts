@@ -32,6 +32,7 @@ function mensagem(conversa: string, n: number, conteudo = `m${n}`): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
   };
 }

@@ -25,6 +25,7 @@ function mensagem(extra: Partial<Mensagem> = {}): Mensagem {
     estado: "enviada",
     mensagemRespondida: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
     ...extra,
   } as Mensagem;

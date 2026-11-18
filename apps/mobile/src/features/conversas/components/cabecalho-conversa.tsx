@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Icone } from "@/components/ui/icone";
-import { SeloEmpresa } from "@/components/ui/superficies";
+import { SeloIdentidade } from "@/features/suporte/components/suporte";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
 
@@ -52,7 +52,7 @@ export function CabecalhoConversa({
               {outraIdentidade.nomeExibicao}
             </Texto>
             {bloqueada && <Icone nome="bloqueio" tamanho={14} cor="perigo" />}
-            {outraIdentidade.tipo === "empresarial" && <SeloEmpresa />}
+            <SeloIdentidade identidade={outraIdentidade} />
           </View>
           {/* Atividade em uma linha. Presença desconhecida (privacidade): só o @usuario, sem bolinha. */}
           <View accessibilityLiveRegion="polite" style={estilos.atividade}>

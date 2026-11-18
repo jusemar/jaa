@@ -77,7 +77,7 @@ describe("rascunho dos horários de funcionamento", () => {
   });
 
   it("as áreas do Perfil da empresa são as da Web, na mesma ordem", () => {
-    assert.deepEqual(abasDoPerfilDaEmpresa(true), ["perfil", "privacidade", "horarios"]);
-    assert.deepEqual(abasDoPerfilDaEmpresa(false), ["perfil", "privacidade"]);
+    assert.deepEqual(abasDoPerfilDaEmpresa(true), ["perfil", "privacidade", "agenda", "horarios"]);
+    assert.deepEqual(abasDoPerfilDaEmpresa(false), ["perfil", "privacidade", "agenda"]);
   });
 });

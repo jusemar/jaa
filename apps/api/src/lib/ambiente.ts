@@ -38,9 +38,9 @@ const ambienteSchema = z
      */
     OTP_ENTREGA: z.enum(["desenvolvimento", "comtele"]),
     /*
-     * PUSH de nova mensagem no celular (API → Expo Push Service → FCM/APNs):
-     * - "desativado" (padrão): nenhuma chamada externa; o aviso continua só no realtime;
-     * - "expo": envia pelo Expo Push Service aos aparelhos registrados.
+     * PUSH no celular (API → Expo Push Service → FCM/APNs):
+     * - "desativado" (padrão): nenhuma chamada externa; o aviso continua no realtime e no sino;
+     * - "expo": envia pelo Expo Push Service.
      */
     PUSH_ENTREGA: z.enum(["desativado", "expo"]).default("desativado"),
     // Token de acesso do Expo: só exigido se o projeto ligar "Enhanced Push Security". OPCIONAL; SEGREDO DE SERVIDOR.

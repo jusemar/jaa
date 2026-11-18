@@ -9,7 +9,8 @@ import type { Href } from "expo-router";
  * A foto vai só como PRÉVIA (`previaFotoUrl`): a tela da conversa relê a identidade na API e o que vier
  * de lá substitui a prévia — uma URL antiga na rota nunca vira a foto definitiva.
  */
-export function rotaDaConversa(conversaId: string, outra: ParticipanteConversa & { fotoUrl?: string | null }): Href {
+// `rascunho`: texto já no campo de mensagem ao abrir (ex.: Suporte pela Atividade). Nunca é enviado sozinho.
+export function rotaDaConversa(conversaId: string, outra: ParticipanteConversa & { fotoUrl?: string | null }, rascunho?: string): Href {
   return {
     pathname: "/conversa/[id]",
     params: {
@@ -19,6 +20,7 @@ export function rotaDaConversa(conversaId: string, outra: ParticipanteConversa &
       nomeExibicao: outra.nomeExibicao,
       nomeUsuario: outra.nomeUsuario,
       ...(outra.fotoUrl ? { previaFotoUrl: outra.fotoUrl } : {}),
+      ...(rascunho ? { rascunho } : {}),
     },
   };
 }

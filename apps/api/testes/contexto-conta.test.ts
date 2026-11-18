@@ -56,6 +56,9 @@ async function ativarPerfil(pessoa: Pessoa, atividadeId: string) {
 }
 
 const tipos = (valor: ContextoConta) => valor.capacidades.map((capacidade) => capacidade.tipo);
+// Todo Perfil Profissional tem a agenda da identidade (desde a escrita dupla): a capacidade aditiva
+// "agenda" vem junto, dizendo de quem é. Ela não substitui nada do que já existia.
+const agendaDe = (pessoa: { identidadeId: string }) => ({ tipo: "agenda", estado: "ativa", identidadeId: pessoa.identidadeId, resumo: { proximos: 0 } });
 
 before(async () => {
   await ctx.iniciar();
@@ -125,15 +128,16 @@ describe("GET /conta/contexto", () => {
 
   it("vínculos em várias empresas + Perfil Profissional ativo: UMA entrada de cada capacidade", async () => {
     const valor = await contexto(entregador);
-    assert.deepEqual(tipos(valor), ["entregador_empresa", "perfil_profissional"]);
+    assert.deepEqual(tipos(valor), ["entregador_empresa", "perfil_profissional", "agenda"]);
+    assert.deepEqual(valor.capacidades[2], agendaDe(entregador));
     assert.deepEqual(valor.capacidades[0], { tipo: "entregador_empresa", estado: "ativa", resumo: { vinculosAtivos: 2, convitesPendentes: 0 } });
     assert.deepEqual(valor.capacidades[1], { tipo: "perfil_profissional", estado: "ativa", resumo: { pendencias: [] } });
   });
 
   it("a atividade profissional 'Entregador' não vira capacidade nem se confunde com o vínculo", async () => {
     const valor = await contexto(incompleto);
-    // Cabeleireiro no perfil, nenhum vínculo: só o Perfil Profissional aparece.
-    assert.deepEqual(tipos(valor), ["perfil_profissional"]);
+    // Cabeleireiro no perfil, nenhum vínculo: só o Perfil Profissional (e a agenda dele) aparece.
+    assert.deepEqual(tipos(valor), ["perfil_profissional", "agenda"]);
     const nomes = JSON.stringify(valor.capacidades);
     assert.equal(/cabeleireiro|entregador"|mototaxi/i.test(nomes), false);
     // E o Entregador com atividade "Entregador" continua com UMA entrada de cada tipo.
@@ -145,13 +149,14 @@ describe("GET /conta/contexto", () => {
     assert.deepEqual(valor.capacidades, [
       { tipo: "entregador_empresa", estado: "pendente", resumo: { vinculosAtivos: 0, convitesPendentes: 1 } },
       { tipo: "perfil_profissional", estado: "inativa", resumo: { pendencias: ["base", "atividade", "area"] } },
+      agendaDe(convidado),
     ]);
   });
 
   it("perfil ativo que perdeu a área = pendente (situação 'incompleto' do domínio)", async () => {
     const perfil = respostaPerfilProfissionalSchema.parse((await ctx.api(incompleto, "GET", "/profissional/perfil")).json()).perfil;
     assert.equal(perfil?.situacao, "incompleto");
-    assert.deepEqual((await contexto(incompleto)).capacidades, [{ tipo: "perfil_profissional", estado: "pendente", resumo: { pendencias: ["area"] } }]);
+    assert.deepEqual((await contexto(incompleto)).capacidades, [{ tipo: "perfil_profissional", estado: "pendente", resumo: { pendencias: ["area"] } }, agendaDe(incompleto)]);
   });
 
   it("não depende de x-jaa-identidade: mesma resposta agindo como empresa ou com identidade não operável", async () => {

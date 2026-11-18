@@ -20,6 +20,7 @@ import {
   lerImagemEnviada,
 } from "../../../lib/armazenamento/receber-imagem.js";
 import { consumirLimiteDeUso } from "../../../lib/limite-de-uso.js";
+import { papelOficialDaIdentidade } from "../../oficiais/repositorios/repositorio-identidades-oficiais.js";
 import { resolverFotosVisiveis } from "../lib/visibilidade-foto.js";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAtuante, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
@@ -85,8 +86,19 @@ export function registrarRotasPerfil(
     return meuPerfil(perfil);
   });
 
+  /*
+   * A aparência de uma identidade OFICIAL (ex.: Suporte: nome, frase, foto) é a do Jaaa: quem opera
+   * conversa por ela, mas não a reescreve por aqui. Privacidade e exceções continuam como sempre.
+   */
+  async function recusarSeOficial(identidadeId: string, resposta: FastifyReply) {
+    if (!(await papelOficialDaIdentidade(banco, identidadeId))) return false;
+    responder(resposta, 403, { codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: "O perfil do Suporte oficial não é editado por aqui." });
+    return true;
+  }
+
   servidor.patch("/perfil", { preHandler }, async (requisicao, resposta) => {
     const { identidadeId } = obterIdentidadeExigida(requisicao);
+    if (await recusarSeOficial(identidadeId, resposta)) return resposta;
     const entrada = atualizarPerfilEntradaSchema.safeParse(requisicao.body);
     if (!entrada.success) {
       return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: entrada.error.issues[0]?.message ?? "Dados inválidos." });
@@ -120,6 +132,7 @@ export function registrarRotasPerfil(
    */
   servidor.post("/perfil/foto", { preHandler }, async (requisicao, resposta) => {
     const { usuarioId, identidadeId, tipoIdentidade } = obterIdentidadeExigida(requisicao);
+    if (await recusarSeOficial(identidadeId, resposta)) return resposta;
 
     const limite = await consumirLimiteDeUso(banco, `envio-foto-perfil:${usuarioId}`, LIMITE_ENVIO_FOTO_PERFIL);
     if (!limite.permitido) {
@@ -142,8 +155,9 @@ export function registrarRotasPerfil(
     return { chave: gravacao.chave, url: armazenamento.urlPublica(gravacao.chave) };
   });
 
-  servidor.delete("/perfil/foto", { preHandler }, async (requisicao) => {
+  servidor.delete("/perfil/foto", { preHandler }, async (requisicao, resposta) => {
     const { identidadeId } = obterIdentidadeExigida(requisicao);
+    if (await recusarSeOficial(identidadeId, resposta)) return resposta;
     const anterior = await definirFotoChave(banco, identidadeId, null);
     // Banco primeiro, arquivo depois: falhar ao remover deixa um órfão, nunca uma referência quebrada.
     if (anterior) await armazenamento.remover(anterior).catch(() => undefined);

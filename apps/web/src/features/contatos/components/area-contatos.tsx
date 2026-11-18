@@ -7,6 +7,7 @@ import { RecursoComConta, useCapacidadesSessao } from "@/components/navegacao/ca
 import { Aviso, Botao, Cartao, Carregando, EstadoVazio, Secao, Selo } from "@/components/ui/primitivos";
 import { listarContatos, removerContato } from "../lib/api-contatos";
 import { PesquisaJaa } from "./pesquisa-jaa";
+import { ehSuporte, seloDaIdentidade, useSuporte } from "@/features/suporte/lib/suporte";
 
 /*
  * AGENDA da identidade atuante. A lista é UNILATERAL: são as pessoas e empresas que EU salvei —
@@ -17,6 +18,7 @@ import { PesquisaJaa } from "./pesquisa-jaa";
 export function AreaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuario: string) => void }) {
   // Visitante pesquisa e conversa, mas AGENDA é da conta: a lista nem é pedida (o servidor recusaria).
   const { visitante } = useCapacidadesSessao();
+  const suporte = useSuporte();
   const [contatos, setContatos] = useState<Contato[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -89,7 +91,7 @@ export function AreaContatos({ aoAbrirConversa }: { aoAbrirConversa: (nomeUsuari
                       <span className="flex min-w-0 flex-col">
                         <span className="flex items-center gap-1.5 truncate text-sm font-medium">
                           {contato.apelido ?? contato.identidade.nomeExibicao}
-                          {contato.identidade.tipo === "empresarial" && <Selo>Empresa</Selo>}
+                          {seloDaIdentidade(contato.identidade, suporte) && <Selo tom={ehSuporte(suporte, contato.identidade.identidadeId) ? "marca" : "neutro"}>{seloDaIdentidade(contato.identidade, suporte)?.texto}</Selo>}
                         </span>
                         <span className="truncate text-xs text-conteudo-suave">@{contato.identidade.nomeUsuario}</span>
                       </span>

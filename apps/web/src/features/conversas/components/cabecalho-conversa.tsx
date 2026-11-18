@@ -3,6 +3,7 @@ import type { IdentidadeVisivel } from "@jaa/contratos";
 import type { ReactNode } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { IconeVoltar } from "@/components/ui/icones";
+import { seloDaIdentidade, useSuporte } from "@/features/suporte/lib/suporte";
 
 /**
  * Cabeçalho da conversa: voltar (no celular), avatar, nome e a atividade atual.
@@ -38,6 +39,8 @@ export function CabecalhoConversa({
   // Só na janela estreita: a conversa ocupa a tela toda e precisa de um caminho de volta para a lista.
   aoVoltar?: () => void;
 }) {
+  // O Suporte oficial aparece como tal (nunca como "Empresa").
+  const selo = seloDaIdentidade(outraIdentidade, useSuporte());
   const descricaoPresenca =
     presenca === "online"
       ? "Disponível agora"
@@ -94,12 +97,12 @@ export function CabecalhoConversa({
               {outraIdentidade.nomeExibicao}
             </span>
             {bloqueada && <SimboloBloqueio />}
-            {outraIdentidade.tipo === "empresarial" && (
+            {selo && (
               <span
-                data-tipo-participante="empresarial"
-                className="shrink-0 rounded-full bg-ouro/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-aviso"
+                data-tipo-participante={selo.tipo}
+                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${selo.tipo === "oficial" ? "bg-marca-suave text-marca" : "bg-ouro/20 text-aviso"}`}
               >
-                Empresa
+                {selo.texto}
               </span>
             )}
           </h2>

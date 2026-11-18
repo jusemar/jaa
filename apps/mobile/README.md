@@ -155,6 +155,24 @@ de prometer acompanhamento contínuo. A política de envio é compartilhada em `
 Pendência conhecida: o estado local do rastreamento fica em memória (ver `CLAUDE.md`, seção 7,
 "Rastreamento durante a saída").
 
+## Push no celular (avisos com o app fechado)
+
+`expo-notifications` registra ESTA instalação na conta da sessão (`PUT /dispositivos-push`) quando a
+pessoa já permitiu; a permissão é oferecida em Conversas e na Agenda ("Ativar avisos no celular") e no
+Perfil, nunca na abertura do app. Com o app aberto, o push não vira banner (o realtime já avisou). O
+toque abre a conversa ou o agendamento, trocando antes para a identidade certa (ex.: Suporte),
+confirmada pela API. Sair da conta remove o aparelho antes do `signOut`.
+
+Firebase/FCM por variante (`src/lib/firebase-da-variante.ts`):
+- development (`com.jaa.app.dev`): `google-services.json` na RAIZ do repositório (fora do Git) ou, no
+  EAS, a variável de ambiente do tipo arquivo `GOOGLE_SERVICES_JSON`;
+- production (`com.jaa.app`): só a variável do EAS, com o arquivo do app de produção. Sem ela o build
+  continua válido, apenas sem push. Arquivo de outro pacote faz o build falhar.
+- A chave da conta de serviço do FCM fica SÓ no EAS (credenciais), nunca no repositório nem no app.
+
+Na API, `PUSH_ENTREGA=expo` liga o envio (padrão: desativado). Push não funciona no Expo Go: exige
+development build novo (`npx expo run:android`) depois de instalar `expo-notifications`.
+
 ## Foto do perfil (câmera e galeria)
 
 Na aba Perfil, tocar no avatar abre: **Tirar foto**, **Escolher da galeria** e, havendo foto,

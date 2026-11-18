@@ -1,5 +1,6 @@
 import type { Banco } from "@jaa/banco";
 import { buscarIdentidadeContatavelPorNomeUsuario } from "../../identidades/repositorios/repositorio-identidades.js";
+import { papelOficialDaIdentidade } from "../../oficiais/repositorios/repositorio-identidades-oficiais.js";
 import {
   listarParticipantesDaConversa,
   obterOuCriarConversaDireta,
@@ -11,7 +12,9 @@ type ResultadoAbrirConversaDireta =
   | { tipo: "criada" | "existente"; conversaId: string; participantes: ParticipanteRegistro[] }
   | { tipo: "identidade-nao-encontrada" }
   | { tipo: "consigo-mesmo" }
-  | { tipo: "limite-de-conversas" };
+  | { tipo: "limite-de-conversas" }
+  // Atendimento OFICIAL (ex.: Suporte) só com conta nesta versão: visitante é convidado a criar a conta.
+  | { tipo: "conta-necessaria" };
 
 /**
  * A identidade de origem é a ATUANTE autorizada (pessoa ou empresa operada); a de destino é localizada
@@ -24,6 +27,7 @@ export async function abrirConversaDireta(
   nomeUsuarioDestino: string,
   // Visitante do Link do Jaa: teto de conversas diferentes (anti-spam). Ausente = sem teto.
   limiteDeConversas?: number,
+  { visitante = false }: { visitante?: boolean } = {},
 ): Promise<ResultadoAbrirConversaDireta> {
   const destino = await buscarIdentidadeContatavelPorNomeUsuario(banco, nomeUsuarioDestino);
 
@@ -33,6 +37,10 @@ export async function abrirConversaDireta(
 
   if (destino.id === identidadeOrigemId) {
     return { tipo: "consigo-mesmo" };
+  }
+
+  if (visitante && (await papelOficialDaIdentidade(banco, destino.id))) {
+    return { tipo: "conta-necessaria" };
   }
 
   const resultado = await obterOuCriarConversaDireta(banco, identidadeOrigemId, destino.id, limiteDeConversas);

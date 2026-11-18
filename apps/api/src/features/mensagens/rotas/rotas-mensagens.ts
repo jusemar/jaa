@@ -401,6 +401,10 @@ export function registrarRotasMensagens(
         return responderMensagemNaoEncontrada(resposta, "Mensagem não encontrada.");
       case "de-outra-identidade":
         return responderMensagemDeOutraIdentidade(resposta);
+      case "nao-excluivel-para-todos": {
+        const erro: ErroApi = { codigo: "MENSAGEM_NAO_EXCLUIVEL_PARA_TODOS", mensagem: "O agendamento continua na conversa para vocês dois. Você pode apagá-lo só para você." };
+        return resposta.code(409).send(erro);
+      }
       case "excluida-para-todos":
         return serializarMensagem(resultado.mensagem);
       case "excluida-para-mim": {

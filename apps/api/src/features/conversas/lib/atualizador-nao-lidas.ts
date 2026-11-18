@@ -70,6 +70,8 @@ export function criarAtualizadorNaoLidas({
       case "mensagens-entregues":
       case "nao-lidas-atualizadas":
       case "notificacao-nova-mensagem":
+      // Aviso do Jaaa não é mensagem: não conta como não lida de conversa.
+      case "notificacao-jaa":
       // Bloquear/desbloquear não muda contagem nenhuma: o histórico continua igual.
       case "bloqueio-atualizado":
         return null;

@@ -89,12 +89,12 @@ describe("CORS (o que o navegador exige antes de chamar a API)", () => {
 });
 
 describe("catálogo", () => {
-  it("vem da API e o catálogo inicial tem só Entregador, Mototáxi e Cabeleireiro", async () => {
+  it("vem da API: o catálogo inicial (Entregador, Mototáxi, Cabeleireiro) continua igual dentro do ampliado", async () => {
     const resposta = await chamar(ana, "GET", "/profissional/catalogo");
     assert.equal(resposta.status, 200);
     const servicos = catalogoServicosSchema.parse(resposta.corpo).categorias.flatMap((categoria) => categoria.servicos);
     const reais = servicos.filter((servico) => !servico.slug.startsWith("teste-"));
-    assert.deepEqual(reais.map((servico) => servico.slug).sort(), ["cabeleireiro", "entregador", "mototaxi"]);
+    for (const slug of ["cabeleireiro", "entregador", "mototaxi", "manicure-e-pedicure", "eletricista", "dentista", "personal-trainer"]) assert.ok(reais.some((servico) => servico.slug === slug), slug);
     const entregador = reais.find((servico) => servico.id === ENTREGADOR);
     assert.deepEqual(entregador?.atributos.map((atributo) => [atributo.slug, atributo.tipoSelecao, atributo.opcoes.map((opcao) => opcao.slug)]), [
       ["veiculo", "multipla", ["moto", "carro", "bicicleta"]],
@@ -102,9 +102,18 @@ describe("catálogo", () => {
     assert.deepEqual(entregador?.especialidades, []);
     const mototaxi = reais.find((servico) => servico.id === MOTOTAXI);
     assert.deepEqual([mototaxi?.especialidades, mototaxi?.atributos], [[], []]);
+    // As especialidades de antes continuam primeiro e com os mesmos ids; as novas vêm depois.
     assert.deepEqual(
-      reais.find((servico) => servico.id === CABELEIREIRO)?.especialidades.map((especialidade) => especialidade.nome),
-      ["Corte masculino", "Corte feminino", "Escova", "Coloração"],
+      reais
+        .find((servico) => servico.id === CABELEIREIRO)
+        ?.especialidades.slice(0, 4)
+        .map((especialidade) => [especialidade.id, especialidade.nome]),
+      [
+        [CORTE_MASCULINO, "Corte masculino"],
+        ["0199b000-0000-7000-8000-000000000042", "Corte feminino"],
+        [ESCOVA, "Escova"],
+        ["0199b000-0000-7000-8000-000000000044", "Coloração"],
+      ],
     );
   });
 
@@ -401,7 +410,9 @@ describe("preferências, ativação e privacidade", () => {
 
   it("a resposta do dono não traz ids internos de conta nem geometria de área", async () => {
     const texto = JSON.stringify((await chamar(ana, "GET", "/profissional/perfil")).corpo);
-    for (const proibido of ["usuarioId", "identidadeId", "cobertura", "fusoHorario", ana.identidadeId]) assert.equal(texto.includes(proibido), false, proibido);
+    // O fuso aparece de propósito só dentro de `agenda` (o dono vê e troca o seu); a linha crua do perfil, nunca.
+    for (const proibido of ["usuarioId", "identidadeId", "cobertura", ana.identidadeId]) assert.equal(texto.includes(proibido), false, proibido);
+    assert.equal(texto.match(/fusoHorario/g)?.length, 1);
   });
 
   it("remover atividade tira do perfil e as demais seguem", async () => {

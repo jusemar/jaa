@@ -1,3 +1,4 @@
+import type { NotificacaoRegistro } from "../../notificacoes/repositorios/repositorio-notificacoes.js";
 import type { MensagemRegistro } from "../repositorios/repositorio-mensagens.js";
 
 // Todas as identidades participantes da conversa, inclusive quem originou o fato
@@ -37,10 +38,11 @@ export interface NotificacaoNovaMensagem extends Destinatarios {
   conteudoTruncado: boolean;
   criadoEm: Date;
   /*
-   * Só para assinantes do SERVIDOR (o push); o realtime não repassa. Conta que enviou (inclusive a de um
-   * visitante; null em mensagens antigas): ela não recebe push do próprio envio, nem quando opera a
-   * identidade destinatária.
+   * Só para assinantes do SERVIDOR (o push): o realtime não repassa. `tipoMensagem` escolhe o texto
+   * seguro ("Foto", "Áudio"…) e `operadorUsuarioId` é a conta que enviou — ela não recebe push do
+   * próprio envio, nem quando opera a identidade destinatária (ex.: escreveu ao Suporte que ela opera).
    */
+  tipoMensagem: MensagemRegistro["tipo"];
   operadorUsuarioId: string | null;
 }
 
@@ -81,6 +83,15 @@ export interface ConversaEstadoPessoal extends Destinatarios {
   acao: "limpa" | "apagada";
 }
 
+/*
+ * NOTIFICAÇÃO DO JAAA já gravada (aviso de agendamento, lembrete): só para o destinatário. Viaja neste
+ * canal porque é a mesma entrega por identidade; não é mensagem e não mexe em conversa nem não lidas.
+ */
+export interface NotificacaoJaa extends Destinatarios {
+  tipo: "notificacao-jaa";
+  notificacao: NotificacaoRegistro;
+}
+
 export type EventoDominioMensagens =
   | MensagemCriada
   | MensagemAtualizada
@@ -90,7 +101,8 @@ export type EventoDominioMensagens =
   | NaoLidasAtualizadas
   | NotificacaoNovaMensagem
   | BloqueioAtualizado
-  | ConversaEstadoPessoal;
+  | ConversaEstadoPessoal
+  | NotificacaoJaa;
 
 type OuvinteEventosMensagens = (evento: EventoDominioMensagens) => void;
 

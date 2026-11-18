@@ -22,6 +22,10 @@ import { aparelhoLivreParaSom } from "../lib/som-nativo";
 import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, BackHandler, FlatList, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { useContextoConta } from "@/features/conta/components/provedor-contexto-conta";
+import { ehSuporte, useSuporte } from "@/features/suporte/lib/suporte";
+import { capacidadesDeNavegacao } from "@/features/navegacao/lib/areas";
+import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icone } from "@/components/ui/icone";
 import { ROTULO_ACAO_MENSAGEM, acoesDisponiveisDaMensagem, conteudoParaPrevia, type IdAcaoMensagem } from "../lib/acoes-mensagem";
@@ -34,6 +38,8 @@ import { useCarrinho } from "@/features/carrinho/hooks/use-carrinho";
 import { useFreteEntrega } from "@/features/carrinho/hooks/use-frete-entrega";
 import { escolhasDaMontagem, itensParaPedido, quantidadeTotal, type Carrinho, type EscolhaCarrinho } from "@/features/carrinho/lib/carrinho";
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
+import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
+import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
 import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
 import { ehEmpresaFechada, motivoDoBloqueio } from "@/features/catalogo/lib/funcionamento";
 import { EtapaEnderecoEntrega } from "@/features/enderecos/components/etapa-endereco-entrega";
@@ -110,6 +116,8 @@ export type ConversaAberta = {
   outraIdentidade: ParticipanteConversa;
   // Prévia da foto trazida pela rota (ou null); a identidade atual é relida da API na tela.
   previaFotoUrl?: string | null;
+  // Texto já no campo de mensagem ao abrir (ex.: "Não encontrei minha atividade…"); a pessoa decide enviar.
+  rascunho?: string;
 };
 
 /** Remonta a conversa quando ela é LIMPA (aqui ou em outro aparelho) e fecha quando é APAGADA. */
@@ -173,7 +181,7 @@ function Conversa({
   // Maior marcador de leitura já enviado (ou em envio) por este app para esta conversa.
   const leituraConfirmadaRef = useRef<string | null>(null);
   const [proximoCursor, setProximoCursor] = useState<string | null>(null);
-  const [texto, setTexto] = useState("");
+  const [texto, setTexto] = useState(conversa.rascunho ?? "");
   // Bloqueio de mensagens com a outra PESSOA (servidor é a verdade).
   const bloqueio = useBloqueioConversa(conversa.outraIdentidade.identidadeId);
   const bloqueada = bloqueio.situacao !== null && (bloqueio.situacao.euBloqueei || bloqueio.situacao.fuiBloqueado);
@@ -204,8 +212,14 @@ function Conversa({
   const gravacao = useGravacaoAudio({ aoErro: setErro });
   // Catálogo (consulta de cliente) aberto dentro da conversa com uma empresa.
   const [catalogoAberto, setCatalogoAberto] = useState(false);
+  // "Agendar" só aparece para uma PESSOA com agenda pública de verdade (o servidor decide).
+  // "com-outro": marcar com a outra pessoa (ela tem agenda); "na-minha-agenda": agendá-la como meu cliente.
+  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda">(false);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
-  const podeComprar = tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "empresarial";
+  // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
+  const suporte = useSuporte();
+  const outraEhLoja = conversa.outraIdentidade.tipo === "empresarial" && !ehSuporte(suporte, conversa.outraIdentidade.identidadeId);
+  const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja;
   const { carrinho, adicionar: adicionarAoCarrinho, substituirPorEmpresa, alterarQuantidade, remover, limpar } = useCarrinho(identidadeId);
   // No celular "Seu pedido" cobriria a conversa: fica guardado até a pessoa pedir.
   const [painelPedidoAberto, setPainelPedidoAberto] = useState(false);
@@ -684,6 +698,23 @@ function Conversa({
 
   // Identidade ATUAL do outro lado (foto incluída), relida da API; a rota só dá a primeira pintura.
   const outro = useIdentidadeDaConversa(conversa.outraIdentidade, conversa.previaFotoUrl ?? null);
+  // "Agendar" = marcar com o DESTINATÁRIO (pessoa, profissional ou empresa) de agenda pública de verdade (o
+  // servidor decide). Só agindo como PESSOA: quem marca é a pessoa (empresa não é cliente).
+  const temAgenda = useTemAgenda(tipoIdentidade === "pessoal" ? outro.identidadeId : null);
+  // A identidade ATUANTE (pessoa ou empresa) tem Agenda ativa: agenda a outra PESSOA como cliente dela.
+  const { capacidades } = useContextoConta();
+  const { ativa } = useIdentidadeAtiva();
+  const possoAgendarOutro = outro.tipo === "pessoal" && ativa?.identidadeId === identidadeId && Boolean(capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva);
+  function tocarAgendar() {
+    if (temAgenda && possoAgendarOutro) {
+      // Os dois têm agenda: uma escolha curta decide o sentido.
+      Alert.alert("Agendar", undefined, [
+        { text: `${outro.nomeExibicao} na sua Agenda`, onPress: () => setAgendarAberto("na-minha-agenda") },
+        { text: `Marcar horário com ${outro.nomeExibicao}`, onPress: () => setAgendarAberto("com-outro") },
+        { text: "Voltar", style: "cancel" },
+      ]);
+    } else setAgendarAberto(possoAgendarOutro ? "na-minha-agenda" : "com-outro");
+  }
   const itensNoCarrinho = quantidadeTotal(carrinho);
   /*
    * O carrinho é guardado por IDENTIDADE e vale para UMA empresa. Numa conversa com outra empresa ele
@@ -807,6 +838,16 @@ function Conversa({
 
   return (
     <KeyboardAvoidingView behavior="padding" style={estilos.tela}>
+      {agendarAberto === "com-outro" && (
+        <FluxoAgendar profissional={{ identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario }} aoFechar={() => setAgendarAberto(false)} />
+      )}
+      {agendarAberto === "na-minha-agenda" && ativa && (
+        <FluxoAgendar
+          profissional={{ identidadeId: ativa.identidadeId, nomeExibicao: ativa.nomeExibicao, nomeUsuario: ativa.nomeUsuario }}
+          cliente={{ identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario }}
+          aoFechar={() => setAgendarAberto(false)}
+        />
+      )}
       <CabecalhoConversa
         outraIdentidade={outro}
         presenca={atividade.presenca}
@@ -815,7 +856,13 @@ function Conversa({
         bloqueada={bloqueada}
         acoes={
           <>
-            {outro.tipo === "empresarial" && (
+            {/* "Agendar": com a outra pessoa (ela tem agenda) e/ou ela na minha Agenda (eu tenho). */}
+            {(temAgenda || possoAgendarOutro) && (
+              <BotaoCabecalho ativo={false} titulo="Agendar" aoTocar={tocarAgendar}>
+                <Icone nome="calendario" cor="marca" />
+              </BotaoCabecalho>
+            )}
+            {outraEhLoja && (
               <>
                 <BotaoCabecalho ativo={!catalogoAberto} titulo={catalogoAberto ? "Voltar à conversa" : "Ver cardápio"} aoTocar={() => setCatalogoAberto((aberto) => !aberto)}>
                   <Icone nome={catalogoAberto ? "conversa" : "loja"} cor={catalogoAberto ? "conteudoSuave" : "marca"} />
@@ -847,7 +894,7 @@ function Conversa({
       />
 
       {/* CENTRO. O CARDÁPIO ocupa o lugar das mensagens quando aberto; o compositor fica sempre no rodapé. */}
-      {catalogoAberto && outro.tipo === "empresarial" ? (
+      {catalogoAberto && outraEhLoja ? (
         <ScrollView style={estilos.flex} keyboardShouldPersistTaps="handled">
           <CatalogoDaEmpresa identidadeEmpresaId={outro.identidadeId} aoFechar={() => setCatalogoAberto(false)} {...(podeComprar ? { aoAdicionarAoCarrinho: adicionarProduto } : {})} />
         </ScrollView>

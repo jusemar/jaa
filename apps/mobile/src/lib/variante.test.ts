@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { conferirVarianteDoBinario, IDENTIDADE_DA_VARIANTE, lerVariante, validarUrlApi, varianteDeclarada, varianteDoPacote, VARIANTES } from "./variante.ts";
+import { conferirVarianteDoBinario, IDENTIDADE_DA_VARIANTE, lerVariante, resolverUrlApi, validarUrlApi, varianteDeclarada, varianteDoPacote, VARIANTES } from "./variante.ts";
 
 describe("variante do app", () => {
   it("existem somente dois ambientes", () => {
@@ -103,5 +103,45 @@ describe("URL da API por contexto", () => {
   it("HTTPS público é aceito e sai sem barra final", () => {
     assert.deepEqual(validarUrlApi("https://api-dev.exemplo.com/", { variante: "development", local: false }), { ok: true, url: "https://api-dev.exemplo.com" });
     assert.deepEqual(validarUrlApi("https://api.exemplo.com", { variante: "production", local: false }), { ok: true, url: "https://api.exemplo.com" });
+  });
+});
+
+describe("qual API o app usa (Metro × distribuído × produção)", () => {
+  const metro = { variante: "development", servidoPeloMetro: true, configurada: undefined, hostDoBundler: "192.168.0.50" } as const;
+  const distribuido = { ...metro, servidoPeloMetro: false, hostDoBundler: null } as const;
+
+  it("Jaaa Dev servido pelo Metro, sem variável: o host do Metro, na porta da API", () => {
+    assert.deepEqual(resolverUrlApi(metro), { ok: true, url: "http://192.168.0.50:3333" });
+    assert.deepEqual(resolverUrlApi({ ...metro, hostDoBundler: "10.0.2.2" }), { ok: true, url: "http://10.0.2.2:3333" });
+  });
+
+  it("Jaaa Dev servido pelo Metro, com variável: ela vale (inclusive local), desde que seja URL http(s)", () => {
+    assert.deepEqual(resolverUrlApi({ ...metro, configurada: "http://127.0.0.1:3333/" }), { ok: true, url: "http://127.0.0.1:3333" });
+    assert.equal(resolverUrlApi({ ...metro, configurada: "127.0.0.1:3333" }).ok, false);
+  });
+
+  it("Jaaa Dev distribuído (APK do EAS, sem Metro): sem URL configurada falha — nunca localhost nem host inventado", () => {
+    const resultado = resolverUrlApi(distribuido);
+    assert.equal(resultado.ok, false);
+    assert.match(resultado.ok ? "" : resultado.motivo, /não foi definida.*Development Client/s);
+    // Mesmo que algum host apareça, sem Metro ele não é usado.
+    assert.equal(resolverUrlApi({ ...distribuido, hostDoBundler: "192.168.0.50" }).ok, false);
+    assert.deepEqual(resolverUrlApi({ ...distribuido, configurada: "https://api-dev.exemplo.com" }), { ok: true, url: "https://api-dev.exemplo.com" });
+    assert.equal(resolverUrlApi({ ...distribuido, configurada: "http://192.168.0.50:3333" }).ok, false);
+  });
+
+  it("production exige a URL HTTPS pública — com ou sem Metro, nunca o host do Metro", () => {
+    for (const servidoPeloMetro of [false, true]) {
+      const producao = { variante: "production", servidoPeloMetro, configurada: undefined, hostDoBundler: "192.168.0.50" } as const;
+      assert.equal(resolverUrlApi(producao).ok, false);
+      assert.deepEqual(resolverUrlApi({ ...producao, configurada: "https://api.exemplo.com" }), { ok: true, url: "https://api.exemplo.com" });
+    }
+  });
+
+  it("production recusa localhost, IP privado e túnel temporário — inclusive servida pelo Metro", () => {
+    const urls = ["http://localhost:3333", "https://localhost", "http://192.168.0.50:3333", "https://192.168.0.50", "https://172.20.5.1", "https://10.0.0.2", "https://jaa.loca.lt", "https://abc.ngrok-free.app", "https://x.trycloudflare.com", "http://api.exemplo.com"];
+    for (const configurada of urls) {
+      for (const servidoPeloMetro of [false, true]) assert.equal(resolverUrlApi({ variante: "production", servidoPeloMetro, configurada, hostDoBundler: "192.168.0.50" }).ok, false, `${configurada} metro=${servidoPeloMetro}`);
+    }
   });
 });

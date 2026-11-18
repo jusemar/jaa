@@ -14,6 +14,7 @@ import { listarIntencoesProfissionais } from "@/features/busca-profissionais/lib
 import { modoDaPesquisa } from "@/features/busca-profissionais/lib/apresentacao-busca";
 import { pesquisarNoJaa, salvarContato } from "../lib/api-contatos";
 import { ROTULO_FILTRO_PESQUISA, filtrosDaPesquisa, organizarResultados, textoSemResultados, type FiltroPesquisa } from "../lib/pesquisa-jaa";
+import { useSuporte } from "@/features/suporte/lib/suporte";
 
 /**
  * PESQUISAR NO JAA — busca única da área de conversas.
@@ -138,7 +139,8 @@ export function PesquisaJaa({
     }
   }
 
-  const organizados = organizarResultados(resultado, intencoes, filtro);
+  const suporte = useSuporte();
+  const organizados = organizarResultados(resultado, intencoes, filtro, suporte?.identidadeId ?? null);
   const semResultados = resultado !== null && !buscando && organizados.vazio;
 
   return (
@@ -196,7 +198,7 @@ export function PesquisaJaa({
           <p className="px-1 text-xs font-semibold uppercase tracking-wide text-conteudo-suave">Profissionais</p>
           <ul aria-label="Profissionais" className="flex flex-col divide-y divide-borda overflow-hidden rounded-xl border border-borda bg-superficie">
             {organizados.profissionais.map((intencao) => (
-              <li key={`${intencao.servicoId}|${intencao.especialidadeId ?? ""}|${intencao.opcaoId ?? ""}`}>
+              <li key={`${intencao.servicoId ?? ""}|${intencao.especialidadeId ?? ""}|${intencao.opcaoId ?? ""}|${intencao.termoLivre ?? ""}`}>
                 {/* Só o nome da atividade: tocar abre a busca de profissionais (local, raio, pesquisar). */}
                 <button
                   type="button"
@@ -219,6 +221,9 @@ export function PesquisaJaa({
 
       {intencaoAberta && <BuscaProfissionais intencao={intencaoAberta} aoFechar={() => setIntencaoAberta(null)} aoAbrirConversa={aoAbrirConversa} />}
 
+      {organizados.oficiais.length > 0 && (
+        <GrupoResultados titulo="Suporte oficial" itens={organizados.oficiais} aoAbrirConversa={aoAbrirConversa} aoSalvar={(item) => void salvar(item)} salvando={salvando} />
+      )}
       {organizados.empresas.length > 0 && (
         <GrupoResultados titulo="Empresas" itens={organizados.empresas} aoAbrirConversa={aoAbrirConversa} aoSalvar={(item) => void salvar(item)} salvando={salvando} />
       )}

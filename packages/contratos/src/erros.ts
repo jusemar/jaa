@@ -72,6 +72,8 @@ export const codigoErroApiSchema = z.enum([
   "MENSAGEM_DE_OUTRA_IDENTIDADE",
   "MENSAGEM_EXCLUIDA",
   "MENSAGEM_NAO_EDITAVEL",
+  "MENSAGEM_NAO_EXCLUIVEL_PARA_TODOS",
+  "PRAZO_ALTERACAO_AGENDAMENTO_ENCERRADO",
   // Cada conta CRIA no máximo uma empresa (participar de outras por vínculo continua livre).
   "LIMITE_DE_EMPRESAS_ATINGIDO",
   // Motor Profissional.
@@ -82,6 +84,24 @@ export const codigoErroApiSchema = z.enum([
   "LIMITE_DE_ATIVIDADES_ATINGIDO",
   "LIMITE_DE_AREAS_ATINGIDO",
   "AREA_NAO_ENCONTRADA",
+  "SERVICO_OFERECIDO_NAO_ENCONTRADO",
+  "SERVICO_OFERECIDO_DUPLICADO",
+  "LIMITE_DE_SERVICOS_OFERECIDOS_ATINGIDO",
+  "BLOQUEIO_AGENDA_NAO_ENCONTRADO",
+  "LIMITE_DE_BLOQUEIOS_ATINGIDO",
+  "AGENDA_NAO_ENCONTRADA",
+  // Agenda sem Perfil Profissional: a atividade do catálogo é do perfil (renomear/remover é por lá).
+  "ATIVIDADE_DO_PERFIL_PROFISSIONAL",
+  // Agendamento: o horário deixou de estar livre (ou nunca esteve) na hora de confirmar.
+  "HORARIO_INDISPONIVEL",
+  // Serviço/atividade com agendamentos não é apagado (o histórico fica): desative.
+  "SERVICO_COM_AGENDAMENTOS",
+  "ATIVIDADE_COM_AGENDAMENTOS",
+  "AGENDAMENTO_NAO_ENCONTRADO",
+  // O estado atual não permite essa mudança (ex.: cancelar um concluído).
+  "TRANSICAO_DE_AGENDAMENTO_INVALIDA",
+  // Concluir/não compareceu antes de o horário começar.
+  "AGENDAMENTO_AINDA_NAO_COMECOU",
   "MUNICIPIO_NAO_ENCONTRADO",
   "BASE_PROFISSIONAL_SEM_PONTO",
   "BASE_PROFISSIONAL_ALTERADA",

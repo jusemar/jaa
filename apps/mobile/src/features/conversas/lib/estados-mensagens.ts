@@ -64,6 +64,8 @@ export function receberAtualizacao(conversa: ConversaReconciliada, atualizada: M
   for (const mensagem of porId.values()) {
     const referencia = mensagem.mensagemRespondida;
     if (referencia?.id !== vigente.id) continue;
+    // Só a EDIÇÃO de texto muda a prévia; card de agendamento atualizado continua "Agendamento".
+    if (!vigente.excluidaEm && vigente.tipo !== "texto") continue;
     const previa = vigente.excluidaEm
       ? { previaConteudo: "", conteudoTruncado: false, excluida: true }
       : { ...resumirConteudoParaPrevia(vigente.conteudo), excluida: false };

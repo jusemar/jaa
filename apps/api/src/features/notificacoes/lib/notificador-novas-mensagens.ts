@@ -27,6 +27,12 @@ export function criarNotificadorNovasMensagens({
   const cancelar = eventosMensagens.inscrever((evento) => {
     if (evento.tipo !== "mensagem-criada") return;
     const { mensagem } = evento;
+    /*
+     * Card de AGENDAMENTO: o aviso é o do próprio Jaaa ("Novo agendamento", na mesma confirmação). O
+     * card continua chegando na conversa (`mensagem:nova`) e contando como não lida; só não gera um
+     * SEGUNDO aviso genérico de mensagem pelo mesmo fato. Os outros tipos seguem iguais.
+     */
+    if (mensagem.tipo === "agendamento") return;
     const destinatarios = evento.destinatariosIdentidadeIds.filter((id) => id !== mensagem.remetenteIdentidadeId);
     if (destinatarios.length === 0) return;
 
@@ -44,8 +50,9 @@ export function criarNotificadorNovasMensagens({
           previaConteudo: caracteres.slice(0, PREVIA_MENSAGEM_RESPONDIDA_TAMANHO_MAXIMO).join(""),
           conteudoTruncado: caracteres.length > PREVIA_MENSAGEM_RESPONDIDA_TAMANHO_MAXIMO,
           criadoEm: mensagem.criadoEm,
-          destinatariosIdentidadeIds: destinatarios,
+          tipoMensagem: mensagem.tipo,
           operadorUsuarioId: mensagem.operadorUsuarioId ?? null,
+          destinatariosIdentidadeIds: destinatarios,
         });
       } catch (erro) {
         aoFalhar(erro);

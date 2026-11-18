@@ -1,7 +1,12 @@
 import type { Banco } from "@jaa/banco";
-import { empresas, identidades, membrosEmpresa } from "@jaa/banco/schema";
-import type { PapelMembroEmpresa } from "@jaa/contratos";
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { empresas, identidades, identidadesOficiais, membrosEmpresa } from "@jaa/banco/schema";
+import type { PapelIdentidadeOficial, PapelMembroEmpresa } from "@jaa/contratos";
+import { and, asc, count, eq, sql, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
+
+// A empresa NÃO é a empresa técnica de uma identidade oficial (ex.: Suporte).
+const naoEhEmpresaOficial = (empresaId: PgColumn): SQL =>
+  sql`not exists (select 1 from ${identidadesOficiais} join ${identidades} oficial_identidade on oficial_identidade.id = ${identidadesOficiais.identidadeId} where oficial_identidade.empresa_id = ${empresaId})`;
 
 // Empresa como vista por um membro: dados da empresa + identidade empresarial + papel do membro.
 export interface EmpresaDoMembroRegistro {
@@ -14,6 +19,8 @@ export interface EmpresaDoMembroRegistro {
   nome: string;
   nomeUsuario: string;
   papel: PapelMembroEmpresa;
+  // Identidade OFICIAL do Jaaa (ex.: "suporte"): a empresa é só técnica. null = empresa comum.
+  oficial: PapelIdentidadeOficial | null;
 }
 
 export type ViolacaoUnicaEmpresa = "slug" | "nomeUsuario";
@@ -48,6 +55,7 @@ const colunasEmpresaDoMembro = {
   nome: identidades.nomeExibicao,
   nomeUsuario: identidades.nomeUsuario,
   papel: membrosEmpresa.papel,
+  oficial: identidadesOficiais.papel,
 };
 
 /**
@@ -75,7 +83,8 @@ export async function inserirEmpresaComProprietario(
         const [criadas] = await transacao
           .select({ total: count() })
           .from(membrosEmpresa)
-          .where(and(eq(membrosEmpresa.usuarioId, usuarioId), eq(membrosEmpresa.papel, "proprietario")));
+          // A empresa técnica de uma identidade OFICIAL (ex.: Suporte) não conta no teto de quem a opera.
+          .where(and(eq(membrosEmpresa.usuarioId, usuarioId), eq(membrosEmpresa.papel, "proprietario"), naoEhEmpresaOficial(membrosEmpresa.empresaId)));
         if ((criadas?.total ?? 0) >= maximoCriadas) throw new ErroLimiteDeEmpresas();
       }
       const [empresa] = await transacao.insert(empresas).values({ slug }).returning({ id: empresas.id });
@@ -98,6 +107,7 @@ export async function listarEmpresasDoUsuario(banco: Banco, usuarioId: string): 
     .from(membrosEmpresa)
     .innerJoin(empresas, eq(empresas.id, membrosEmpresa.empresaId))
     .innerJoin(identidades, eq(identidades.empresaId, empresas.id))
+    .leftJoin(identidadesOficiais, eq(identidadesOficiais.identidadeId, identidades.id))
     .where(eq(membrosEmpresa.usuarioId, usuarioId))
     .orderBy(asc(empresas.criadoEm), asc(empresas.id));
 }
@@ -109,6 +119,7 @@ export async function buscarEmpresaDoUsuario(banco: Banco, usuarioId: string, em
     .from(membrosEmpresa)
     .innerJoin(empresas, eq(empresas.id, membrosEmpresa.empresaId))
     .innerJoin(identidades, eq(identidades.empresaId, empresas.id))
+    .leftJoin(identidadesOficiais, eq(identidadesOficiais.identidadeId, identidades.id))
     .where(and(eq(membrosEmpresa.usuarioId, usuarioId), eq(membrosEmpresa.empresaId, empresaId)))
     .limit(1);
   return empresa ?? null;

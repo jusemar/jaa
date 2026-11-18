@@ -1,8 +1,10 @@
 import Constants from "expo-constants";
-import { validarUrlApi, varianteDeclarada } from "./variante";
+import { resolverUrlApi, varianteDeclarada } from "./variante";
 
 /**
  * Endereço da API do Jaa. Valor PÚBLICO (nunca contém segredo), vindo de `EXPO_PUBLIC_JAA_API_URL`.
+ *
+ * Regra (pura e testada) em `resolverUrlApi` (`variante.ts`).
  *
  * DESENVOLVIMENTO LOCAL (Development Client servido pelo Metro, `__DEV__`): em aparelho FÍSICO,
  * `localhost` é o próprio celular — não o computador. Por isso:
@@ -13,26 +15,17 @@ import { validarUrlApi, varianteDeclarada } from "./variante";
  * APP DISTRIBUÍDO (APK Development para testadores e produção): não existe bundler nem computador. A
  * variável vem do ambiente do EAS e é embutida no JavaScript no build e em cada update; precisa ser
  * HTTPS pública e estável. NÃO há fallback: um binário distribuído apontando para localhost abriria e
- * falharia em silêncio no aparelho de outra pessoa.
+ * falharia em silêncio no aparelho de outra pessoa. O APK do perfil development do EAS é deste tipo:
+ * não carrega o Metro, mesmo sendo o Jaaa Dev. Produção nunca usa o host do Metro.
  */
-const PORTA_API = 3333;
+const resultado = resolverUrlApi({
+  variante: varianteDeclarada(Constants.expoConfig?.extra?.variante) ?? "production",
+  servidoPeloMetro: __DEV__,
+  configurada: process.env.EXPO_PUBLIC_JAA_API_URL,
+  hostDoBundler: Constants.expoConfig?.hostUri?.split(":")[0] || null,
+});
+// Inalcançável pelos scripts de distribuição (eles validam antes de publicar). Falhar na abertura
+// faz o expo-updates descartar um update defeituoso e voltar ao anterior.
+if (!resultado.ok) throw new Error(`Jaa distribuído sem URL válida da API: ${resultado.motivo}`);
 
-function hostDoBundler(): string | null {
-  const alvo = Constants.expoConfig?.hostUri ?? null;
-  const host = alvo?.split(":")[0];
-  return host ? `http://${host}:${PORTA_API}` : null;
-}
-
-function resolverUrlApi(): string {
-  const configurada = process.env.EXPO_PUBLIC_JAA_API_URL;
-  if (__DEV__) return configurada ?? hostDoBundler() ?? `http://localhost:${PORTA_API}`;
-
-  const variante = varianteDeclarada(Constants.expoConfig?.extra?.variante) ?? "production";
-  const resultado = validarUrlApi(configurada, { variante, local: false });
-  // Inalcançável pelos scripts de distribuição (eles validam antes de publicar). Falhar na abertura
-  // faz o expo-updates descartar um update defeituoso e voltar ao anterior.
-  if (!resultado.ok) throw new Error(`Jaa distribuído sem URL válida da API: ${resultado.motivo}`);
-  return resultado.url;
-}
-
-export const URL_API = resolverUrlApi();
+export const URL_API = resultado.url;

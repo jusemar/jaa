@@ -2,6 +2,7 @@ import type { ParticipanteConversa } from "@jaa/contratos";
 import type { ReactNode } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { blocosDoPerfil } from "../lib/apresentacao-perfil";
+import { seloDaIdentidade, useSuporte } from "@/features/suporte/lib/suporte";
 
 /**
  * Uma identidade apresentada a OUTRA pessoa: foto (ou iniciais), nome, @usuario, o recado curto
@@ -26,6 +27,8 @@ export function ApresentacaoIdentidade({
   children?: ReactNode;
 }) {
   const blocos = blocosDoPerfil({ tipo: identidade.tipo, fraseStatus, sobre });
+  // O Suporte oficial aparece como "Suporte oficial" (nunca como "Empresa").
+  const selo = seloDaIdentidade(identidade, useSuporte());
   return (
     <div data-apresentacao-identidade={destaque ? "destaque" : "linha"} className="flex min-w-0 flex-col gap-4">
       <div className={destaque ? "flex flex-col items-center gap-3 text-center" : "flex items-center gap-4"}>
@@ -33,8 +36,8 @@ export function ApresentacaoIdentidade({
         <div className={`flex min-w-0 flex-col gap-1 ${destaque ? "max-w-full items-center" : ""}`}>
           <p className={`flex flex-wrap items-center gap-2 ${destaque ? "justify-center" : ""}`}>
             <span className={`fonte-display font-bold [overflow-wrap:anywhere] ${destaque ? "text-xl" : "text-lg"}`}>{identidade.nomeExibicao}</span>
-            {identidade.tipo === "empresarial" && (
-              <span className="shrink-0 rounded-full bg-ouro/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-aviso">Empresa</span>
+            {selo && (
+              <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${selo.tipo === "oficial" ? "bg-marca-suave text-marca" : "bg-ouro/20 text-aviso"}`}>{selo.texto}</span>
             )}
           </p>
           <p className="max-w-full truncate text-sm text-conteudo-suave">@{identidade.nomeUsuario}</p>

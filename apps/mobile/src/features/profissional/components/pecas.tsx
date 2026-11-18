@@ -1,4 +1,12 @@
-import type { CatalogoServicos, PerfilProfissionalDoDono, RespostaPerfilProfissional } from "@jaa/contratos";
+import type {
+  AtividadeDoPerfil,
+  CatalogoServicos,
+  CriarServicoOferecidoEntrada,
+  EditarServicoOferecidoEntrada,
+  HorariosAtendimentoEntrada,
+  PerfilProfissionalDoDono,
+  RespostaPerfilProfissional,
+} from "@jaa/contratos";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { Icone } from "@/components/ui/icone";
@@ -20,6 +28,24 @@ export interface OpcoesAplicar {
  * Enquanto uma roda, as outras ficam bloqueadas. Devolve o perfil atualizado, ou null se recusou.
  */
 export type Aplicar = (requisicao: Promise<RespostaApi<RespostaPerfilProfissional>>, opcoes?: OpcoesAplicar) => Promise<PerfilProfissionalDoDono | null>;
+
+/*
+ * HORÁRIOS e SERVIÇOS de uma atividade são os MESMOS no Perfil Profissional e na Agenda (é o mesmo
+ * registro): as telas recebem por qual porta gravar (`/profissional/perfil/...` ou `/agenda/...`) e
+ * adotam a resposta daquela porta. `R` = o que a porta devolve (o perfil ou a agenda). Como na Web.
+ */
+export type AplicarMutacao<R> = (requisicao: Promise<RespostaApi<R>>, opcoes?: OpcoesAplicar) => Promise<unknown>;
+
+export interface OperacoesAtividade<R> {
+  salvarHorarios(atividadeId: string, entrada: HorariosAtendimentoEntrada): Promise<RespostaApi<R>>;
+  adicionarServico(atividadeId: string, entrada: CriarServicoOferecidoEntrada): Promise<RespostaApi<R>>;
+  editarServico(atividadeId: string, servicoId: string, entrada: EditarServicoOferecidoEntrada): Promise<RespostaApi<R>>;
+  excluirServico(atividadeId: string, servicoId: string): Promise<RespostaApi<R>>;
+  ordenarServicos(atividadeId: string, ids: string[]): Promise<RespostaApi<R>>;
+}
+
+// O que as telas de horários e serviços leem da atividade (do perfil ou da agenda).
+export type AtividadeOperavel = Pick<AtividadeDoPerfil, "id" | "periodos" | "servicosOferecidos" | "permiteAgendamento">;
 
 export interface PropsEtapa {
   perfil: PerfilProfissionalDoDono;

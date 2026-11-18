@@ -7,6 +7,7 @@ import {
   EVENTO_MENSAGEM_NOVA,
   EVENTO_MENSAGENS_ENTREGUES,
   EVENTO_MENSAGENS_LIDAS,
+  EVENTO_NOTIFICACAO_JAA,
   EVENTO_NOTIFICACAO_NOVA_MENSAGEM,
   EVENTO_ENTREGA_ATUALIZADA,
   EVENTO_ENTREGADOR_DISPONIBILIDADE,
@@ -38,6 +39,7 @@ import { criarRegistroDigitandoEmMemoria, type RegistroDigitando } from "../feat
 import type { CanalEventosMensagens } from "../features/mensagens/lib/eventos-mensagens.js";
 import { serializarMensagem } from "../features/mensagens/lib/serializar-mensagem.js";
 import { criarNotificadorNovasMensagens } from "../features/notificacoes/lib/notificador-novas-mensagens.js";
+import { serializarNotificacao } from "../features/notificacoes/casos-de-uso/notificacoes.js";
 import { criarCanalEventosEntregas, type CanalEventosEntregas } from "../features/entregas/lib/eventos-entregas.js";
 import { criarCanalEventosPedidos, type CanalEventosPedidos } from "../features/pedidos/lib/eventos-pedidos.js";
 import { criarRegistroPresencaEmMemoria, type RegistroPresenca } from "../features/presenca/lib/registro-presenca.js";
@@ -220,6 +222,9 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
           destinatarioIdentidadeId: evento.destinatarioIdentidadeId,
           mensagemIds: evento.mensagemIds,
         });
+        return;
+      case "notificacao-jaa":
+        realtime.to(salas).emit(EVENTO_NOTIFICACAO_JAA, { notificacao: serializarNotificacao(evento.notificacao) });
         return;
       case "mensagens-lidas":
         realtime.to(salas).emit(EVENTO_MENSAGENS_LIDAS, {

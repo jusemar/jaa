@@ -13,7 +13,11 @@ import {
   salvarBaseProfissionalEntradaSchema,
   servicoDoPerfilEntradaSchema,
 } from "@jaa/contratos";
+import { acompanharFusoDoPerfil } from "../../agendas/repositorios/repositorio-agendas.js";
+import { restricaoViolada } from "../repositorios/repositorio-oferta-profissional.js";
 import { servicoAtivo } from "../repositorios/repositorio-taxonomia.js";
+import { atividadeDoDono, type SemAgenda, type Via } from "../../agendas/casos-de-uso/dono-da-agenda.js";
+import { RESTRICOES_SERVICO_COM_AGENDAMENTO } from "./gerir-oferta-profissional.js";
 import {
   atualizarPerfil,
   buscarAreaDoPerfil,
@@ -85,9 +89,13 @@ export async function definirPreferenciasPerfil(banco: Banco, identidadeId: stri
   const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
   if (!perfil) return { tipo: "perfil-nao-encontrado" };
   const { recebeOportunidadesOutrasRegioes, fusoHorario } = dados.data;
-  await atualizarPerfil(banco, perfil.id, {
-    ...(recebeOportunidadesOutrasRegioes === undefined ? {} : { recebeOportunidadesOutrasRegioes }),
-    ...(fusoHorario === undefined ? {} : { fusoHorario }),
+  // O fuso do perfil é o da agenda dele: os dois mudam juntos (escrita dupla, numa transação).
+  await banco.transaction(async (transacao) => {
+    await atualizarPerfil(transacao, perfil.id, {
+      ...(recebeOportunidadesOutrasRegioes === undefined ? {} : { recebeOportunidadesOutrasRegioes }),
+      ...(fusoHorario === undefined ? {} : { fusoHorario }),
+    });
+    if (fusoHorario !== undefined) await acompanharFusoDoPerfil(transacao, perfil.id, fusoHorario);
   });
   return { tipo: "salvo" };
 }
@@ -202,11 +210,21 @@ export async function atualizarDetalhesServicoDoPerfil(
   });
 }
 
-export async function removerServicoDoPerfilProfissional(banco: Banco, identidadeId: string, servicoPerfilId: string): Promise<{ tipo: "removido" } | SemPerfil | { tipo: "servico-nao-encontrado" }> {
+export async function removerServicoDoPerfilProfissional(
+  banco: Banco,
+  identidadeId: string,
+  servicoPerfilId: string,
+): Promise<{ tipo: "removido" } | SemPerfil | { tipo: "servico-nao-encontrado" } | { tipo: "atividade-com-agendamentos" }> {
   const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
   if (!perfil) return { tipo: "perfil-nao-encontrado" };
-  // Áreas restritas a este serviço perdem o vínculo (cascata) e passam a não cobrir nada — nunca "tudo".
-  return (await removerServicoDoPerfil(banco, perfil.id, servicoPerfilId)) ? { tipo: "removido" } : { tipo: "servico-nao-encontrado" };
+  try {
+    // Áreas restritas a este serviço perdem o vínculo (cascata) e passam a não cobrir nada — nunca "tudo".
+    return (await removerServicoDoPerfil(banco, perfil.id, servicoPerfilId)) ? { tipo: "removido" } : { tipo: "servico-nao-encontrado" };
+  } catch (erro) {
+    // A cascata chegaria a serviços com agendamento (RESTRICT): o histórico fica, a atividade também.
+    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricaoViolada(erro, "23001"))) return { tipo: "atividade-com-agendamentos" };
+    throw erro;
+  }
 }
 
 /**
@@ -218,13 +236,13 @@ export async function definirHorariosAtendimentoServico(
   identidadeId: string,
   servicoPerfilId: string,
   entrada: unknown,
-): Promise<{ tipo: "definidos" } | SemPerfil | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
+  via: Via = "perfil",
+): Promise<{ tipo: "definidos" } | SemPerfil | SemAgenda | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
   const dados = horariosAtendimentoEntradaSchema.safeParse(entrada);
   if (!dados.success) return invalido(dados.error);
   return banco.transaction(async (transacao) => {
-    const perfil = await travarPerfilPorIdentidade(transacao, identidadeId);
-    if (!perfil) return { tipo: "perfil-nao-encontrado" };
-    if (!(await buscarServicoDoPerfil(transacao, perfil.id, servicoPerfilId))) return { tipo: "servico-nao-encontrado" };
+    const atividade = await atividadeDoDono(transacao, identidadeId, servicoPerfilId, via);
+    if ("tipo" in atividade) return atividade;
     await substituirPeriodosDoServico(transacao, servicoPerfilId, dados.data.periodos);
     return { tipo: "definidos" };
   });
@@ -236,14 +254,16 @@ export async function definirConfiguracaoServico(
   identidadeId: string,
   servicoPerfilId: string,
   entrada: unknown,
-): Promise<{ tipo: "salva" } | SemPerfil | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
+  via: Via = "perfil",
+): Promise<{ tipo: "salva" } | SemPerfil | SemAgenda | DadosInvalidos | { tipo: "servico-nao-encontrado" }> {
   const dados = configuracaoServicoDoPerfilEntradaSchema.safeParse(entrada);
   if (!dados.success) return invalido(dados.error);
-  const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
-  if (!perfil) return { tipo: "perfil-nao-encontrado" };
-  if (!(await buscarServicoDoPerfil(banco, perfil.id, servicoPerfilId))) return { tipo: "servico-nao-encontrado" };
-  await definirPermiteAgendamentoDoServico(banco, servicoPerfilId, dados.data.permiteAgendamento);
-  return { tipo: "salva" };
+  return banco.transaction(async (transacao) => {
+    const atividade = await atividadeDoDono(transacao, identidadeId, servicoPerfilId, via);
+    if ("tipo" in atividade) return atividade;
+    await definirPermiteAgendamentoDoServico(transacao, servicoPerfilId, dados.data.permiteAgendamento);
+    return { tipo: "salva" as const };
+  });
 }
 
 /* ---------- Áreas ---------- */

@@ -6,7 +6,7 @@ import { ROTULO_ACAO_MENSAGEM, acoesDisponiveisDaMensagem, conteudoParaPrevia } 
 const EU = "eeeeeeee-0000-4000-8000-000000000000";
 const OUTRA = "ffffffff-0000-4000-8000-000000000000";
 const pedido = { id: "p" } as never;
-const m = (extra: Partial<Parameters<typeof acoesDisponiveisDaMensagem>[0]> = {}) => ({ remetenteIdentidadeId: EU, excluidaEm: null, tipo: "texto" as const, pedido: null, ...extra });
+const m = (extra: Partial<Parameters<typeof acoesDisponiveisDaMensagem>[0]> = {}) => ({ remetenteIdentidadeId: EU, excluidaEm: null, tipo: "texto" as const, pedido: null, agendamento: null, ...extra });
 const fonte = (caminho: string) => readFileSync(new URL(caminho, import.meta.url), "utf8");
 
 describe("ações da mensagem (mesmas regras do menu da Web)", () => {
@@ -20,6 +20,12 @@ describe("ações da mensagem (mesmas regras do menu da Web)", () => {
 
   it("imagem própria: responde e apaga, mas não edita", () => {
     assert.deepEqual(acoesDisponiveisDaMensagem(m({ tipo: "imagem" }), EU), ["responder", "apagar-para-mim", "apagar-para-todos"]);
+  });
+
+  it("agendamento: responde e apaga só para mim (próprio ou recebido) — nunca edita nem apaga para todos", () => {
+    assert.deepEqual(acoesDisponiveisDaMensagem(m({ tipo: "agendamento" }), EU), ["responder", "apagar-para-mim"]);
+    assert.deepEqual(acoesDisponiveisDaMensagem(m({ tipo: "agendamento", remetenteIdentidadeId: OUTRA }), EU), ["responder", "apagar-para-mim"]);
+    assert.equal(conteudoParaPrevia({ tipo: "agendamento", conteudo: "" }), "Agendamento");
   });
 
   it("pedido: não responde nem edita", () => {

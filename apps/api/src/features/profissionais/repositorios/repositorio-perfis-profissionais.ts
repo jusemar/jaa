@@ -18,6 +18,7 @@ import {
 } from "@jaa/banco/schema";
 import type { PeriodoAtendimento, PoligonoZona } from "@jaa/contratos";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { garantirAgendaDoPerfil, inserirAtividade } from "../../agendas/repositorios/repositorio-agendas.js";
 
 /*
  * PERSISTÊNCIA do Perfil Profissional. Tudo é escopado pelo PERFIL do dono (resolvido a partir da
@@ -50,8 +51,14 @@ export async function travarPerfilPorIdentidade(transacao: Transacao, identidade
   return perfil ?? null;
 }
 
-export async function inserirPerfilSeAusente(banco: Executor, identidadeId: string): Promise<void> {
-  await banco.insert(perfisProfissionais).values({ identidadeId }).onConflictDoNothing();
+/** Cria o perfil (se ainda não há) e garante a agenda da identidade, na MESMA transação: nunca um sem o outro. */
+export async function inserirPerfilSeAusente(banco: Banco, identidadeId: string): Promise<void> {
+  await banco.transaction(async (transacao) => {
+    await transacao.insert(perfisProfissionais).values({ identidadeId }).onConflictDoNothing();
+    const [perfil] = await transacao.select({ id: perfisProfissionais.id }).from(perfisProfissionais).where(eq(perfisProfissionais.identidadeId, identidadeId));
+    if (!perfil) throw new Error("Perfil profissional não criado.");
+    await garantirAgendaDoPerfil(transacao, perfil.id);
+  });
 }
 
 export async function atualizarPerfil(
@@ -114,10 +121,12 @@ export function contarServicosDoPerfil(banco: Executor, perfilId: string): Promi
     .then(([linha]) => linha?.total ?? 0);
 }
 
+// Atividade do PERFIL: sempre do catálogo (o banco exige), daí o id do catálogo vir do próprio catálogo.
 export async function buscarServicoDoPerfil(banco: Executor, perfilId: string, servicoPerfilId: string) {
   const [linha] = await banco
-    .select({ id: servicosPerfil.id, servicoId: servicosPerfil.servicoId })
+    .select({ id: servicosPerfil.id, servicoId: servicosProfissionais.id })
     .from(servicosPerfil)
+    .innerJoin(servicosProfissionais, eq(servicosProfissionais.id, servicosPerfil.servicoId))
     .where(and(eq(servicosPerfil.id, servicoPerfilId), eq(servicosPerfil.perfilId, perfilId)));
   return linha ?? null;
 }
@@ -166,10 +175,9 @@ export function atributosObrigatoriosDoServico(banco: Executor, servicoId: strin
     .where(and(eq(atributosServico.servicoId, servicoId), eq(atributosServico.ativo, true), eq(atributosServico.obrigatorio, true)));
 }
 
+/** A atividade do PERFIL: na agenda da identidade dele, com o perfil junto (vitrine e busca). */
 export async function inserirServicoDoPerfil(banco: Executor, perfilId: string, servicoId: string): Promise<string> {
-  const [linha] = await banco.insert(servicosPerfil).values({ perfilId, servicoId }).returning({ id: servicosPerfil.id });
-  if (!linha) throw new Error("Serviço do perfil não criado.");
-  return linha.id;
+  return inserirAtividade(banco, { agendaId: await garantirAgendaDoPerfil(banco, perfilId), perfilId }, { servicoId });
 }
 
 // Substitui as escolhas (especialidades e opções) de um serviço do perfil.
@@ -248,7 +256,7 @@ export async function listarServicosDoPerfilComEscolhas(banco: Executor, perfilI
   const servicos = await banco
     .select({
       id: servicosPerfil.id,
-      servicoId: servicosPerfil.servicoId,
+      servicoId: servicosProfissionais.id,
       servicoNome: servicosProfissionais.nome,
       permiteAgendamento: servicosPerfil.permiteAgendamento,
     })

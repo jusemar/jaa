@@ -17,6 +17,8 @@ export function chaveConversaDireta(identidadeA: string, identidadeB: string): s
   return identidadeA < identidadeB ? `${identidadeA}:${identidadeB}` : `${identidadeB}:${identidadeA}`;
 }
 
+type Transacao = Parameters<Parameters<Banco["transaction"]>[0]>[0];
+
 /**
  * Retorna a conversa direta entre duas identidades, criando-a se ainda não existir.
  * Concorrência: a chave direta é UNIQUE. Duas criações simultâneas disputam a mesma linha;
@@ -34,54 +36,46 @@ export async function obterOuCriarConversaDireta(
    */
   limiteDeConversas?: number,
 ): Promise<{ conversaId: string; criada: boolean } | { limiteAtingido: true }> {
-  const chaveDireta = chaveConversaDireta(identidadeA, identidadeB);
-
-  const criada = await banco.transaction(async (transacao) => {
+  const resultado = await banco.transaction(async (transacao) => {
     if (limiteDeConversas !== undefined) {
       await transacao.execute(sql`select pg_advisory_xact_lock(hashtext(${`jaa:conversas:${identidadeA}`}))`);
-      const [existe] = await transacao.select({ id: conversas.id }).from(conversas).where(eq(conversas.chaveDireta, chaveDireta)).limit(1);
+      const [existe] = await transacao.select({ id: conversas.id }).from(conversas).where(eq(conversas.chaveDireta, chaveConversaDireta(identidadeA, identidadeB))).limit(1);
       if (!existe) {
         const [linha] = await transacao.select({ total: sql<number>`count(*)::int` }).from(participantesConversa).where(eq(participantesConversa.identidadeId, identidadeA));
         if ((linha?.total ?? 0) >= limiteDeConversas) return "limite" as const;
       }
     }
+    return obterOuCriarConversaDiretaNaTransacao(transacao, identidadeA, identidadeB);
+  });
 
-    const [nova] = await transacao
-      .insert(conversas)
-      .values({ tipo: "direta", chaveDireta })
-      .onConflictDoNothing({ target: conversas.chaveDireta })
-      .returning({ id: conversas.id });
+  return resultado === "limite" ? { limiteAtingido: true } : resultado;
+}
 
-    if (!nova) {
-      return null;
-    }
+/**
+ * O mesmo, DENTRO de uma transação de quem chama (ex.: a confirmação de um agendamento, que grava
+ * agendamento, conversa e card juntos). A perdedora de uma corrida espera a vencedora (ON CONFLICT) e,
+ * na instrução seguinte, já lê a conversa confirmada: nunca duas conversas para o mesmo par.
+ */
+export async function obterOuCriarConversaDiretaNaTransacao(transacao: Transacao, identidadeA: string, identidadeB: string): Promise<{ conversaId: string; criada: boolean }> {
+  const chaveDireta = chaveConversaDireta(identidadeA, identidadeB);
+  const [nova] = await transacao
+    .insert(conversas)
+    .values({ tipo: "direta", chaveDireta })
+    .onConflictDoNothing({ target: conversas.chaveDireta })
+    .returning({ id: conversas.id });
 
+  if (nova) {
     await transacao.insert(participantesConversa).values([
       { conversaId: nova.id, identidadeId: identidadeA },
       { conversaId: nova.id, identidadeId: identidadeB },
     ]);
-
-    return nova.id;
-  });
-
-  if (criada === "limite") {
-    return { limiteAtingido: true };
+    return { conversaId: nova.id, criada: true };
   }
 
-  if (criada) {
-    return { conversaId: criada, criada: true };
-  }
-
-  const [existente] = await banco
-    .select({ id: conversas.id })
-    .from(conversas)
-    .where(eq(conversas.chaveDireta, chaveDireta))
-    .limit(1);
-
+  const [existente] = await transacao.select({ id: conversas.id }).from(conversas).where(eq(conversas.chaveDireta, chaveDireta)).limit(1);
   if (!existente) {
     throw new Error("Conversa direta não encontrada após conflito de criação.");
   }
-
   return { conversaId: existente.id, criada: false };
 }
 

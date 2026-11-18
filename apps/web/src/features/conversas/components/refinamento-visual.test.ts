@@ -37,6 +37,7 @@ function mensagem(extra: Partial<Mensagem> = {}): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
     ...extra,
   };

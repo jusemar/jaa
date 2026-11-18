@@ -52,6 +52,7 @@ function audio(n: number, extra: Partial<Mensagem> = {}): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: { id: id(n + 500), tipo: "audio", duracaoMs: 4200 },
     ...extra,
   };

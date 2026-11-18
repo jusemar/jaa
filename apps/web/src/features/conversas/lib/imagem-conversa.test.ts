@@ -32,6 +32,7 @@ function mensagem(n: number, extra: Partial<Mensagem> = {}): Mensagem {
     editadaEm: null,
     excluidaEm: null,
     pedido: null,
+    agendamento: null,
     anexo: null,
     ...extra,
   };
@@ -140,6 +141,7 @@ describe("prévia e espaço no balão", () => {
     assert.equal(conteudoParaPrevia(imagem(1)), PREVIA_IMAGEM);
     assert.equal(conteudoParaPrevia(imagem(1, { conteudo: "Pizza" })), "Pizza");
     assert.equal(conteudoParaPrevia(mensagem(1)), "m1");
+    assert.equal(conteudoParaPrevia({ tipo: "agendamento", conteudo: "" }), "Agendamento");
   });
 
   it("espaço reservado mantém a proporção, cabe nos limites e nunca amplia", () => {

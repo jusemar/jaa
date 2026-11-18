@@ -101,8 +101,10 @@ export function filtrarConversas(
   itens: ItemListaConversas[],
   filtro: FiltroConversas,
   conversaEmLeituraId: string | null = null,
+  // O Suporte oficial é empresarial por baixo, mas não é empresa para quem conversa: fica fora de "Empresas".
+  suporteIdentidadeId: string | null = null,
 ): ItemListaConversas[] {
-  if (filtro === "empresas") return itens.filter((item) => item.outraIdentidade.tipo === "empresarial");
+  if (filtro === "empresas") return itens.filter((item) => item.outraIdentidade.tipo === "empresarial" && item.outraIdentidade.identidadeId !== suporteIdentidadeId);
   if (filtro === "nao-lidas") return itens.filter((item) => item.naoLidas > 0 && item.id !== conversaEmLeituraId);
   return itens;
 }

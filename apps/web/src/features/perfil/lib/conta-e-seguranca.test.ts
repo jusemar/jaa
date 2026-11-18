@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { SENHA_TAMANHO_MINIMO } from "@jaa/contratos";
 import { abasDoPerfil } from "../components/area-perfil.tsx";
 import { SEM_TELEFONE, prepararNovoTelefone, textosDoTelefone } from "./telefone-da-conta.ts";
 
@@ -11,10 +12,10 @@ describe("Perfil Web organizado por áreas", () => {
   const perfil = ler("../components/area-perfil.tsx");
 
   it("pessoa: Perfil, Privacidade, Conta e segurança, Perfil profissional, Minhas empresas; empresa: Perfil, Privacidade, Horários", () => {
-    assert.deepEqual(abasDoPerfil(false, { empresas: true, horarios: false }), ["perfil", "privacidade", "conta", "profissional", "empresas"]);
-    assert.deepEqual(abasDoPerfil(true, { empresas: false, horarios: true }), ["perfil", "privacidade", "horarios"]);
+    assert.deepEqual(abasDoPerfil(false, { empresas: true, horarios: false }), ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", "empresas"]);
+    assert.deepEqual(abasDoPerfil(true, { empresas: false, horarios: true }), ["perfil", "privacidade", "agenda", "horarios"]);
     // Empresa não tem conta/senha próprias, nem perfil profissional.
-    assert.ok(!abasDoPerfil(true, { empresas: true, horarios: true }).some((aba) => aba === "conta" || aba === "profissional" || aba === "empresas"));
+    assert.ok(!abasDoPerfil(true, { empresas: true, horarios: true }).some((aba) => aba === "conta" || aba === "profissional" || aba === "agendamentos" || aba === "empresas"));
     for (const rotulo of ['perfil: "Perfil"', 'privacidade: "Privacidade"', 'conta: "Conta e segurança"', 'profissional: "Perfil profissional"', 'empresas: "Minhas empresas"', 'horarios: "Horários"']) assert.ok(perfil.includes(rotulo), rotulo);
   });
 
@@ -127,5 +128,14 @@ describe("telefone da conta no Perfil (Web)", () => {
   it("telefone da CONTA não toca na preferência de PRIVACIDADE de busca pelo celular", () => {
     const codigo = semComentarios(tela + ler("./telefone-da-conta.ts"));
     for (const proibido of ["buscavelPorTelefone", "salvarPrivacidade", "privacidade"]) assert.ok(!codigo.includes(proibido), proibido);
+  });
+});
+
+describe("senha mínima de 6 no cadastro", () => {
+  it("o cadastro usa o mínimo do contrato (6), sem número solto na tela", () => {
+    const cadastro = readFileSync(new URL("../../autenticacao/components/fluxo-autenticacao.tsx", import.meta.url), "utf8");
+    assert.equal(SENHA_TAMANHO_MINIMO, 6);
+    assert.ok(cadastro.includes("minLength={SENHA_TAMANHO_MINIMO}") && cadastro.includes("dica={`Use pelo menos ${SENHA_TAMANHO_MINIMO} caracteres.`}"));
+    assert.ok(!/minLength=\{8\}|pelo menos 8/.test(cadastro));
   });
 });

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { papelIdentidadeOficialSchema } from "./identidade-oficial.ts";
 import { papelMembroEmpresaSchema, type PapelMembroEmpresa } from "../empresas/empresa.ts";
 
 export const tipoIdentidadeSchema = z.enum(["pessoal", "empresarial"]);
@@ -36,6 +37,8 @@ const identidadeOperavelEmpresarialSchema = z.object({
   nomeUsuario: z.string(),
   fotoUrl: fotoUrlSchema,
   empresa: z.object({ id: z.uuid(), slug: z.string(), papel: papelMembroEmpresaSchema }),
+  // Identidade OFICIAL do Jaaa (ex.: "suporte"): empresarial por baixo, sem comércio nem vitrine.
+  oficial: papelIdentidadeOficialSchema.optional(),
 });
 
 export const identidadeOperavelSchema = z.discriminatedUnion("tipo", [identidadeOperavelPessoalSchema, identidadeOperavelEmpresarialSchema]);

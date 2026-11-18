@@ -1,9 +1,12 @@
-import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
-import { TelaPerfil } from "@/features/perfil/components/tela-perfil";
+import { Redirect, useLocalSearchParams } from "expo-router";
+import { TelaDaArea } from "@/features/navegacao/components/tela-da-area";
 
 export default function PerfilScreen() {
-  const { ativa } = useIdentidadeAtiva();
-  if (!ativa) return null;
-  // `key`: agindo como a empresa, "meu perfil" é o perfil DA EMPRESA.
-  return <TelaPerfil key={ativa.identidadeId} ehEmpresa={ativa.tipo === "empresarial"} empresaId={ativa.tipo === "empresarial" ? ativa.empresa.id : undefined} />;
+  /*
+   * `?abrir=agenda` era o atalho "Configurar agenda" (abria o Perfil profissional na etapa Agenda). As
+   * regras agora moram na própria Agenda: o endereço antigo continua funcionando e leva até elas.
+   */
+  const { abrir } = useLocalSearchParams<{ abrir?: string }>();
+  if (abrir === "agenda") return <Redirect href={{ pathname: "/agenda", params: { secao: "regras" } }} />;
+  return <TelaDaArea area="perfil" />;
 }

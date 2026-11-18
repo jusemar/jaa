@@ -99,20 +99,26 @@ export function registrarRotasConversas(
         return resposta.code(400).send(erro);
       }
 
-      const resultado = await abrirConversaDireta(dependencias.banco, identidadeId, entrada.data.nomeUsuario, visitante ? LIMITE_CONVERSAS_VISITANTE : undefined);
+      const resultado = await abrirConversaDireta(dependencias.banco, identidadeId, entrada.data.nomeUsuario, visitante ? LIMITE_CONVERSAS_VISITANTE : undefined, {
+        visitante: Boolean(visitante),
+      });
 
       switch (resultado.tipo) {
         case "identidade-nao-encontrada": {
           const erro: ErroApi = { codigo: "IDENTIDADE_NAO_ENCONTRADA", mensagem: "Nenhuma pessoa encontrada com este @usuario." };
           return resposta.code(404).send(erro);
         }
-        case "consigo-mesmo": {
-          const erro: ErroApi = { codigo: "CONVERSA_CONSIGO_MESMO", mensagem: "Não é possível iniciar uma conversa consigo mesmo." };
-          return resposta.code(400).send(erro);
+        case "conta-necessaria": {
+          const erro: ErroApi = { codigo: "CONTA_NECESSARIA", mensagem: "Para falar com o Suporte, crie sua conta ou entre no Jaaa." };
+          return resposta.code(403).send(erro);
         }
         case "limite-de-conversas": {
           const erro: ErroApi = { codigo: "LIMITE_DE_CONVERSAS_ATINGIDO", mensagem: "Para conversar com mais pessoas, crie sua conta no Jaaa." };
           return resposta.code(429).send(erro);
+        }
+        case "consigo-mesmo": {
+          const erro: ErroApi = { codigo: "CONVERSA_CONSIGO_MESMO", mensagem: "Não é possível iniciar uma conversa consigo mesmo." };
+          return resposta.code(400).send(erro);
         }
         case "criada":
         case "existente": {

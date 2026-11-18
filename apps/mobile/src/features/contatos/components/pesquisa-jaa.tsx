@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Botao } from "@/components/ui/botao";
 import { Icone } from "@/components/ui/icone";
-import { SeloEmpresa } from "@/components/ui/superficies";
+import { SeloIdentidade } from "@/features/suporte/components/suporte";
 import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco, Raio } from "@/constants/theme";
 import { pesquisarNoJaa, salvarContato } from "../lib/api-contatos";
@@ -94,9 +94,9 @@ export function PesquisaJaa({ aoAbrirConversa, aoSalvarContato }: { aoAbrirConve
         <TextInput
           value={termo}
           onChangeText={setTermo}
-          placeholder="Pesquisar no Jaaa"
+          placeholder="Pesquisar"
           placeholderTextColor={Cores.conteudoSuave}
-          accessibilityLabel="Pesquisar no Jaaa"
+          accessibilityLabel="Pesquisar"
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="search"
@@ -163,7 +163,7 @@ function GrupoResultados({
                   <Texto variante="corpoMedio" numberOfLines={1} style={estilos.encolhe}>
                     {item.apelido ?? item.identidade.nomeExibicao}
                   </Texto>
-                  {item.identidade.tipo === "empresarial" && <SeloEmpresa />}
+                  <SeloIdentidade identidade={item.identidade} />
                 </View>
                 <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
                   @{item.identidade.nomeUsuario}

@@ -9,8 +9,9 @@ export interface MensagemPush {
   titulo: string;
   texto: string;
   dados: DadosPush;
-  // Canal Android: no Android 8+ é ELE que decide o som e a importância.
+  // Canal Android (no Android 8+ é ELE que decide o som) e a mesma escolha para quem não tem canais (iOS).
   canal: string;
+  comSom: boolean;
 }
 
 // Resultado imediato do envio, na MESMA ordem das mensagens.

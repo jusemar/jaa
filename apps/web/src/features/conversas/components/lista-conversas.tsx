@@ -1,8 +1,9 @@
 "use client";
 
-import { PREVIA_AUDIO, PREVIA_IMAGEM, type ItemListaConversas } from "@jaa/contratos";
+import { PREVIA_AGENDAMENTO, PREVIA_AUDIO, PREVIA_IMAGEM, type ItemListaConversas } from "@jaa/contratos";
 import { useState } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
+import { ehSuporte, seloDaIdentidade, useSuporte } from "@/features/suporte/lib/suporte";
 import { rotuloNaoLidas } from "../lib/lista-conversas";
 import { AcoesDaConversa, type AcaoConversa, type AlvoAcaoConversa } from "./acoes-conversa";
 import { SimboloBloqueio } from "./bloqueio-conversa";
@@ -63,6 +64,8 @@ export function ListaConversas(props: {
   // Qual menu está aberto: o "⋯" e o botão direito abrem o MESMO (um por conversa).
   const [menuAberto, setMenuAberto] = useState<string | null>(null);
   const aoAcaoConversa = props.aoAcaoConversa;
+  // O Suporte oficial aparece como "Suporte oficial" (nunca como "Empresa").
+  const suporte = useSuporte();
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -136,12 +139,12 @@ export function ListaConversas(props: {
                       não diz nada: repetir o @usuario aqui sobrecarregava a linha, e a decisão de
                       não exibi-lo continua valendo.
                     */}
-                    {outraIdentidade.tipo === "empresarial" && (
+                    {seloDaIdentidade(outraIdentidade, suporte) && (
                       <span
-                        data-tipo-participante="empresarial"
-                        className="block truncate text-xs font-medium text-aviso"
+                        data-tipo-participante={seloDaIdentidade(outraIdentidade, suporte)?.tipo}
+                        className={`block truncate text-xs font-medium ${ehSuporte(suporte, outraIdentidade.identidadeId) ? "text-marca" : "text-aviso"}`}
                       >
-                        Empresa
+                        {seloDaIdentidade(outraIdentidade, suporte)?.texto}
                       </span>
                     )}
                     {/* Não lida: a prévia sai do tom suave e ganha peso — além do número, não só a cor. */}
@@ -158,6 +161,12 @@ export function ListaConversas(props: {
                         <>
                           {autor}
                           <span>Pedido</span>
+                        </>
+                      ) : ultimaMensagem.tipo === "agendamento" ? (
+                        // Só o rótulo: o compromisso está no card, dentro da conversa.
+                        <>
+                          {autor}
+                          <span data-previa-agendamento>{PREVIA_AGENDAMENTO}</span>
                         </>
                       ) : ultimaMensagem.tipo === "imagem" ? (
                         // Só o rótulo: nada de URL, nome de arquivo ou miniatura da imagem privada.

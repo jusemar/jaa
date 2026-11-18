@@ -49,8 +49,35 @@ export const capacidadePerfilProfissionalSchema = z.object({
   resumo: z.object({ pendencias: z.array(z.string()) }),
 });
 
+/*
+ * AGENDA PROFISSIONAL (área "Agenda" da pessoa): existe quando o Perfil Profissional tem ao menos uma
+ * atividade com "Permitir agendamento" — ou quando já recebeu agendamentos (atendimentos marcados não
+ * somem da navegação só porque o agendamento foi desligado depois). `ativa` = perfil ativo e com
+ * atividade aceitando agendamento; `inativa` = só há o que já foi marcado. `proximos` = confirmados que
+ * ainda não terminaram. Navegação apenas: cada rota da agenda autoriza sozinha.
+ */
+export const capacidadeAgendaProfissionalSchema = z.object({
+  tipo: z.literal("agenda_profissional"),
+  estado: z.enum(["ativa", "inativa"]),
+  resumo: z.object({ proximos: z.number().int().min(0) }),
+});
+
+/*
+ * AGENDA da IDENTIDADE (independente do Perfil Profissional): uma entrada por identidade que tem agenda,
+ * com `identidadeId` dizendo DE QUEM é — uma conta opera mais de uma identidade e a agenda de uma não é a
+ * da outra. `ativa` = recebendo agendamentos; `inativa` = desligada (os dados e o que já foi marcado
+ * ficam). `proximos` = confirmados que ainda não terminaram. Convive com `agenda_profissional` (apps
+ * antigos), que continua igual; apps antigos ignoram este tipo (leitura tolerante).
+ */
+export const capacidadeAgendaSchema = z.object({
+  tipo: z.literal("agenda"),
+  estado: z.enum(["ativa", "inativa"]),
+  identidadeId: z.uuid(),
+  resumo: z.object({ proximos: z.number().int().min(0) }),
+});
+
 // Capacidades que ESTA versão do contrato conhece (é o que a API monta).
-export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema]);
+export const capacidadeContaSchema = z.discriminatedUnion("tipo", [capacidadeEntregadorEmpresaSchema, capacidadePerfilProfissionalSchema, capacidadeAgendaProfissionalSchema, capacidadeAgendaSchema]);
 
 export type CapacidadeConta = z.infer<typeof capacidadeContaSchema>;
 

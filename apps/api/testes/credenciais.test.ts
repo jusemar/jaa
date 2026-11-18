@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { rateLimits } from "@jaa/banco/schema";
+import { like } from "drizzle-orm";
 import { criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
 
 /*
@@ -9,7 +11,7 @@ import { criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
  * Nenhum sistema paralelo — a sessão e o cookie continuam sendo os do Better Auth.
  */
 
-const TELEFONES = ["+5531987665001", "+5531987665002"];
+const TELEFONES = ["+5531987665001", "+5531987665002", "+5531987665003"];
 const SENHA = "senha-boa-do-jaa-2026";
 
 const ctx = criarAmbienteIntegracao({
@@ -19,6 +21,7 @@ const ctx = criarAmbienteIntegracao({
 
 let joao: Pessoa;
 let semSenha: Pessoa;
+let curta: Pessoa;
 
 const entrar = (identificador: string, senha: string) =>
   ctx.api(null, "POST", "/autenticacao/entrar", { identificador, senha });
@@ -28,6 +31,7 @@ before(async () => {
   // Cadastro continua por OTP: a senha só existe depois, por escolha da pessoa.
   joao = await ctx.criarPessoa(0, "joao_senha", "João Senha");
   semSenha = await ctx.criarPessoa(1, "sem_senha", "Sem Senha");
+  curta = await ctx.criarPessoa(2, "senha_curta", "Senha Curta");
 });
 
 after(async () => {
@@ -188,5 +192,38 @@ describe("entrar com telefone ou @usuario", () => {
     });
     assert.equal(empresa.statusCode, 201, empresa.body);
     assert.equal((await entrar("loja_do_joao", SENHA)).statusCode, 401);
+  });
+});
+
+describe("senha mínima de 6 caracteres, igual no contrato e no Better Auth", () => {
+  // Os testes acima já entraram várias vezes deste IP de teste (limite do Better Auth, 10 por minuto): zera só ele.
+  before(() => ctx.banco.delete(rateLimits).where(like(rateLimits.key, "198.51.105.%")));
+
+  it("5 caracteres: recusada com a mensagem do mínimo, e nada é gravado", async () => {
+    const cinco = await ctx.api(curta, "POST", "/conta/senha", { senha: "abc12" });
+    assert.equal(cinco.statusCode, 400, cinco.body);
+    assert.deepEqual([cinco.json().codigo, cinco.json().mensagem], ["SENHA_FRACA", "A senha deve ter pelo menos 6 caracteres."]);
+    assert.equal((await ctx.api(curta, "GET", "/conta/senha")).json().definida, false);
+  });
+
+  it("exatamente 6: o Better Auth aceita (setPassword) e dá para entrar com ela", async () => {
+    const seis = await ctx.api(curta, "POST", "/conta/senha", { senha: "abc123" });
+    assert.equal(seis.statusCode, 200, seis.body);
+    assert.equal((await entrar("senha_curta", "abc123")).statusCode, 200);
+  });
+
+  it("trocar para 5 é recusado; para 7 o Better Auth aceita (change-password) e a nova vale", async () => {
+    const cinco = await ctx.api(curta, "POST", "/conta/senha", { senha: "xyz12", senhaAtual: "abc123" });
+    assert.equal(cinco.statusCode, 400, cinco.body);
+    assert.equal((await entrar("senha_curta", "abc123")).statusCode, 200, "a senha de 6 continua");
+
+    const sete = await ctx.api(curta, "POST", "/conta/senha", { senha: "xyz1234", senhaAtual: "abc123" });
+    assert.equal(sete.statusCode, 200, sete.body);
+    assert.equal((await entrar("senha_curta", "xyz1234")).statusCode, 200);
+    assert.notEqual((await entrar("senha_curta", "abc123")).statusCode, 200);
+  });
+
+  it("senhas longas de contas existentes continuam entrando", async () => {
+    assert.equal((await entrar("joao_senha", SENHA)).statusCode, 200);
   });
 });

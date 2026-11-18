@@ -1,38 +1,37 @@
 import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Botao } from "@/components/ui/botao";
-import { Icone } from "@/components/ui/icone";
 import { Texto } from "@/components/ui/texto";
-import { Cores, Espaco } from "@/constants/theme";
-import { useSairDaConta } from "@/features/conta/hooks/use-sair-da-conta";
+import { ALTURA_BARRA_TOPO, Cores, Espaco } from "@/constants/theme";
 import { SeletorIdentidade } from "@/features/identidades/components/seletor-identidade";
+import { SinoAvisos } from "@/features/notificacoes/components/sino-avisos";
+import { BotaoAjuda } from "@/features/suporte/components/suporte";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 
 /*
- * BARRA DO TOPO das áreas do app — a mesma da Web no celular: a marca (círculo jade com o ícone de
- * conversa), a identidade atuante ("Agindo como") e "Sair". Some quando uma conversa toma a tela.
+ * BARRA DO TOPO de todas as áreas do app (via `Tela` e a lista de Conversas): à esquerda, o avatar da
+ * identidade atuante (toque = trocar); à direita, Ajuda e avisos. Some quando uma conversa toma a tela.
+ *
+ * A linha tem altura FIXA (`ALTURA_BARRA_TOPO`) e só ícones de tamanho fixo: o nome da identidade (que
+ * fica no seletor) e o tamanho da fonte do sistema não mudam a barra. "Sair" mora no fim do Perfil.
+ * Margens: o avatar alinha com a margem do conteúdo (`quatro`) e os ícones da direita, cujo alvo de
+ * toque já tem respiro próprio, com a mesma margem visual.
  */
 export function BarraTopo() {
   const { top } = useSafeAreaInsets();
   const { operaveis, ativa, erro, selecionar } = useIdentidadeAtiva();
-  const { saindo, sair } = useSairDaConta();
 
   return (
-    <View style={[estilos.barra, { paddingTop: Math.max(top, Espaco.tres) }]}>
+    <View style={[estilos.barra, { paddingTop: top }]}>
       <View style={estilos.linha}>
-        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={estilos.marca}>
-          <Icone nome="conversa" cor="marcaConteudo" />
-        </View>
         <SeletorIdentidade operaveis={operaveis} ativa={ativa} aoSelecionar={(identidadeId) => void selecionar(identidadeId)} />
-        <Botao aparencia="discreto" compacto rotulo={saindo ? "Saindo…" : "Sair"} accessibilityLabel="Sair da conta" disabled={saindo} onPress={sair} />
+        <View style={estilos.acoes}>
+          {/* Ajuda (Suporte oficial) — não para o próprio Suporte, agindo como ele. */}
+          {!(ativa?.tipo === "empresarial" && ativa.oficial) && <BotaoAjuda />}
+          <SinoAvisos />
+        </View>
       </View>
-      {ativa?.tipo === "empresarial" && (
-        <Texto variante="mini" cor="aviso">
-          Você responde como {ativa.nomeExibicao}. Suas conversas pessoais não aparecem aqui.
-        </Texto>
-      )}
       {erro && (
-        <Texto variante="pequeno" cor="perigo" accessibilityRole="alert">
+        <Texto variante="pequeno" cor="perigo" accessibilityRole="alert" style={estilos.erro}>
           {erro}
         </Texto>
       )}
@@ -41,7 +40,9 @@ export function BarraTopo() {
 }
 
 const estilos = StyleSheet.create({
-  barra: { backgroundColor: Cores.superficie, borderBottomColor: Cores.borda, borderBottomWidth: 1, gap: Espaco.um, paddingBottom: Espaco.tres, paddingHorizontal: Espaco.quatro },
-  linha: { alignItems: "center", flexDirection: "row", gap: 10 },
-  marca: { alignItems: "center", backgroundColor: Cores.marca, borderRadius: 18, height: 36, justifyContent: "center", width: 36 },
+  barra: { backgroundColor: Cores.superficie, borderBottomColor: Cores.borda, borderBottomWidth: 1 },
+  // `tres` + o respiro `um` do gatilho = margem `quatro` do conteúdo; à direita, o alvo de 44 do ícone faz o resto.
+  linha: { alignItems: "center", flexDirection: "row", height: ALTURA_BARRA_TOPO, justifyContent: "space-between", paddingLeft: Espaco.tres, paddingRight: Espaco.um },
+  acoes: { alignItems: "center", flexDirection: "row" },
+  erro: { paddingBottom: Espaco.dois, paddingHorizontal: Espaco.quatro },
 });

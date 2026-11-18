@@ -26,4 +26,13 @@ describe("contratos de senha", () => {
     assert.equal(definirSenhaEntradaSchema.safeParse({ senha: "x".repeat(SENHA_TAMANHO_MINIMO) }).success, true);
     assert.equal(definirSenhaEntradaSchema.parse({ senha: "senha-boa-1", senhaAtual: "antiga" }).senhaAtual, "antiga");
   });
+
+  it("mínimo de 6: 5 recusa (com a mensagem certa); 6, 7, 8 e mais aceitam", () => {
+    assert.equal(SENHA_TAMANHO_MINIMO, 6);
+    const cinco = definirSenhaEntradaSchema.safeParse({ senha: "abcde" });
+    assert.equal(cinco.success, false);
+    assert.equal(cinco.error?.issues[0]?.message, "A senha deve ter pelo menos 6 caracteres.");
+    for (const tamanho of [6, 7, 8, 20, 128]) assert.equal(definirSenhaEntradaSchema.safeParse({ senha: "a".repeat(tamanho) }).success, true, String(tamanho));
+    assert.equal(definirSenhaEntradaSchema.safeParse({ senha: "a".repeat(129) }).success, false, "o máximo continua 128");
+  });
 });

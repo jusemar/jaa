@@ -1,15 +1,15 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { Linking, Platform } from "react-native";
 import { Cores } from "@/constants/theme";
 import { requisitarApi } from "@/lib/api";
 import { gerarIdCliente } from "@/lib/id-cliente";
 import { criarRegistradorPush, removerInstalacaoDaConta, type RegistradorPush } from "./registrador-push";
-import { apresentacaoEmPrimeiroPlano, canalAndroidDeMensagens, type SituacaoPermissao } from "./regras-push";
+import { apresentacaoEmPrimeiroPlano, canaisAndroid, type EstadoCanal, type SituacaoPermissao } from "./regras-push";
 
 /*
- * PUSH no aparelho: canal, permissão e o registro DESTA instalação na conta da sessão. Nenhuma regra de
+ * PUSH no aparelho: canais, permissão e o registro DESTA instalação na conta da sessão. Nenhuma regra de
  * quem recebe o quê mora aqui — o servidor decide; o app só diz "este aparelho, este token".
  * O token nunca vai para log.
  */
@@ -35,18 +35,49 @@ async function instalacaoId(): Promise<string> {
 Notifications.setNotificationHandler({ handleNotification: async () => apresentacaoEmPrimeiroPlano() });
 
 /**
- * Canal "Mensagens" do Android, com importância ALTA (aparece no topo, com som padrão), criado ANTES de
- * pedir a permissão: no Android 13+ o diálogo só aparece quando o app já tem um canal.
+ * Canais do Android, criados ANTES de pedir a permissão (no Android 13+ o diálogo só aparece quando o
+ * app já tem um canal). A pessoa pode silenciar Agendamentos sem perder Mensagens, e vice-versa.
+ *
+ * Os QUATRO existem em todo aparelho (com som e "sem som" de cada categoria), porque o servidor escolhe
+ * o canal pela preferência da conta — que pode ter mudado em outro aparelho. Criar de novo um canal que
+ * já existe não duplica nem muda som/importância (o Android só aceita nome e descrição); por isso os de
+ * som são exatamente os de antes, sem `sound` (= som padrão do sistema), e os "sem som" nascem com
+ * `sound: null` (ver `canaisAndroid`). O que a pessoa tiver ajustado no Android fica como está.
  */
-export async function prepararCanal(): Promise<void> {
+export async function prepararCanais(): Promise<void> {
   if (Platform.OS !== "android") return;
-  const { id, ...canal } = canalAndroidDeMensagens();
-  await Notifications.setNotificationChannelAsync(id, {
-    ...canal,
-    importance: Notifications.AndroidImportance.HIGH,
-    lightColor: Cores.marca,
-    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
-  });
+  for (const { id, ...canal } of canaisAndroid()) {
+    await Notifications.setNotificationChannelAsync(id, {
+      ...canal,
+      importance: Notifications.AndroidImportance.HIGH,
+      lightColor: Cores.marca,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    });
+  }
+}
+
+/** Como o Android guarda o canal AGORA (inclui o que a pessoa mudou lá). null = sem canais ou ainda não criado. */
+export async function lerEstadoCanal(id: string): Promise<EstadoCanal | null> {
+  if (Platform.OS !== "android") return null;
+  const canal = await Notifications.getNotificationChannelAsync(id).catch(() => null);
+  if (!canal) return null;
+  const { NONE, DEFAULT } = Notifications.AndroidImportance;
+  // Abaixo de DEFAULT o Android não toca som, mesmo com som configurado no canal.
+  return { bloqueado: canal.importance === NONE, comSom: canal.importance >= DEFAULT && canal.sound !== null };
+}
+
+/** Abre as configurações DESTE canal no Android (cai nas do app se o aparelho não abrir a do canal). */
+export async function abrirConfiguracoesDoCanal(id: string): Promise<void> {
+  const pacote = Constants.expoConfig?.android?.package;
+  try {
+    if (Platform.OS !== "android" || !pacote) throw new Error("sem canal");
+    await Linking.sendIntent("android.settings.CHANNEL_NOTIFICATION_SETTINGS", [
+      { key: "android.provider.extra.APP_PACKAGE", value: pacote },
+      { key: "android.provider.extra.CHANNEL_ID", value: id },
+    ]);
+  } catch {
+    await Linking.openSettings().catch(() => undefined);
+  }
 }
 
 export async function lerPermissao(): Promise<SituacaoPermissao> {

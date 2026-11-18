@@ -47,6 +47,7 @@ const mensagemImagem = {
   editadaEm: null,
   excluidaEm: null,
   pedido: null,
+  agendamento: null,
   anexo: { id: "01a0a394-0010-7000-8000-000000000000", tipo: "imagem", largura: 1600, altura: 1067 },
 };
 
