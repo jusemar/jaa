@@ -46,6 +46,7 @@ import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
 import { useModalidadePedido } from "@/features/carrinho/hooks/use-modalidade-pedido";
 import { ehEmpresaFechada, motivoDoBloqueio } from "@/features/catalogo/lib/funcionamento";
 import { EtapaEnderecoEntrega } from "@/features/enderecos/components/etapa-endereco-entrega";
+import { useEnderecoPrincipalNoPedido } from "@/features/enderecos/hooks/use-endereco-principal-no-pedido";
 import { useStatusPedido } from "@/features/pedidos/hooks/use-status-pedido";
 import { criarPedido } from "@/features/pedidos/lib/api-pedidos";
 import { gerarIdCliente } from "@/lib/id-cliente";
@@ -741,6 +742,16 @@ function Conversa({
   const carrinhoDestaEmpresa = carrinho !== null && carrinho.empresa.identidadeId === outro.identidadeId;
   const temItensNoCarrinho = itensNoCarrinho > 0 && carrinhoDestaEmpresa;
   const carrinhoVisivel = temItensNoCarrinho && painelPedidoAberto;
+  // Entrega começa no endereço principal (ponto confirmado + cobertura conferida pelo servidor), sem sobrepor escolha.
+  useEnderecoPrincipalNoPedido({
+    empresaIdentidadeId: conversa.outraIdentidade.identidadeId,
+    ativo: temItensNoCarrinho && modalidade === "entrega",
+    temEndereco: enderecoEntrega !== null,
+    aoPropor: (endereco) => {
+      setEnderecoEntrega(endereco);
+      void consultarFreteEntrega(endereco);
+    },
+  });
   // "Seu pedido" tem CONTEÚDO agora? Então ele é a tela, e a conversa e o compositor ficam escondidos.
   const painelPedidoOcupado = trocaDeEmpresa !== null || (carrinhoVisivel && carrinho !== null) || (erroPedido !== null && !carrinhoVisivel);
   // Atalho para o pedido no RODAPÉ: com itens no carrinho e a pessoa na conversa/cardápio.

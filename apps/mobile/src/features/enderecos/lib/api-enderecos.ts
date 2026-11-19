@@ -176,3 +176,14 @@ export function atualizarEnderecoParaEmpresa(
 export function consultarCepNaApi(digitos: string): Promise<RespostaApi<EnderecoDoCep>> {
   return requisitarApi(`/enderecos/cep/${encodeURIComponent(digitos)}`, enderecoDoCepSchema, {});
 }
+
+// Endereço PRINCIPAL: escolha explícita da pessoa; o servidor tira o anterior na mesma transação.
+export function definirEnderecoPrincipal(
+  enderecoId: string,
+): Promise<RespostaApi<EnderecoCliente>> {
+  return requisitarApi(
+    caminho(`/${encodeURIComponent(enderecoId)}/principal`),
+    enderecoClienteSchema,
+    { method: "PUT", headers: comIdentidade() },
+  );
+}

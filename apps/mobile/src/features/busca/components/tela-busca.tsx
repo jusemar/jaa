@@ -42,7 +42,7 @@ import { formatarPrecoCentavos, interpretarPrecoDigitado } from "@/features/prod
 import { buscarPerfilProfissional } from "@/features/profissional/lib/api-perfil-profissional";
 import { useBuscaUnificada } from "../hooks/use-busca-unificada";
 import { buscarLocais, buscarRegiaoDoPonto, listarTiposParaFiltro } from "../lib/api-busca";
-import { MAXIMO_SELECIONADOS, alternarSelecionado, destinoDoServico, localDaEmpresa, locaisDaPessoa, type DestinoDaBusca } from "../lib/apresentacao-busca";
+import { MAXIMO_SELECIONADOS, alternarSelecionado, comoLocalCadastrado, destinoDoServico, localDaEmpresa, localEfetivo, locaisDaPessoa, type DestinoDaBusca, type LocalCadastrado } from "../lib/apresentacao-busca";
 import { enviarParaSelecionados, type SituacaoEnvio } from "../lib/enviar-para-selecionados";
 import { guardarUltimoLocal, lerUltimoLocal } from "../lib/local-da-busca";
 import { gerarIdCliente } from "@/lib/id-cliente";
@@ -67,8 +67,10 @@ export function TelaBusca() {
   const [filtrosPorTipo, setFiltrosPorTipo] = useState<Partial<Record<FiltroTipoBusca, FiltrosBusca>>>({});
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [escolhendoLocal, setEscolhendoLocal] = useState(false);
-  const [escolhido, setEscolhido] = useState<{ local: LocalBusca | null } | null>(null);
-  const [cadastrados, setCadastrados] = useState<LocalBusca[]>([]);
+  // A escolha é DA IDENTIDADE que a fez: trocando de conta/identidade, nada é herdado.
+  const [escolha, setEscolha] = useState<{ dono: string; valor: { local: LocalCadastrado | null } } | null>(null);
+  const escolhido = escolha && escolha.dono === identidadeId ? escolha.valor : null;
+  const [cadastrados, setCadastrados] = useState<{ dono: string; locais: LocalCadastrado[] } | null>(null);
   const [abrindo, setAbrindo] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [salvos, setSalvos] = useState<string[]>([]);
@@ -79,7 +81,7 @@ export function TelaBusca() {
     if (!identidadeId) return;
     let ativo = true;
     void lerUltimoLocal(identidadeId).then((ultimo) => {
-      if (ativo && ultimo) setEscolhido((atual) => atual ?? { local: ultimo });
+      if (ativo && ultimo) setEscolha((atual) => (atual && atual.dono === identidadeId ? atual : { dono: identidadeId, valor: { local: ultimo } }));
     });
     return () => {
       ativo = false;
@@ -90,7 +92,7 @@ export function TelaBusca() {
   useEffect(() => {
     if (!identidadeId) return;
     let ativo = true;
-    const carregar = async (): Promise<LocalBusca[]> => {
+    const carregar = async (): Promise<LocalCadastrado[]> => {
       if (empresaId) {
         const base = await obterBase(empresaId);
         return localDaEmpresa(base.ok ? base.dados : null);
@@ -99,7 +101,7 @@ export function TelaBusca() {
       return locaisDaPessoa(enderecos.ok ? enderecos.dados.enderecos : [], perfil.ok ? (perfil.dados.perfil?.base ?? null) : null);
     };
     void carregar().then((locais) => {
-      if (ativo) setCadastrados(locais);
+      if (ativo) setCadastrados({ dono: identidadeId, locais });
     });
     return () => {
       ativo = false;
@@ -107,13 +109,15 @@ export function TelaBusca() {
   }, [identidadeId, empresaId]);
 
   // Sem escolha ainda: o primeiro lugar cadastrado serve de sugestão. Nunca GPS sem a pessoa pedir.
-  const local = escolhido ? escolhido.local : (cadastrados[0] ?? null);
+  const locaisDaIdentidade = cadastrados && cadastrados.dono === identidadeId ? cadastrados.locais : null;
+  const local = localEfetivo(escolhido, locaisDaIdentidade);
   const filtros = filtrosPorTipo[tipo] ?? VAZIO;
   const { resposta, buscando, carregandoMais, erro, carregarMais, valido } = useBuscaUnificada({ termo, tipo, local, filtros });
 
-  function escolherLocal(novo: LocalBusca | null) {
-    setEscolhido({ local: novo });
-    void guardarUltimoLocal(identidadeId, novo);
+  function escolherLocal(novo: LocalBusca | LocalCadastrado | null) {
+    const escolhidoAgora = novo ? comoLocalCadastrado(novo) : null;
+    setEscolha({ dono: identidadeId, valor: { local: escolhidoAgora } });
+    void guardarUltimoLocal(identidadeId, escolhidoAgora);
     setEscolhendoLocal(false);
   }
 
@@ -344,7 +348,7 @@ export function TelaBusca() {
         {selecionando && selecionados.length > 0 && <MensagemParaVarios destinatarios={itensProfissionais.filter((item) => selecionados.includes(item.identidadeId))} />}
       </ScrollView>
 
-      {escolhendoLocal && <EscolherLocal cadastrados={cadastrados} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} />}
+      {escolhendoLocal && <EscolherLocal cadastrados={locaisDaIdentidade ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} />}
     </View>
   );
 }

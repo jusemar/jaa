@@ -19,6 +19,7 @@ import { RecursosDaEmpresa } from "@/features/empresas/components/recursos-da-em
 import { MinhasEmpresas } from "@/features/empresas/components/minhas-empresas";
 import { ROTULO_DA_ABA_DA_EMPRESA, abasDoPerfilDaEmpresa, type AbaPerfilEmpresa } from "@/features/empresas/lib/rascunho-funcionamento";
 import { EntradaPerfilProfissional } from "@/features/profissional/components/entrada-perfil-profissional";
+import { EntradaMeusEnderecos } from "@/features/enderecos/components/meus-enderecos";
 import { EntradaAgenda } from "@/features/agenda/components/entrada-agenda";
 import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { buscarMeuPerfil, enviarFotoPerfil, removerFotoPerfil, salvarPerfil, salvarPrivacidade } from "../lib/api-perfil";
@@ -387,6 +388,9 @@ export function TelaPerfil({
       {/* Agenda da identidade ATUANTE: a da empresa no Perfil da empresa, a da pessoa no pessoal — nunca uma pela outra. */}
       {mostra("agenda") && <EntradaAgenda />}
       {!ehEmpresa && <EntradaPerfilProfissional />}
+
+      {/* Endereços PESSOAIS (a empresa não tem agenda de endereços; a base dela fica em Logística). */}
+      {!ehEmpresa && <EntradaMeusEnderecos />}
 
       {/* Os horários que a PESSOA marcou com profissionais (o app não cria visitantes: sempre há conta). */}
       {!ehEmpresa && <AreaAgendamentos papel="cliente" titulo="Seus agendamentos" descricao="Horários que você marcou com profissionais." />}
