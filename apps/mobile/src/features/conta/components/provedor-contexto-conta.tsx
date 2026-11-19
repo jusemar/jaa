@@ -40,9 +40,10 @@ export function ProvedorContextoConta({ children }: { children: ReactNode }) {
   const ultimaBusca = useRef(0);
   const semSessao = useRef(false);
 
-  const recarregar = useCallback(async () => {
+  // Busca e aplica a resposta. Só mexe no estado DEPOIS do await, por isso pode ser chamada direto no efeito
+  // de montagem (o estado inicial já é "carregando", sem erro).
+  const buscarEAplicar = useCallback(async () => {
     const busca = ++ultimaBusca.current;
-    setEstado((atual) => ({ ...atual, carregando: true, erro: null }));
     const resultado = await buscarContextoConta();
     if (busca !== ultimaBusca.current) return;
     semSessao.current = resultado.tipo === "sem_sessao";
@@ -55,14 +56,19 @@ export function ProvedorContextoConta({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const recarregar = useCallback(async () => {
+    setEstado((atual) => ({ ...atual, carregando: true, erro: null }));
+    await buscarEAplicar();
+  }, [buscarEAplicar]);
+
   useEffect(() => {
-    void recarregar();
+    void buscarEAplicar();
     const assinatura = AppState.addEventListener("change", (situacao) => {
       // Sem sessão, voltar ao app não dispara chamada: o login avisa com `recarregar()`.
       if (situacao === "active" && !semSessao.current) void recarregar();
     });
     return () => assinatura.remove();
-  }, [recarregar]);
+  }, [buscarEAplicar, recarregar]);
 
   const valor = useMemo<ValorContextoConta>(
     () => ({ ...estado, capacidades: estado.contexto?.capacidades ?? SEM_CAPACIDADES, recarregar }),

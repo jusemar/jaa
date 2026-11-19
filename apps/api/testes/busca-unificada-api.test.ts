@@ -352,7 +352,11 @@ describe("produtos", () => {
 
   it("preço é filtro quando pedido, nunca critério de ordem", async () => {
     const baratos = bloco(await buscar(pesquisador, { termo: "pizza tamborim", tipo: "produtos", ...noLocal, precoMaxCentavos: 4000 }), "produtos");
-    assert.deepEqual(baratos.itens.map((item) => item.precoCentavos), [3900]);
+    // O filtro vale para TODO resultado, inclusive o de outros arquivos de teste ("pizza" acha as pizzas deles
+    // no banco compartilhado); a comparação exata fica só com o que este arquivo criou.
+    assert.ok(baratos.itens.every((item) => item.precoCentavos <= 4000), "nenhum resultado acima do teto");
+    const meus = new Set(empresasCriadas.map((empresa) => empresa.identidadeId));
+    assert.deepEqual(baratos.itens.filter((item) => meus.has(item.empresa.identidadeId)).map((item) => item.precoCentavos), [3900]);
   });
 });
 
