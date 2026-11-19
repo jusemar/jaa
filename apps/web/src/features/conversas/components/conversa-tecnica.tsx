@@ -81,6 +81,7 @@ import {
   type ConfirmacaoPedido,
 } from "@/features/carrinho/components/painel-carrinho";
 import { EtapaEnderecoEntrega } from "@/features/enderecos/components/etapa-endereco-entrega";
+import { useEnderecoPrincipalNoPedido } from "@/features/enderecos/hooks/use-endereco-principal-no-pedido";
 import { useCarrinho } from "@/features/carrinho/hooks/use-carrinho";
 import { useModalidadePedido } from "@/features/carrinho/hooks/use-modalidade-pedido";
 import { useFreteEntrega } from "@/features/carrinho/hooks/use-frete-entrega";
@@ -1005,6 +1006,16 @@ export function ConversaTecnica({
   const carrinhoVisivel =
     temItensNoCarrinho &&
     (painelPedido === "aberto" || (painelPedido === "automatico" && telaLarga));
+  // Entrega começa no endereço principal (ponto confirmado + cobertura conferida pelo servidor).
+  useEnderecoPrincipalNoPedido({
+    empresaIdentidadeId: conversa.outraIdentidade.identidadeId,
+    ativo: temItensNoCarrinho && modalidade === "entrega",
+    temEndereco: enderecoEntrega !== null,
+    aoPropor: (endereco) => {
+      setEnderecoEntrega(endereco);
+      void consultarFreteEntrega(endereco);
+    },
+  });
   /*
    * Coluna do pedido AINDA VAZIA: no desktop, com o cardápio aberto, ela já aparece convidando a
    * escolher — é o comportamento da referência, e evita a terceira coluna surgindo do nada no

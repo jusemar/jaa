@@ -25,6 +25,7 @@ const endereco = (id: string, dados: Partial<EnderecoCliente>): EnderecoCliente 
   longitude: -43.9,
   localizacaoConfirmadaEm: AGORA,
   criadoEm: AGORA,
+  principal: false,
   atualizadoEm: AGORA,
   ...dados,
 });

@@ -169,3 +169,14 @@ export function atualizarEnderecoParaEmpresa(
     },
   );
 }
+
+// Endereço PRINCIPAL: escolha explícita da pessoa; o servidor tira o anterior na mesma transação.
+export function definirEnderecoPrincipal(
+  enderecoId: string,
+): Promise<ResultadoApi<EnderecoCliente>> {
+  return requisitarApi(
+    caminho(`/${encodeURIComponent(enderecoId)}/principal`),
+    enderecoClienteSchema,
+    { method: "PUT", headers: comIdentidade() },
+  );
+}

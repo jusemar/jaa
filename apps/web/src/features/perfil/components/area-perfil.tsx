@@ -24,6 +24,7 @@ import { EntradaAgenda } from "@/features/agenda/components/entrada-agenda";
 import { AreaAgendamentos } from "@/features/agendamentos/components/area-agendamentos";
 import { LinkDoJaa } from "@/features/link/components/link-do-jaa";
 import { ContaESeguranca } from "./conta-e-seguranca";
+import { MeusEnderecos } from "@/features/enderecos/components/meus-enderecos";
 
 /*
  * PERFIL da identidade ATUANTE — pessoa ou empresa, a mesma tela.
@@ -47,12 +48,13 @@ import { ContaESeguranca } from "./conta-e-seguranca";
  * recusaria com CONTA_NECESSARIA).
  */
 
-type AbaPerfil = "perfil" | "privacidade" | "conta" | "agenda" | "profissional" | "agendamentos" | "empresas" | "recursos" | "horarios";
+type AbaPerfil = "perfil" | "privacidade" | "conta" | "enderecos" | "agenda" | "profissional" | "agendamentos" | "empresas" | "recursos" | "horarios";
 
 const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
   perfil: "Perfil",
   privacidade: "Privacidade",
   conta: "Conta e segurança",
+  enderecos: "Meus endereços",
   agenda: "Agenda",
   profissional: "Perfil profissional",
   agendamentos: "Agendamentos",
@@ -73,7 +75,7 @@ export function abasDoPerfil(ehEmpresa: boolean, tem: { empresas: boolean; horar
       ...(tem.horarios ? (["horarios"] as const) : []),
     ];
   }
-  return ["perfil", "privacidade", "conta", "agenda", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
+  return ["perfil", "privacidade", "conta", "enderecos", "agenda", "profissional", "agendamentos", ...(tem.empresas ? (["empresas"] as const) : [])];
 }
 
 export function AreaPerfil({
@@ -318,6 +320,17 @@ export function AreaPerfil({
       ))}
 
       {aba === "conta" && !ehEmpresa && <ContaESeguranca />}
+
+      {/* Endereços PESSOAIS: a empresa não tem esta aba (a base dela fica em Logística). */}
+      {aba === "enderecos" &&
+        !ehEmpresa &&
+        (ehVisitante ? (
+          <Secao titulo="Meus endereços" descricao="Casa, trabalho e outros lugares onde você recebe pedidos.">
+            <RecursoComConta titulo="Seus endereços" descricao="Salve endereços para pedir sem preencher tudo de novo e para buscar perto deles." />
+          </Secao>
+        ) : (
+          <MeusEnderecos />
+        ))}
 
       {aba === "recursos" && ehEmpresa && recursos}
 

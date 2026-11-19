@@ -74,6 +74,7 @@ const endereco: EnderecoCliente = {
   longitude: -43.938602,
   localizacaoConfirmadaEm: "2026-09-16T12:00:00.000Z",
   criadoEm: "2026-09-16T11:00:00.000Z",
+  principal: false,
   atualizadoEm: "2026-09-16T12:00:00.000Z",
 };
 

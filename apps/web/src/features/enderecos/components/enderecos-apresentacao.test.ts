@@ -26,6 +26,7 @@ const semPonto: EnderecoCliente = {
   longitude: null,
   localizacaoConfirmadaEm: null,
   criadoEm: "2026-09-16T11:00:00.000Z",
+  principal: false,
   atualizadoEm: "2026-09-16T11:00:00.000Z",
 };
 

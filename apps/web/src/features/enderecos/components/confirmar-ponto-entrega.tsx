@@ -49,7 +49,9 @@ export function ConfirmarPontoEntrega({
     | "pontoReferencia"
   >;
   chaveMapa: string;
-  empresaIdentidadeId: string;
+  // null = gestão dos endereços pessoais (Perfil → Meus endereços): sem empresa, não há cobertura a
+  // validar. No checkout é sempre a empresa do pedido, e a cobertura continua obrigatória.
+  empresaIdentidadeId: string | null;
   // Palpite da geocodificação (pode não existir): só serve para abrir o mapa perto.
   sugestao: Coordenadas | null;
   enviando: boolean;
@@ -106,7 +108,7 @@ export function ConfirmarPontoEntrega({
   }, [chaveMapa]);
 
   useEffect(() => {
-    if (!ponto) return;
+    if (!ponto || empresaIdentidadeId === null) return;
     let ativo = true;
     queueMicrotask(() => ativo && setCobertura("validando"));
     const temporizador = setTimeout(() => {
@@ -160,7 +162,7 @@ export function ConfirmarPontoEntrega({
       aria-label="Confirmar ponto de entrega"
       className="flex flex-col gap-2 rounded-jaa border border-borda bg-superficie p-3 text-sm"
     >
-      <h3 className="font-semibold">Confirme onde devemos entregar</h3>
+      <h3 className="font-semibold">{empresaIdentidadeId === null ? "Confirme onde fica este endereço" : "Confirme onde devemos entregar"}</h3>
       <p data-endereco-confirmacao className="text-xs text-conteudo-suave">
         {endereco.apelido ? `${endereco.apelido} · ` : ""}{formatarEnderecoResumido(endereco)} —{" "}
         {endereco.bairro}, {endereco.cidade}/{endereco.uf}
@@ -246,7 +248,7 @@ export function ConfirmarPontoEntrega({
         <button
           type="button"
           data-confirmar-ponto
-          disabled={enviando || !ponto || cobertura !== "atendida"}
+          disabled={enviando || !ponto || (empresaIdentidadeId !== null && cobertura !== "atendida")}
           onClick={() => ponto && aoConfirmar(ponto)}
           className="rounded bg-marca px-3 py-2 text-white disabled:opacity-50"
         >
