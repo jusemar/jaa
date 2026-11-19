@@ -25,6 +25,7 @@ import { BuscaProfissionais } from "@/features/busca-profissionais/components/bu
 import { salvarContato } from "@/features/contatos/lib/api-contatos";
 import { useBuscaUnificada } from "../hooks/use-busca-unificada";
 import { guardarUltimoLocal, lerUltimoLocal } from "../lib/local-da-busca";
+import { comoLocalCadastrado, localEfetivo, type LocalCadastrado } from "../lib/locais-cadastrados";
 import { CartaoEmpresa, CartaoPessoa, CartaoProduto, CartaoProfissional, CartaoServico } from "./cartoes-da-busca";
 import { FiltrosDaBusca } from "./filtros-da-busca";
 import { EscolherLocal, useLocaisCadastrados } from "./local-da-busca";
@@ -65,10 +66,15 @@ export function AreaBusca({
   const [filtrosPorTipo, setFiltrosPorTipo] = useState<Partial<Record<FiltroTipoBusca, FiltrosBusca>>>({});
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [escolhendoLocal, setEscolhendoLocal] = useState(false);
-  const [escolhido, setEscolhido] = useState<{ local: LocalBusca | null } | null>(() => {
+  // A escolha é DA IDENTIDADE que a fez: trocando de conta/identidade, vale a escolha guardada da nova.
+  const [escolha, setEscolha] = useState<{ dono: string; valor: { local: LocalCadastrado | null } | null }>(() => {
+    const ultimo = lerUltimoLocal(identidadeId);
+    return { dono: identidadeId, valor: ultimo ? { local: ultimo } : null };
+  });
+  const escolhido = escolha.dono === identidadeId ? escolha.valor : (() => {
     const ultimo = lerUltimoLocal(identidadeId);
     return ultimo ? { local: ultimo } : null;
-  });
+  })();
   const [vistosComoContato, setVistosComoContato] = useState<string[]>([]);
   const [salvando, setSalvando] = useState<string | null>(null);
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
@@ -76,7 +82,7 @@ export function AreaBusca({
   const { locais: cadastrados, removerEndereco } = useLocaisCadastrados();
 
   // Sem escolha ainda: o primeiro lugar cadastrado serve de sugestão. Nunca GPS sem a pessoa pedir.
-  const local = escolhido ? escolhido.local : (cadastrados?.[0] ?? null);
+  const local = localEfetivo(escolhido, cadastrados);
   const filtros = filtrosPorTipo[tipo] ?? VAZIO;
 
   const { resposta, buscando, carregandoMais, erro, carregarMais, valido } = useBuscaUnificada({ termo, tipo, local, filtros });
@@ -87,9 +93,10 @@ export function AreaBusca({
     if (campo.current && campo.current.offsetParent !== null) campo.current.focus();
   }, []);
 
-  function escolherLocal(novo: LocalBusca | null) {
-    setEscolhido({ local: novo });
-    guardarUltimoLocal(identidadeId, novo);
+  function escolherLocal(novo: LocalBusca | LocalCadastrado | null) {
+    const local = novo ? comoLocalCadastrado(novo) : null;
+    setEscolha({ dono: identidadeId, valor: { local } });
+    guardarUltimoLocal(identidadeId, local);
     setEscolhendoLocal(false);
   }
 

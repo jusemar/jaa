@@ -23,3 +23,21 @@ export function paraLocalCadastrado(local: LocalSalvo): LocalCadastrado {
 export function semOEndereco(locais: readonly LocalCadastrado[], enderecoId: string): LocalCadastrado[] {
   return locais.filter((local) => local.enderecoId !== enderecoId);
 }
+
+// Cidade ou GPS não têm endereço por trás; o que vem de "Seus locais" já traz o id.
+export function comoLocalCadastrado(local: LocalBusca | LocalCadastrado): LocalCadastrado {
+  return { descricao: local.descricao, latitude: local.latitude, longitude: local.longitude, enderecoId: "enderecoId" in local ? local.enderecoId : null };
+}
+
+/**
+ * LOCAL EFETIVO da busca. Sem escolha: o primeiro cadastrado (o principal vem antes). Escolha explícita
+ * sempre vence — inclusive "Buscar sem local" (null). Escolha que era endereço salvo usa as coordenadas
+ * ATUAIS dele; se ele foi excluído, a escolha antiga perde a validade e volta a sugestão.
+ */
+export function localEfetivo(escolha: { local: LocalCadastrado | null } | null, cadastrados: readonly LocalCadastrado[] | null): LocalCadastrado | null {
+  const sugestao = cadastrados?.[0] ?? null;
+  if (!escolha) return sugestao;
+  const local = escolha.local;
+  if (!local?.enderecoId || cadastrados === null) return local;
+  return cadastrados.find((candidato) => candidato.enderecoId === local.enderecoId) ?? sugestao;
+}

@@ -57,6 +57,11 @@ export function ListaEnderecos({
               Nada é cortado — é o endereço da entrega, tem de ser lido inteiro.
             */}
             <span className="flex min-w-0 flex-1 basis-56 flex-col">
+              {endereco.principal && (
+                <span data-endereco-principal className="self-start rounded-full bg-marca-suave px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-marca-suave-conteudo">
+                  Principal
+                </span>
+              )}
               <span className="text-xs text-conteudo-suave [overflow-wrap:anywhere]">
                 {formatarEnderecoResumido(endereco)}
               </span>

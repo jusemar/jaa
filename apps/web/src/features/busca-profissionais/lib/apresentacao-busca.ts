@@ -26,6 +26,9 @@ export interface LocalSalvo {
 
 export function locaisSalvosParaPesquisa(enderecos: readonly EnderecoCliente[], base: BaseProfissionalDoDono | null): LocalSalvo[] {
   const locais: LocalSalvo[] = [];
+  // O ENDEREÇO PRINCIPAL (com ponto confirmado) é a primeira sugestão; depois a base e os demais.
+  const principal = enderecos.find((endereco) => endereco.principal && endereco.latitude !== null && endereco.longitude !== null);
+  if (principal) locais.push(localDoEndereco(principal));
   if (base?.coordenadas) {
     locais.push({
       chave: "base-profissional",
@@ -35,15 +38,19 @@ export function locaisSalvosParaPesquisa(enderecos: readonly EnderecoCliente[], 
     });
   }
   for (const endereco of enderecos) {
-    if (endereco.latitude === null || endereco.longitude === null) continue;
-    locais.push({
-      chave: `endereco-${endereco.id}`,
-      rotulo: rotuloEndereco(endereco),
-      descricao: `${formatarEnderecoResumido(endereco)} – ${endereco.cidade}`,
-      coordenadas: { latitude: endereco.latitude, longitude: endereco.longitude },
-    });
+    if (endereco === principal || endereco.latitude === null || endereco.longitude === null) continue;
+    locais.push(localDoEndereco(endereco));
   }
   return locais;
+}
+
+function localDoEndereco(endereco: EnderecoCliente): LocalSalvo {
+  return {
+    chave: `endereco-${endereco.id}`,
+    rotulo: endereco.principal ? `${rotuloEndereco(endereco)} (principal)` : rotuloEndereco(endereco),
+    descricao: `${formatarEnderecoResumido(endereco)} – ${endereco.cidade}`,
+    coordenadas: { latitude: endereco.latitude as number, longitude: endereco.longitude as number },
+  };
 }
 
 // "Atendendo agora" / "Fechado agora": informação, nunca filtro. null = sem horário consultado.
