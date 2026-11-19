@@ -24,7 +24,7 @@ Comentários no código citam "seção N do CLAUDE.md"; elas estão aqui:
 | 13. Banco de dados | `api-realtime-banco.md` |
 | 14. Mensageria (Fase 1, notificações, push, imagens, áudio, presença, lista) | `mensageria.md` |
 | 14. Conversas com empresa, carrinho/pedido, operação do pedido | `empresas-catalogo-pedidos.md` |
-| 14. Endereço, entregadores, saída, base/fila, zonas, rotas, rastreamento | `logistica.md` |
+| 14. Endereço, Meus endereços e endereço principal (0077), entregadores, saída, base/fila, zonas, rotas, rastreamento | `logistica.md` |
 | 14. Motor Profissional, Agenda, Suporte oficial | `profissionais-e-agenda.md` |
 | 14. Vínculo profissional ↔ empresa e Agenda da Equipe (0072), gestão operacional dos atendimentos (0073), comissões e financeiro (0074/0075) | `equipe-atendimentos-financeiro.md` |
 | 14. Busca unificada (0076) | `busca-unificada.md` |
@@ -54,4 +54,4 @@ O texto dos documentos foi mantido como estava; estas são as leituras válidas:
 
 ## Migrations ainda não aplicadas em produção
 
-Segundo os próprios documentos: `0070`–`0076` (Fases A–F) não estão no Neon; aplicar só com ensaio prévio e autorização (`api-realtime-banco.md`).
+Segundo os próprios documentos: `0070`–`0076` (Fases A–F) e `0077` (endereço principal) não estão no Neon; aplicar só com ensaio prévio e autorização (`api-realtime-banco.md`).
