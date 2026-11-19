@@ -4,6 +4,8 @@ import {
   CAMPOS_ESTRUTURAIS_ENDERECO,
   alteracaoInvalidaLocalizacao,
   confirmarLocalizacaoEntradaSchema,
+  enderecoClienteSchema,
+  enderecoPrincipalConfirmado,
   criarEnderecoEntradaSchema,
   enderecoTemLocalizacaoConfirmada,
   formatarCep,
@@ -112,5 +114,35 @@ describe("exibição", () => {
     assert.equal(formatarEnderecoResumido(base), "Rua das Flores, 150 — Apto 302");
     assert.equal(formatarEnderecoResumido({ ...base, complemento: null }), "Rua das Flores, 150");
     assert.equal(formatarCep("30123000"), "30123-000");
+  });
+});
+
+describe("endereço principal", () => {
+  const base = { latitude: -19.9, longitude: -43.9, localizacaoConfirmadaEm: "2026-11-19T00:00:00.000Z" };
+
+  it("resposta de servidor anterior à 0077 (sem o campo) é lida como não principal", () => {
+    const antigo = {
+      id: "0199b000-0000-7000-8000-0000000000a1",
+      cep: "30123000",
+      logradouro: "Rua das Flores",
+      numero: "150",
+      bairro: "Centro",
+      cidade: "Belo Horizonte",
+      uf: "MG",
+      apelido: null,
+      complemento: null,
+      pontoReferencia: null,
+      ...base,
+      criadoEm: "2026-11-19T00:00:00.000Z",
+      atualizadoEm: "2026-11-19T00:00:00.000Z",
+    };
+    assert.equal(enderecoClienteSchema.parse(antigo).principal, false);
+  });
+
+  it("só o principal com ponto confirmado pode ser proposto sozinho", () => {
+    assert.equal(enderecoPrincipalConfirmado([{ ...base, principal: false }]), null);
+    assert.equal(enderecoPrincipalConfirmado([{ principal: true, latitude: null, longitude: null, localizacaoConfirmadaEm: null }]), null);
+    const principal = { ...base, principal: true };
+    assert.equal(enderecoPrincipalConfirmado([{ ...base, principal: false }, principal]), principal);
   });
 });

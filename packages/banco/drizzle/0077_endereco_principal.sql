@@ -1,0 +1,4 @@
+-- ENDEREÇO PRINCIPAL da pessoa (só acréscimos, sem backfill): nenhum endereço antigo vira principal sozinho.
+ALTER TABLE "enderecos_cliente" ADD COLUMN "principal" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "enderecos_cliente_um_principal_por_identidade" ON "enderecos_cliente" USING btree ("identidade_id") WHERE "enderecos_cliente"."principal" and "enderecos_cliente"."arquivado_em" is null;--> statement-breakpoint
+ALTER TABLE "enderecos_cliente" ADD CONSTRAINT "enderecos_cliente_arquivado_nao_principal" CHECK (not ("enderecos_cliente"."principal" and "enderecos_cliente"."arquivado_em" is not null));

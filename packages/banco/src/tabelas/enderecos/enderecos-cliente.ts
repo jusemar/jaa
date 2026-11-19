@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { identidades } from "../identidades/identidades.js";
 
 /**
@@ -32,6 +32,8 @@ export const enderecosCliente = pgTable(
     longitude: numeric({ precision: 9, scale: 6, mode: "number" }),
     // Marca a CONFIRMAÇÃO EXPLÍCITA do cliente. Abrir o mapa não confirma nada.
     localizacaoConfirmadaEm: timestamp({ withTimezone: true }),
+    // Endereço PRINCIPAL da pessoa: escolha explícita, no máximo um ativo por identidade (índice abaixo).
+    principal: boolean().notNull().default(false),
     // Remoção é lógica: pedidos antigos continuam referenciando o endereço de origem.
     arquivadoEm: timestamp({ withTimezone: true }),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -43,6 +45,12 @@ export const enderecosCliente = pgTable(
   (tabela) => [
     // "Endereços desta identidade", do mais recente para o mais antigo.
     index("enderecos_cliente_identidade_id_id_idx").on(tabela.identidadeId, tabela.id),
+    // No máximo UM principal ativo por identidade; a troca acontece numa transação só.
+    uniqueIndex("enderecos_cliente_um_principal_por_identidade")
+      .on(tabela.identidadeId)
+      .where(sql`${tabela.principal} and ${tabela.arquivadoEm} is null`),
+    // Arquivar tira a condição de principal: endereço arquivado nunca é principal.
+    check("enderecos_cliente_arquivado_nao_principal", sql`not (${tabela.principal} and ${tabela.arquivadoEm} is not null)`),
     // Ou o ponto está confirmado por inteiro (lat + long + data), ou não existe confirmação nenhuma.
     check(
       "enderecos_cliente_localizacao_completa",

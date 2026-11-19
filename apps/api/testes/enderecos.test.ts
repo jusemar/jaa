@@ -368,3 +368,71 @@ describe("pedido com destino", () => {
     assert.equal(legado.json().totalCentavos, 7980, "o resto do pedido continua intacto");
   });
 });
+
+describe("endereço principal", () => {
+  const principal = (pessoa: Pessoa, enderecoId: string) => ctx.api(pessoa, "PUT", `/enderecos/${enderecoId}/principal`);
+  const listar = async (pessoa: Pessoa): Promise<EnderecoCliente[]> => ((await ctx.api(pessoa, "GET", "/enderecos")).json() as ListaEnderecos).enderecos;
+  const principaisNoBanco = async (pessoa: Pessoa) =>
+    (await ctx.banco.select().from(enderecosCliente).where(eq(enderecosCliente.identidadeId, pessoa.identidadeId))).filter((linha) => linha.principal);
+
+  it("nasce sem principal; só a escolha explícita define, e a troca deixa um só", async () => {
+    const casa = await cadastrar(C, { apelido: "Casa C" });
+    const trabalho = await cadastrar(C, { apelido: "Trabalho C" });
+    assert.equal(casa.principal, false, "ninguém vira principal sozinho");
+    assert.equal((await listar(C)).some((endereco) => endereco.principal), false);
+
+    const primeira = await principal(C, casa.id);
+    assert.equal(primeira.statusCode, 200, primeira.body);
+    assert.equal((primeira.json() as EnderecoCliente).principal, true);
+
+    assert.equal((await principal(C, trabalho.id)).statusCode, 200);
+    const lista = await listar(C);
+    assert.deepEqual(lista.filter((endereco) => endereco.principal).map((endereco) => endereco.id), [trabalho.id]);
+    assert.equal(lista[0]?.id, trabalho.id, "o principal vem primeiro na lista");
+
+    // Repetir é idempotente.
+    assert.equal((await principal(C, trabalho.id)).statusCode, 200);
+    assert.equal((await principaisNoBanco(C)).length, 1);
+  });
+
+  it("trocas simultâneas terminam com exatamente um principal", async () => {
+    const um = await cadastrar(C, { apelido: "Um" });
+    const dois = await cadastrar(C, { apelido: "Dois" });
+    const respostas = await Promise.all([principal(C, um.id), principal(C, dois.id), principal(C, um.id)]);
+    assert.ok(respostas.every((resposta) => resposta.statusCode === 200));
+    assert.equal((await principaisNoBanco(C)).length, 1);
+  });
+
+  it("só a própria pessoa: endereço alheio é 404, empresa é 403, e nada muda", async () => {
+    const meu = await cadastrar(B, { apelido: "Principal da B" });
+    assert.equal((await principal(B, meu.id)).statusCode, 200);
+
+    const doOutro = await cadastrar(C, { apelido: "Alvo" });
+    assert.equal((await principal(B, doOutro.id)).statusCode, 404);
+    assert.equal((await principal(B, randomUUID())).statusCode, 404);
+    assert.equal((await principal(como(A, pizzaria.identidadeId), meu.id)).statusCode, 403);
+
+    assert.equal((await listar(C)).find((endereco) => endereco.id === doOutro.id)?.principal, false);
+    assert.equal((await listar(B)).find((endereco) => endereco.id === meu.id)?.principal, true);
+  });
+
+  it("excluir arquiva e tira a condição de principal; arquivado não volta a ser principal", async () => {
+    const endereco = await cadastrar(C, { apelido: "Vai sair" });
+    assert.equal((await principal(C, endereco.id)).statusCode, 200);
+    assert.equal((await ctx.api(C, "DELETE", `/enderecos/${endereco.id}`)).statusCode, 204);
+
+    const [linha] = await ctx.banco.select().from(enderecosCliente).where(eq(enderecosCliente.id, endereco.id));
+    assert.ok(linha?.arquivadoEm);
+    assert.equal(linha?.principal, false);
+    assert.equal((await principaisNoBanco(C)).length, 0, "a pessoa fica sem principal até escolher outro");
+    assert.equal((await principal(C, endereco.id)).statusCode, 404);
+  });
+
+  it("editar o texto ou ajustar o ponto não muda o principal", async () => {
+    const endereco = await cadastrar(C, { apelido: "Fixo" });
+    await principal(C, endereco.id);
+    await ctx.api(C, "PATCH", `/enderecos/${endereco.id}`, { ...enderecoBase, apelido: "Fixo", numero: "151" });
+    assert.equal((await confirmar(C, endereco.id)).statusCode, 200);
+    assert.equal((await listar(C)).find((salvo) => salvo.id === endereco.id)?.principal, true);
+  });
+});

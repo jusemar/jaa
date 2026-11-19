@@ -11,6 +11,7 @@ import {
   buscarEndereco,
   confirmarLocalizacao,
   contarEnderecos,
+  definirPrincipal,
   inserirEndereco,
   inserirEnderecoComLocalizacao,
   listarEnderecos,
@@ -159,4 +160,14 @@ export async function arquivarEnderecoDoCliente(
   return (await arquivarEndereco(banco, identidadeId, enderecoId))
     ? { tipo: "ok", dados: null }
     : { tipo: "endereco-nao-encontrado" };
+}
+
+// Endereço principal: escolha explícita da própria identidade (a troca é atômica no repositório).
+export async function definirEnderecoPrincipal(
+  banco: Banco,
+  identidadeId: string,
+  enderecoId: string,
+): Promise<Resultado<EnderecoRegistro>> {
+  const endereco = await definirPrincipal(banco, identidadeId, enderecoId);
+  return endereco ? { tipo: "ok", dados: endereco } : { tipo: "endereco-nao-encontrado" };
 }

@@ -135,11 +135,22 @@ export const enderecoClienteSchema = z.object({
   latitude: z.number().nullable(),
   longitude: z.number().nullable(),
   localizacaoConfirmadaEm: z.iso.datetime().nullable(),
+  // ENDEREÇO PRINCIPAL (no máximo um por identidade, sempre escolhido pela pessoa). Padrão `false` na
+  // leitura: cliente novo falando com servidor anterior à 0077 continua funcionando.
+  principal: z.boolean().default(false),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });
 
 export type EnderecoCliente = z.infer<typeof enderecoClienteSchema>;
+
+/**
+ * Endereço que um fluxo pode PROPOR sozinho (carrinho, busca): o principal, e só se o ponto já foi
+ * confirmado no mapa. Sem principal confirmado, nada é proposto — a pessoa escolhe.
+ */
+export function enderecoPrincipalConfirmado<T extends Pick<EnderecoCliente, "principal" | "latitude" | "longitude" | "localizacaoConfirmadaEm">>(enderecos: readonly T[]): T | null {
+  return enderecos.find((endereco) => endereco.principal && endereco.latitude !== null && endereco.longitude !== null && endereco.localizacaoConfirmadaEm !== null) ?? null;
+}
 
 export const listaEnderecosSchema = z.object({
   enderecos: z.array(enderecoClienteSchema),

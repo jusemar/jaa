@@ -18,6 +18,7 @@ export function serializarEndereco(endereco: EnderecoRegistro): EnderecoCliente 
     latitude: endereco.latitude,
     longitude: endereco.longitude,
     localizacaoConfirmadaEm: endereco.localizacaoConfirmadaEm?.toISOString() ?? null,
+    principal: endereco.principal,
     criadoEm: endereco.criadoEm.toISOString(),
     atualizadoEm: endereco.atualizadoEm.toISOString(),
   };

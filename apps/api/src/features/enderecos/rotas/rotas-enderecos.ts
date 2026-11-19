@@ -23,6 +23,7 @@ import {
   cadastrarEndereco,
   cadastrarEnderecoComLocalizacao,
   confirmarPontoDeEntrega,
+  definirEnderecoPrincipal,
   editarEndereco,
   editarEnderecoComLocalizacao,
   listarEnderecosDoCliente,
@@ -243,6 +244,32 @@ export function registrarRotasEnderecos(
       if (resultado.tipo !== "ok")
         return responder(resposta, 404, NAO_ENCONTRADO);
       return resposta.code(204).send();
+    },
+  );
+
+  // ENDEREÇO PRINCIPAL: só a identidade pessoal dona; a troca tira o principal anterior na mesma transação.
+  servidor.put(
+    "/enderecos/:enderecoId/principal",
+    { preHandler },
+    async (requisicao, resposta) => {
+      const identidadeId = identidadePessoal(requisicao, resposta);
+      if (!identidadeId) return resposta;
+
+      const parametros = parametrosEnderecoSchema.safeParse(requisicao.params);
+      if (!parametros.success)
+        return responder(resposta, 400, {
+          codigo: "DADOS_INVALIDOS",
+          mensagem: "Endereço inválido.",
+        });
+
+      const resultado = await definirEnderecoPrincipal(
+        banco,
+        identidadeId,
+        parametros.data.enderecoId,
+      );
+      if (resultado.tipo !== "ok")
+        return responder(resposta, 404, NAO_ENCONTRADO);
+      return serializarEndereco(resultado.dados);
     },
   );
 

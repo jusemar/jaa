@@ -1,7 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { enderecosCliente } from "@jaa/banco/schema";
 import type { Coordenadas } from "@jaa/contratos";
-import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, ne, sql } from "drizzle-orm";
 
 export type EnderecoRegistro = typeof enderecosCliente.$inferSelect;
 
@@ -36,7 +36,8 @@ export function listarEnderecos(
         isNull(enderecosCliente.arquivadoEm),
       ),
     )
-    .orderBy(desc(enderecosCliente.id));
+    // Principal primeiro; depois do mais recente para o mais antigo.
+    .orderBy(desc(enderecosCliente.principal), desc(enderecosCliente.id));
 }
 
 export async function buscarEndereco(
@@ -186,7 +187,8 @@ export async function arquivarEndereco(
 ): Promise<boolean> {
   const arquivados = await banco
     .update(enderecosCliente)
-    .set({ arquivadoEm: new Date() })
+    // Arquivado nunca é principal (CHECK no banco): a pessoa fica sem principal até escolher outro.
+    .set({ arquivadoEm: new Date(), principal: false })
     .where(
       and(
         eq(enderecosCliente.id, enderecoId),
@@ -196,6 +198,38 @@ export async function arquivarEndereco(
     )
     .returning({ id: enderecosCliente.id });
   return arquivados.length > 0;
+}
+
+/**
+ * Define o PRINCIPAL da identidade numa transação: trava por identidade (duas trocas simultâneas não
+ * se atropelam), confere que o endereço é dela e está ativo, tira o anterior e marca o novo. O índice
+ * único parcial é a segunda barreira. null = endereço inexistente, alheio ou arquivado.
+ */
+export function definirPrincipal(
+  banco: Banco,
+  identidadeId: string,
+  enderecoId: string,
+): Promise<EnderecoRegistro | null> {
+  return banco.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`jaa:endereco-principal:${identidadeId}`}, 0))`);
+    const doDono = and(eq(enderecosCliente.identidadeId, identidadeId), isNull(enderecosCliente.arquivadoEm));
+    const [alvo] = await tx
+      .select({ id: enderecosCliente.id })
+      .from(enderecosCliente)
+      .where(and(eq(enderecosCliente.id, enderecoId), doDono))
+      .for("update");
+    if (!alvo) return null;
+    await tx
+      .update(enderecosCliente)
+      .set({ principal: false })
+      .where(and(doDono, eq(enderecosCliente.principal, true), ne(enderecosCliente.id, enderecoId)));
+    const [endereco] = await tx
+      .update(enderecosCliente)
+      .set({ principal: true })
+      .where(and(eq(enderecosCliente.id, enderecoId), doDono))
+      .returning();
+    return endereco ?? null;
+  });
 }
 
 export const ordemDeterministica = asc(enderecosCliente.id);
