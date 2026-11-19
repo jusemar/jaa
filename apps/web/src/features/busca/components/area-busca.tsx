@@ -73,7 +73,7 @@ export function AreaBusca({
   const [salvando, setSalvando] = useState<string | null>(null);
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
   const [envioEmGrupo, setEnvioEmGrupo] = useState<IntencaoProfissional | null>(null);
-  const { locais: cadastrados } = useLocaisCadastrados();
+  const { locais: cadastrados, removerEndereco } = useLocaisCadastrados();
 
   // Sem escolha ainda: o primeiro lugar cadastrado serve de sugestão. Nunca GPS sem a pessoa pedir.
   const local = escolhido ? escolhido.local : (cadastrados?.[0] ?? null);
@@ -358,7 +358,7 @@ export function AreaBusca({
         )}
       </div>
 
-      {escolhendoLocal && <EscolherLocal cadastrados={cadastrados ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} />}
+      {escolhendoLocal && <EscolherLocal cadastrados={cadastrados ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} aoRemoverEndereco={removerEndereco} />}
       {envioEmGrupo && local && (
         <BuscaProfissionais
           intencao={envioEmGrupo}

@@ -1,0 +1,25 @@
+import type { LocalBusca } from "@jaa/contratos";
+import type { LocalSalvo } from "@/features/busca-profissionais/lib/apresentacao-busca";
+
+/*
+ * "SEUS LOCAIS" da janela Onde buscar. Só o que é ENDEREÇO da agenda pessoal pode ser excluído dali
+ * (`DELETE /enderecos/:id`, que arquiva: pedidos e entregas antigos guardam o próprio snapshot). Bases
+ * (do perfil profissional ou da empresa) são configuradas nas telas delas e nunca ganham o X.
+ */
+
+export interface LocalCadastrado extends LocalBusca {
+  // Id do endereço da agenda pessoal; null = base, que não se exclui por aqui.
+  enderecoId: string | null;
+}
+
+const PREFIXO_ENDERECO = "endereco-";
+
+export function paraLocalCadastrado(local: LocalSalvo): LocalCadastrado {
+  const enderecoId = local.chave.startsWith(PREFIXO_ENDERECO) ? local.chave.slice(PREFIXO_ENDERECO.length) || null : null;
+  return { descricao: local.descricao, latitude: local.coordenadas.latitude, longitude: local.coordenadas.longitude, enderecoId };
+}
+
+// Depois que o servidor confirmou a exclusão: some só aquele endereço, o resto fica como estava.
+export function semOEndereco(locais: readonly LocalCadastrado[], enderecoId: string): LocalCadastrado[] {
+  return locais.filter((local) => local.enderecoId !== enderecoId);
+}

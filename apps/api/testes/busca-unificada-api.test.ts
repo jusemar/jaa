@@ -437,6 +437,17 @@ describe("profissionais: o motor de sempre", () => {
     assert.ok(filtrado.itens.every((item) => item.atendeNoHorario === true));
   });
 
+  it("parte do nome da atividade acha quem COBRE o local; fora da cobertura só sobra a sugestão", async () => {
+    const parcial = bloco(await buscar(pesquisador, { termo: "cabel", tipo: "profissionais", ...noLocal }), "profissionais");
+    assert.ok(parcial.intencoes.some((intencao) => intencao.servicoId === CABELEIREIRO), "sugere a atividade");
+    assert.ok(parcial.itens.some((item) => item.identidadeId === ana.identidadeId), "Ana cobre o local (10 km da base)");
+
+    // 80 km ao sul: nem Ana (10 km) nem Bia (30 km) atendem ali, por maior que seja o raio da busca.
+    const foraDaArea = bloco(await buscar(pesquisador, { termo: "cabel", tipo: "profissionais", ...aoNorte(-80), raioKm: 50 }), "profissionais");
+    assert.ok(foraDaArea.intencoes.some((intencao) => intencao.servicoId === CABELEIREIRO), "a sugestão continua");
+    assert.equal(foraDaArea.itens.some((item) => item.identidadeId === ana.identidadeId || item.identidadeId === bia.identidadeId), false);
+  });
+
   it("sem local: avisa e ainda oferece as intenções", async () => {
     const pro = bloco(await buscar(pesquisador, { termo: "cabeleireiro", tipo: "profissionais" }), "profissionais");
     assert.equal(pro.precisaDeLocal, true);

@@ -299,6 +299,22 @@ describe("pedido com destino", () => {
     assert.equal(antigo.destino?.latitude, PONTO.latitude);
   });
 
+  it("excluir (arquivar) o endereço depois não altera o pedido feito com ele", async () => {
+    const endereco = await cadastrar(B, { apelido: "Excluído depois" });
+    await confirmar(B, endereco.id);
+    const pedido: Pedido = (await pedir(B, endereco.id)).json();
+
+    assert.equal((await ctx.api(B, "DELETE", `/enderecos/${endereco.id}`)).statusCode, 204);
+    const lista: ListaEnderecos = (await ctx.api(B, "GET", "/enderecos")).json();
+    assert.equal(lista.enderecos.some((salvo) => salvo.id === endereco.id), false, "sai dos locais da pessoa");
+
+    const antigo: Pedido = (await ctx.api(B, "GET", `/pedidos/${pedido.id}`)).json();
+    assert.equal(antigo.destino?.logradouro, "Rua das Flores");
+    assert.equal(antigo.destino?.numero, "150");
+    assert.equal(antigo.destino?.latitude, PONTO.latitude);
+    assert.equal(antigo.destino?.enderecoId, endereco.id);
+  });
+
   it("endereço confirmado é reutilizado: o segundo pedido não exige nova confirmação", async () => {
     const endereco = await cadastrar(B, { apelido: "Recorrente" });
     await confirmar(B, endereco.id);

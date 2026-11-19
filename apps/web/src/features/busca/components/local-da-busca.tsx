@@ -1,43 +1,67 @@
 "use client";
 
 import { TERMO_BUSCA_TAMANHO_MINIMO, type LocalBusca } from "@jaa/contratos";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
+import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { Folha } from "@/components/ui/folha";
+import { IconeFechar } from "@/components/ui/icones";
 import { Aviso, Botao } from "@/components/ui/primitivos";
 import { carregarLocaisDaPesquisa } from "@/features/busca-profissionais/lib/locais-da-pesquisa";
-import { listarEnderecos } from "@/features/enderecos/lib/api-enderecos";
+import { arquivarEndereco, listarEnderecos } from "@/features/enderecos/lib/api-enderecos";
 import { obterBase } from "@/features/entregas/lib/api-entregas";
 import { verificarIdentidadeOperavel } from "@/features/identidades/lib/api-identidades";
 import { buscarPerfilProfissional } from "@/features/profissional/lib/api-perfil-profissional";
 import { obterIdentidadeAtuante } from "@/lib/identidade-atuante";
 import { buscarLocais, buscarRegiaoDoPonto } from "../lib/api-busca";
+import { paraLocalCadastrado, semOEndereco, type LocalCadastrado } from "../lib/locais-cadastrados";
 
 /*
  * "BUSCANDO EM": onde a busca acontece, em uma linha, trocável a qualquer hora. Três caminhos sem exigir
  * mapa nem GPS: lugares já cadastrados (só com conta), cidade pelo nome (malha oficial local) e, se a pessoa
  * pedir, a localização do aparelho. O ponto é só parâmetro da consulta.
  */
-export function useLocaisCadastrados(): { locais: LocalBusca[] | null } {
+export function useLocaisCadastrados(): { locais: LocalCadastrado[] | null; removerEndereco: (enderecoId: string) => Promise<string | null> } {
   const { visitante } = useCapacidadesSessao();
   const atuante = obterIdentidadeAtuante();
-  const [locais, setLocais] = useState<LocalBusca[] | null>(null);
+  const [locais, setLocais] = useState<LocalCadastrado[] | null>(null);
   useEffect(() => {
     // Visitante não tem lugares cadastrados: nem pergunta (o servidor pediria conta).
     if (visitante) return;
     let ativo = true;
     void carregarLocaisDaPesquisa(atuante, { listarEnderecos, buscarPerfilProfissional, verificarIdentidadeOperavel, obterBaseEmpresa: obterBase }).then((encontrados) => {
-      if (ativo) setLocais(encontrados.map((local) => ({ descricao: local.descricao, latitude: local.coordenadas.latitude, longitude: local.coordenadas.longitude })));
+      if (ativo) setLocais(encontrados.map(paraLocalCadastrado));
     });
     return () => {
       ativo = false;
     };
   }, [atuante, visitante]);
-  return { locais: visitante ? [] : locais };
+
+  // Exclui (arquiva) um endereço da agenda pessoal. A lista só muda DEPOIS do 204 do servidor, que confere
+  // que o endereço é da identidade da sessão; devolve a mensagem de erro, ou null quando deu certo.
+  const removerEndereco = useCallback(async (enderecoId: string) => {
+    const resposta = await arquivarEndereco(enderecoId);
+    if (!resposta.ok) return resposta.status === 0 ? "Sem conexão. Tente de novo." : resposta.mensagem;
+    setLocais((atuais) => (atuais ? semOEndereco(atuais, enderecoId) : atuais));
+    return null;
+  }, []);
+
+  return { locais: visitante ? [] : locais, removerEndereco };
 }
 
-export function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrados: LocalBusca[]; aoEscolher: (local: LocalBusca | null) => void; aoFechar: () => void }) {
+export function EscolherLocal({
+  cadastrados,
+  aoEscolher,
+  aoFechar,
+  aoRemoverEndereco,
+}: {
+  cadastrados: LocalCadastrado[];
+  aoEscolher: (local: LocalBusca | null) => void;
+  aoFechar: () => void;
+  aoRemoverEndereco: (enderecoId: string) => Promise<string | null>;
+}) {
   const [termo, setTermo] = useState("");
+  const [removendo, setRemovendo] = useState<{ local: LocalCadastrado; ocupado: boolean; erro: string | null } | null>(null);
   const [cidades, setCidades] = useState<LocalBusca[] | null>(null);
   const [gps, setGps] = useState<"ocioso" | "obtendo" | "erro">("ocioso");
 
@@ -75,6 +99,33 @@ export function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrad
     );
   }
 
+  async function confirmarRemocao() {
+    if (!removendo?.local.enderecoId) return;
+    setRemovendo({ ...removendo, ocupado: true, erro: null });
+    const erro = await aoRemoverEndereco(removendo.local.enderecoId);
+    setRemovendo(erro ? { ...removendo, ocupado: false, erro } : null);
+  }
+
+  const opcaoCadastrada = (local: LocalCadastrado) => (
+    <li key={local.enderecoId ?? `${local.latitude},${local.longitude}`} className="flex items-center">
+      <button type="button" data-opcao-local onClick={() => aoEscolher(local)} className="flex min-h-11 min-w-0 flex-1 items-center px-3 text-left text-sm text-conteudo hover:bg-superficie-suave focus-visible:bg-superficie-suave focus-visible:outline-2">
+        {local.descricao}
+      </button>
+      {local.enderecoId && (
+        <button
+          type="button"
+          data-remover-local={local.enderecoId}
+          aria-label={`Excluir ${local.descricao}`}
+          title="Excluir local"
+          onClick={() => setRemovendo({ local, ocupado: false, erro: null })}
+          className="grid h-11 w-11 shrink-0 place-items-center text-conteudo-suave hover:bg-superficie-suave hover:text-conteudo focus-visible:outline-2"
+        >
+          <IconeFechar className="h-4 w-4" />
+        </button>
+      )}
+    </li>
+  );
+
   const opcao = (local: LocalBusca) => (
     <li key={`${local.latitude},${local.longitude}`}>
       <button type="button" data-opcao-local onClick={() => aoEscolher(local)} className="flex min-h-11 w-full items-center px-3 text-left text-sm text-conteudo hover:bg-superficie-suave focus-visible:bg-superficie-suave focus-visible:outline-2">
@@ -103,7 +154,7 @@ export function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrad
         {cadastrados.length > 0 && (
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium text-conteudo">Seus locais</p>
-            <ul className="divide-y divide-borda overflow-hidden rounded-jaa-compacto border border-borda">{cadastrados.map(opcao)}</ul>
+            <ul className="divide-y divide-borda overflow-hidden rounded-jaa-compacto border border-borda">{cadastrados.map(opcaoCadastrada)}</ul>
           </div>
         )}
         <div className="flex flex-wrap gap-2">
@@ -116,6 +167,19 @@ export function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrad
         </div>
         {gps === "erro" && <Aviso tom="atencao">Não conseguimos sua localização. Escolha uma cidade.</Aviso>}
       </div>
+      {removendo && (
+        <DialogoConfirmacao
+          titulo="Excluir este local?"
+          texto={`${removendo.local.descricao} sai dos seus endereços. Pedidos já feitos continuam com o endereço que foi usado neles.`}
+          rotuloConfirmar="Excluir"
+          perigosa
+          ocupado={removendo.ocupado}
+          erro={removendo.erro}
+          aoConfirmar={() => void confirmarRemocao()}
+          aoCancelar={() => setRemovendo(null)}
+          dados={{ "data-confirmar-remover-local": true }}
+        />
+      )}
     </Folha>
   );
 }
