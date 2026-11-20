@@ -125,10 +125,11 @@ export function AppJaa({
    * profissional com agenda, ou retomando o que o visitante deixou pendente nesta aba antes de entrar.
    */
   // `cliente`: o PROFISSIONAL agendando alguém na própria Agenda ("escolher" = começa pelo cliente).
-  const [agendar, setAgendar] = useState<{ profissional: ProfissionalDoAgendar; retomada: AgendamentoPendente | null; cliente?: ClienteDoAgendar | "escolher" } | null>(() =>
+  // `servicoInicialId`: veio de um resultado de SERVIÇO na busca, que já abre nos dias e horários dele.
+  const [agendar, setAgendar] = useState<{ profissional: ProfissionalDoAgendar; retomada: AgendamentoPendente | null; cliente?: ClienteDoAgendar | "escolher"; servicoInicialId?: string | null } | null>(() =>
     destinoInicial?.abrirAgenda ? { profissional: destinoInicial.abrirAgenda, retomada: null } : null,
   );
-  useEffect(() => ouvirAbrirAgendar((profissional) => setAgendar({ profissional, retomada: null })), []);
+  useEffect(() => ouvirAbrirAgendar((profissional, servicoInicialId) => setAgendar({ profissional, retomada: null, servicoInicialId })), []);
   useEffect(() => {
     if (visitante) return;
     const pendente = lerPendente();
@@ -315,10 +316,11 @@ export function AppJaa({
     <ProvedorCapacidades value={capacidades}>
       {agendar && (
         <FluxoAgendar
-          key={`${agendar.profissional.identidadeId}:${agendar.cliente === undefined ? "cliente" : typeof agendar.cliente === "string" ? agendar.cliente : agendar.cliente.identidadeId}`}
+          key={`${agendar.profissional.identidadeId}:${agendar.cliente === undefined ? "cliente" : typeof agendar.cliente === "string" ? agendar.cliente : agendar.cliente.identidadeId}:${agendar.servicoInicialId ?? ""}`}
           profissional={agendar.profissional}
           retomada={agendar.retomada}
           cliente={agendar.cliente}
+          servicoInicialId={agendar.servicoInicialId ?? null}
           aoFechar={fecharAgendar}
         />
       )}

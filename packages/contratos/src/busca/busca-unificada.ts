@@ -142,7 +142,8 @@ export const ORIGENS_OFERTA_BUSCA = ["profissional", "empresa", "equipe"] as con
 // Cada OFERTA é um resultado: o mesmo "Corte masculino" de dois prestadores são dois resultados.
 export const itemServicoBuscaSchema = z
   .object({
-    // Único entre as origens: o serviço do próprio prestador ou a oferta de um vínculo.
+    // Único entre as origens: `${origem}:${id}`, com o id do serviço oferecido (profissional e empresa, o mesmo
+    // da agenda pública) ou da oferta do vínculo (equipe, o mesmo da equipe pública). Ver `agendarPelaBusca`.
     chave: z.string(),
     origem: z.enum(ORIGENS_OFERTA_BUSCA),
     nome: z.string(),
@@ -266,6 +267,24 @@ export function parametrosDaBusca({ termo, tipo, local, pagina = 0, filtros = {}
 
 export function rotuloDoBloco(tipo: TipoBlocoBusca, total: number): string {
   return `${ROTULO_FILTRO_TIPO_BUSCA[tipo]} (${total})`;
+}
+
+/**
+ * Tocar num SERVIÇO agendável da busca abre o fluxo de agendar de sempre JÁ NESSE serviço (direto em dia e
+ * horário; voltar deixa trocar). `servicoId` é o id do serviço da agenda (`agenda`) ou da oferta da equipe
+ * (`equipe`), lido da `chave`; null se não der para ler, e aí o fluxo começa escolhendo, como pelo perfil.
+ */
+export interface AgendarPelaBusca {
+  modo: "agenda" | "equipe";
+  prestador: ItemServicoBusca["prestador"];
+  servicoId: string | null;
+}
+
+export function agendarPelaBusca(item: Pick<ItemServicoBusca, "chave" | "origem" | "agendavel" | "prestador">): AgendarPelaBusca | null {
+  if (!item.agendavel) return null;
+  const prefixo = `${item.origem}:`;
+  const id = item.chave.startsWith(prefixo) ? item.chave.slice(prefixo.length) : "";
+  return { modo: item.origem === "equipe" ? "equipe" : "agenda", prestador: item.prestador, servicoId: z.uuid().safeParse(id).success ? id : null };
 }
 
 export type TotaisDosFiltros = Partial<Record<FiltroTipoBusca, number>>;

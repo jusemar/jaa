@@ -7,14 +7,19 @@ import type { ClienteDoAgendar, ProfissionalDoAgendar } from "./fluxo-agendar";
  */
 const EVENTO = "jaa:abrir-agendar";
 
-export function abrirAgendar(profissional: ProfissionalDoAgendar): void {
+// `servicoId`: o serviço já escolhido (resultado de SERVIÇO na busca). Sem ele, o fluxo começa escolhendo.
+type PedidoAgendar = { profissional: ProfissionalDoAgendar; servicoId: string | null };
+
+export function abrirAgendar(profissional: ProfissionalDoAgendar, { servicoId = null }: { servicoId?: string | null } = {}): void {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<ProfissionalDoAgendar>(EVENTO, { detail: profissional }));
+  window.dispatchEvent(new CustomEvent<PedidoAgendar>(EVENTO, { detail: { profissional, servicoId } }));
 }
 
-export function ouvirAbrirAgendar(aoAbrir: (profissional: ProfissionalDoAgendar) => void): () => void {
+export function ouvirAbrirAgendar(aoAbrir: (profissional: ProfissionalDoAgendar, servicoId: string | null) => void): () => void {
   const ouvinte = (evento: Event) => {
-    if (evento instanceof CustomEvent && evento.detail) aoAbrir(evento.detail as ProfissionalDoAgendar);
+    if (!(evento instanceof CustomEvent) || !evento.detail) return;
+    const pedido = evento.detail as PedidoAgendar;
+    aoAbrir(pedido.profissional, pedido.servicoId);
   };
   window.addEventListener(EVENTO, ouvinte);
   return () => window.removeEventListener(EVENTO, ouvinte);

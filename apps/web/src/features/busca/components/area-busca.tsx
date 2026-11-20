@@ -26,10 +26,13 @@ import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { IconeBusca, IconeVoltar } from "@/components/ui/icones";
 import { Aviso, Botao, Carregando } from "@/components/ui/primitivos";
+import { abrirAgendar } from "@/features/agendar/lib/abrir-agendar";
 import { BuscaProfissionais } from "@/features/busca-profissionais/components/busca-profissionais";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
 import { salvarContato } from "@/features/contatos/lib/api-contatos";
 import { useBuscaUnificada } from "../hooks/use-busca-unificada";
 import { guardarUltimoLocal, lerUltimoLocal } from "../lib/local-da-busca";
+import { aoTocarServico, type DestinoDaBusca } from "../lib/destino-da-busca";
 import { comoLocalCadastrado, localEfetivo, type LocalCadastrado } from "../lib/locais-cadastrados";
 import { CartaoEmpresa, CartaoPessoa, CartaoProduto, CartaoProfissional, CartaoServico } from "./cartoes-da-busca";
 import { FiltrosDaBusca } from "./filtros-da-busca";
@@ -44,13 +47,7 @@ import { EscolherLocal, useLocaisCadastrados } from "./local-da-busca";
  * reais. Dentro de um tipo: a lista paginada e os filtros dele, fechados por padrão.
  */
 
-export type DestinoDaBusca =
-  | { tipo: "conversa"; nomeUsuario: string }
-  | { tipo: "cardapio"; nomeUsuario: string; produtoId?: string }
-  | { tipo: "agendar"; nomeUsuario: string; modo: "agenda" | "equipe" };
-
-const destinoDoServico = (item: ItemServicoBusca): DestinoDaBusca =>
-  item.agendavel ? { tipo: "agendar", nomeUsuario: item.prestador.nomeUsuario, modo: item.origem === "equipe" ? "equipe" : "agenda" } : { tipo: "conversa", nomeUsuario: item.prestador.nomeUsuario };
+export type { DestinoDaBusca };
 
 export function AreaBusca({
   identidadeId,
@@ -59,8 +56,11 @@ export function AreaBusca({
   aoFechar,
   aoAbrir,
   aoSalvarContato,
+  podeAgendar = false,
 }: {
   identidadeId: string;
+  // Agindo como PESSOA: serviço agendável abre o agendar direto (empresa não marca como cliente).
+  podeAgendar?: boolean;
   termo: string;
   aoMudarTermo: (termo: string) => void;
   aoFechar: () => void;
@@ -85,6 +85,7 @@ export function AreaBusca({
   const [salvando, setSalvando] = useState<string | null>(null);
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
   const [envioEmGrupo, setEnvioEmGrupo] = useState<IntencaoProfissional | null>(null);
+  const [agendandoEquipe, setAgendandoEquipe] = useState<{ empresaIdentidadeId: string; ofertaId: string | null } | null>(null);
   const { locais: cadastrados, removerEndereco } = useLocaisCadastrados();
 
   // Sem escolha ainda: o primeiro lugar cadastrado serve de sugestão. Nunca GPS sem a pessoa pedir.
@@ -104,6 +105,14 @@ export function AreaBusca({
     setEscolha({ dono: identidadeId, valor: { local } });
     guardarUltimoLocal(identidadeId, local);
     setEscolhendoLocal(false);
+  }
+
+  function tocarServico(item: ItemServicoBusca) {
+    const destino = aoTocarServico(item, podeAgendar);
+    if (destino.tipo !== "agendar") return aoAbrir(destino);
+    const { modo, prestador, servicoId } = destino.agendar;
+    if (modo === "equipe") setAgendandoEquipe({ empresaIdentidadeId: prestador.identidadeId, ofertaId: servicoId });
+    else abrirAgendar({ identidadeId: prestador.identidadeId, nomeExibicao: prestador.nomeExibicao, nomeUsuario: prestador.nomeUsuario }, { servicoId });
   }
 
   function trocarTipo(novo: FiltroTipoBusca) {
@@ -165,7 +174,7 @@ export function AreaBusca({
       case "profissionais":
         return bloco.itens.map((item) => <CartaoProfissional key={item.identidadeId} item={item} aoTocar={() => aoAbrir({ tipo: "conversa", nomeUsuario: item.nomeUsuario })} />);
       case "servicos":
-        return bloco.itens.map((item) => <CartaoServico key={item.chave} item={item} aoTocar={() => aoAbrir(destinoDoServico(item))} />);
+        return bloco.itens.map((item) => <CartaoServico key={item.chave} item={item} aoTocar={() => tocarServico(item)} />);
       case "produtos":
         return bloco.itens.map((item) => <CartaoProduto key={item.produtoId} item={item} aoTocar={() => aoAbrir({ tipo: "cardapio", nomeUsuario: item.empresa.nomeUsuario, produtoId: item.produtoId })} />);
     }
@@ -387,6 +396,16 @@ export function AreaBusca({
       </div>
 
       {escolhendoLocal && <EscolherLocal cadastrados={cadastrados ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} aoRemoverEndereco={removerEndereco} />}
+      {agendandoEquipe && (
+        <FluxoAgendarEquipe
+          key={`${agendandoEquipe.empresaIdentidadeId}:${agendandoEquipe.ofertaId ?? ""}`}
+          empresaIdentidadeId={agendandoEquipe.empresaIdentidadeId}
+          quem={{ quem: "cliente", empresaIdentidadeId: agendandoEquipe.empresaIdentidadeId }}
+          euIdentidadeId={identidadeId}
+          ofertaInicialId={agendandoEquipe.ofertaId}
+          aoFechar={() => setAgendandoEquipe(null)}
+        />
+      )}
       {envioEmGrupo && local && (
         <BuscaProfissionais
           intencao={envioEmGrupo}

@@ -9,7 +9,7 @@ import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-i
 export default function ConversaScreen() {
   const router = useRouter();
   const { ativa } = useIdentidadeAtiva();
-  const params = useLocalSearchParams<{ id: string; identidadeId?: string; tipo?: string; nomeExibicao?: string; nomeUsuario?: string; previaFotoUrl?: string; rascunho?: string; abrirCardapio?: string; produtoId?: string; agendar?: string }>();
+  const params = useLocalSearchParams<{ id: string; identidadeId?: string; tipo?: string; nomeExibicao?: string; nomeUsuario?: string; previaFotoUrl?: string; rascunho?: string; abrirCardapio?: string; produtoId?: string }>();
   const tipo = tipoIdentidadeSchema.safeParse(params.tipo);
   const valida = Boolean(params.id && params.identidadeId && params.nomeExibicao && params.nomeUsuario && tipo.success);
 
@@ -35,7 +35,6 @@ export default function ConversaScreen() {
         // Vindo de um resultado da busca: abre já no contexto certo. Quem autoriza continua sendo a API.
         ...(params.abrirCardapio === "1" ? { abrirCardapio: true } : {}),
         ...(typeof params.produtoId === "string" && params.produtoId ? { produtoId: params.produtoId } : {}),
-        ...(params.agendar === "agenda" || params.agendar === "equipe" ? { agendar: params.agendar } : {}),
       }}
     />
   );

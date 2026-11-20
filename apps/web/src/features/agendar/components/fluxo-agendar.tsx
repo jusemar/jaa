@@ -70,6 +70,7 @@ export function FluxoAgendar({
   retomada,
   cliente: clienteInicial,
   retorno,
+  servicoInicialId = null,
   aoFechar,
 }: {
   profissional: ProfissionalDoAgendar;
@@ -77,11 +78,14 @@ export function FluxoAgendar({
   cliente?: ClienteDoAgendar | "escolher" | undefined;
   // "Agendar retorno": o mesmo serviço já escolhido (dá para trocar voltando) e de qual atendimento nasceu.
   retorno?: { servicoId: string | null; retornoDeId: string } | undefined;
+  // Resultado de SERVIÇO na busca: já abre nos dias e horários dele (voltar deixa trocar). Pelo perfil, null.
+  servicoInicialId?: string | null | undefined;
   aoFechar: () => void;
 }) {
   const { visitante: sessaoVisitante, exigirConta } = useCapacidadesSessao();
   const modoProfissional = clienteInicial !== undefined;
-  const servicoDoRetorno = retorno?.servicoId ?? null;
+  // O serviço que já vem escolhido: o do retorno ou o tocado na busca. Fora da agenda pública, escolhe-se de novo.
+  const servicoDoRetorno = retorno?.servicoId ?? servicoInicialId;
   // Agendando um cliente, a sessão é sempre de conta (o servidor também confere).
   const visitante = sessaoVisitante && !modoProfissional;
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(clienteInicial === "escolher" || clienteInicial === undefined ? null : clienteInicial);

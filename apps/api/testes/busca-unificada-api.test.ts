@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { agendamentos, agendas, empresas, mensagens } from "@jaa/banco/schema";
-import { ID_TIPO_EMPRESA, ITENS_POR_BLOCO_EM_TODOS, buscaUnificadaEntradaSchema, calcularFuncionamento, respostaAgendaDaIdentidadeSchema, respostaBuscaUnificadaSchema, respostaPerfilProfissionalSchema, type BlocoBusca, type TipoBlocoBusca } from "@jaa/contratos";
+import { ID_TIPO_EMPRESA, ITENS_POR_BLOCO_EM_TODOS, agendarPelaBusca, agendaPublicaSchema, buscaUnificadaEntradaSchema, equipePublicaSchema, calcularFuncionamento, respostaAgendaDaIdentidadeSchema, respostaBuscaUnificadaSchema, respostaPerfilProfissionalSchema, type BlocoBusca, type TipoBlocoBusca } from "@jaa/contratos";
 import { eq, inArray, sql } from "drizzle-orm";
 import { empresaAbertaSql } from "../src/features/busca/lib/dados-comerciais.js";
 import { apagarVinculosDasEmpresas } from "./apoio/equipe.js";
@@ -407,6 +407,22 @@ describe("serviços", () => {
     assert.equal(servicos.itens[0]?.precoCentavos, 3300);
     assert.equal(servicos.itens[0]?.duracaoMinutos, 22);
     assert.equal(servicos.itens[0]?.profissional?.nomeUsuario, "bu_ana");
+  });
+
+  it("serviço agendável leva o id que a agenda/equipe pública reconhece (o agendar abre já nele)", async () => {
+    const servicos = bloco(await buscar(pesquisador, { termo: "sanfona", tipo: "servicos", ...noLocal, raioKm: 20 }), "servicos");
+    const agendaveis = servicos.itens.map(agendarPelaBusca).filter((item) => item !== null);
+    assert.ok(agendaveis.some((item) => item.modo === "equipe"), "há oferta de equipe para conferir");
+    for (const item of agendaveis) {
+      assert.ok(item.servicoId, `${item.prestador.nomeUsuario}: id legível`);
+      if (item.modo === "agenda") {
+        const agenda = agendaPublicaSchema.parse(await chamar(pesquisador, "GET", `/identidades/${item.prestador.identidadeId}/agenda`));
+        assert.ok(agenda.servicos.some((servico) => servico.id === item.servicoId), "id do serviço da agenda");
+      } else {
+        const equipe = equipePublicaSchema.parse(await chamar(pesquisador, "GET", `/publico/empresas/${item.prestador.identidadeId}/equipe`));
+        assert.ok(equipe.servicos.flatMap((servico) => servico.ofertas).some((oferta) => oferta.id === item.servicoId), "id da oferta da equipe");
+      }
+    }
   });
 
   it("serviço inativo não aparece", async () => {

@@ -31,6 +31,7 @@ export function FluxoAgendarEquipe({
   quem,
   euIdentidadeId,
   retorno,
+  ofertaInicialId = null,
   aoFechar,
 }: {
   empresaIdentidadeId: string;
@@ -38,11 +39,13 @@ export function FluxoAgendarEquipe({
   euIdentidadeId: string;
   // "Agendar retorno": já vem com o cliente e o serviço com o mesmo profissional (dá para trocar voltando).
   retorno?: { cliente: ClienteDoAgendar; ofertaId: string | null; retornoDeId: string } | undefined;
+  // Resultado de SERVIÇO (oferta da equipe) na busca: já abre nos dias e horários dela; voltar deixa trocar.
+  ofertaInicialId?: string | null | undefined;
   aoFechar: () => void;
 }) {
   const { top } = useSafeAreaInsets();
   const recepcao = quem.quem === "empresa";
-  const retornoOfertaId = retorno?.ofertaId ?? null;
+  const retornoOfertaId = retorno?.ofertaId ?? ofertaInicialId;
   const [podeSerOutro, setPodeSerOutro] = useState(false);
   const [entrouNaFila, setEntrouNaFila] = useState(false);
   const [equipe, setEquipe] = useState<EquipePublica | null>(null);

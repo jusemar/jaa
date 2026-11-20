@@ -61,6 +61,7 @@ export function FluxoAgendar({
   profissional,
   cliente: clienteInicial,
   retorno,
+  servicoInicialId = null,
   aoFechar,
   aoAgendar,
 }: {
@@ -68,12 +69,15 @@ export function FluxoAgendar({
   cliente?: ClienteDoAgendar | "escolher" | undefined;
   // "Agendar retorno": o mesmo serviço já escolhido (dá para trocar voltando) e de qual atendimento nasceu.
   retorno?: { servicoId: string | null; retornoDeId: string } | undefined;
+  // Resultado de SERVIÇO na busca: já abre nos dias e horários dele (voltar deixa trocar). Pelo perfil, null.
+  servicoInicialId?: string | null | undefined;
   aoFechar: () => void;
   // O profissional acabou de agendar alguém (a Agenda aberta se atualiza).
   aoAgendar?: (() => void) | undefined;
 }) {
   const modoProfissional = clienteInicial !== undefined;
-  const servicoDoRetorno = retorno?.servicoId ?? null;
+  // O serviço que já vem escolhido: o do retorno ou o tocado na busca. Fora da agenda pública, escolhe-se de novo.
+  const servicoDoRetorno = retorno?.servicoId ?? servicoInicialId;
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(clienteInicial === "escolher" || clienteInicial === undefined ? null : clienteInicial);
   const { top, bottom } = useSafeAreaInsets();
   const [agenda, setAgenda] = useState<AgendaPublica | null>(null);

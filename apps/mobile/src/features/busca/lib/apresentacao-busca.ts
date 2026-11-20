@@ -1,4 +1,4 @@
-import { formatarEnderecoResumido, rotuloEndereco, type BaseEmpresa, type BaseProfissionalDoDono, type EnderecoCliente, type ItemServicoBusca, type LocalBusca } from "@jaa/contratos";
+import { agendarPelaBusca, formatarEnderecoResumido, rotuloEndereco, type AgendarPelaBusca, type BaseEmpresa, type BaseProfissionalDoDono, type EnderecoCliente, type ItemServicoBusca, type LocalBusca } from "@jaa/contratos";
 
 /*
  * Regras de tela da busca no app (puras). Cópia das da Web quando há equivalente: os apps não importam
@@ -13,13 +13,18 @@ export function alternarSelecionado(selecionados: readonly string[], identidadeI
   return [...selecionados, identidadeId];
 }
 
-export type DestinoDaBusca =
-  | { tipo: "conversa"; nomeUsuario: string }
-  | { tipo: "cardapio"; nomeUsuario: string; produtoId?: string }
-  | { tipo: "agendar"; nomeUsuario: string; modo: "agenda" | "equipe" };
+export type DestinoDaBusca = { tipo: "conversa"; nomeUsuario: string } | { tipo: "cardapio"; nomeUsuario: string; produtoId?: string };
 
-export const destinoDoServico = (item: ItemServicoBusca): DestinoDaBusca =>
-  item.agendavel ? { tipo: "agendar", nomeUsuario: item.prestador.nomeUsuario, modo: item.origem === "equipe" ? "equipe" : "agenda" } : { tipo: "conversa", nomeUsuario: item.prestador.nomeUsuario };
+/*
+ * SERVIÇO agendável, agindo como PESSOA (empresa não é cliente): o fluxo de agendar de sempre abre SOBRE a
+ * busca, já no serviço tocado (dias e horários; voltar deixa trocar). Fechar devolve a busca como estava —
+ * texto, aba e lista. Nada é confirmado sozinho. Pelo perfil/conversa, "Agendar" continua pedindo o serviço.
+ * Sem poder agendar (ou serviço não agendável), o toque abre a conversa com o prestador. (Cópia da Web.)
+ */
+export function aoTocarServico(item: Pick<ItemServicoBusca, "chave" | "origem" | "agendavel" | "prestador">, podeAgendar: boolean): { tipo: "agendar"; agendar: AgendarPelaBusca } | DestinoDaBusca {
+  const agendar = podeAgendar ? agendarPelaBusca(item) : null;
+  return agendar ? { tipo: "agendar", agendar } : { tipo: "conversa", nomeUsuario: item.prestador.nomeUsuario };
+}
 
 /** Local que a busca pode usar; `enderecoId` só quando é ENDEREÇO da agenda pessoal (bases: null). */
 export type LocalCadastrado = LocalBusca & { enderecoId: string | null };

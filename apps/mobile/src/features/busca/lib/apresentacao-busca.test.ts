@@ -2,17 +2,32 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { BaseEmpresa, BaseProfissionalDoDono, EnderecoCliente, ItemServicoBusca } from "@jaa/contratos";
-import { MAXIMO_SELECIONADOS, alternarSelecionado, destinoDoServico, localDaEmpresa, locaisDaPessoa } from "./apresentacao-busca.ts";
+import { MAXIMO_SELECIONADOS, alternarSelecionado, aoTocarServico, localDaEmpresa, locaisDaPessoa } from "./apresentacao-busca.ts";
 
 const TELA = readFileSync(new URL("../components/tela-busca.tsx", import.meta.url), "utf8");
 const PORTA = readFileSync(new URL("../../contatos/components/pesquisa-jaa.tsx", import.meta.url), "utf8");
 
 describe("busca no app", () => {
-  it("destino do serviço: agendável vai para o fluxo certo; os outros, para a conversa", () => {
-    const servico = (origem: ItemServicoBusca["origem"], agendavel: boolean) => ({ origem, agendavel, prestador: { nomeUsuario: "joao" } }) as ItemServicoBusca;
-    assert.deepEqual(destinoDoServico(servico("equipe", true)), { tipo: "agendar", nomeUsuario: "joao", modo: "equipe" });
-    assert.deepEqual(destinoDoServico(servico("profissional", true)), { tipo: "agendar", nomeUsuario: "joao", modo: "agenda" });
-    assert.deepEqual(destinoDoServico(servico("empresa", false)), { tipo: "conversa", nomeUsuario: "joao" });
+  it("serviço agendável abre o agendar JÁ no serviço tocado; sem poder agendar, a conversa", () => {
+    const prestador = { identidadeId: "01a14ae9-0000-7000-8000-000000000001", tipo: "pessoal" as const, nomeExibicao: "Cláudia", nomeUsuario: "claudia", fotoUrl: null };
+    const id = "01a14ae9-038f-7bcd-944d-eb3dbaf917ff";
+    const servico = (origem: ItemServicoBusca["origem"], agendavel: boolean) => ({ chave: `${origem}:${id}`, origem, agendavel, prestador });
+    assert.deepEqual(aoTocarServico(servico("profissional", true), true), { tipo: "agendar", agendar: { modo: "agenda", prestador, servicoId: id } });
+    assert.deepEqual(aoTocarServico(servico("equipe", true), true), { tipo: "agendar", agendar: { modo: "equipe", prestador, servicoId: id } });
+    assert.deepEqual(aoTocarServico(servico("empresa", false), true), { tipo: "conversa", nomeUsuario: "claudia" });
+    assert.deepEqual(aoTocarServico(servico("profissional", true), false), { tipo: "conversa", nomeUsuario: "claudia" }, "agindo como empresa");
+  });
+
+  it("navegação: o agendar abre SOBRE a busca (texto preservado) e o perfil continua pedindo o serviço", () => {
+    assert.ok(TELA.includes("servicoInicialId={agendando.servicoId}"));
+    assert.ok(TELA.includes("ofertaInicialId={agendando.servicoId}"));
+    assert.ok(TELA.includes("aoFechar={() => setAgendando(null)}"), "fechar só tira o agendar; termo, aba e lista ficam");
+    assert.ok(!TELA.includes("agendar: destino"), "não passa mais pela conversa");
+    const CONVERSA = readFileSync(new URL("../../conversas/components/tela-conversa.tsx", import.meta.url), "utf8");
+    assert.ok(!/<FluxoAgendar[^>]*servicoInicialId/.test(CONVERSA), "pela conversa/perfil, o fluxo começa escolhendo o serviço");
+    const FLUXO = readFileSync(new URL("../../agendar/components/fluxo-agendar.tsx", import.meta.url), "utf8");
+    assert.ok(FLUXO.includes("retorno?.servicoId ?? servicoInicialId"));
+    assert.ok(FLUXO.includes('setEtapa("dia")'), "com o serviço escolhido, vai direto para dia e horário");
   });
 
   it("locais: só com ponto confirmado; empresa usa a base dela", () => {

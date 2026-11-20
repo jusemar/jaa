@@ -8,6 +8,7 @@ import {
   parametrosDaBusca,
   rotuloDistanciaBusca,
   TITULO_SUGESTOES_ATIVIDADE,
+  agendarPelaBusca,
   blocosComResultado,
   rotuloDoBloco,
   rotuloDoFiltro,
@@ -141,6 +142,17 @@ describe("apresentação", () => {
     const parciais = totaisDosFiltros({ blocos: falhou });
     assert.equal(parciais.servicos, undefined, "bloco que falhou não vira zero");
     assert.equal(parciais.todos, undefined);
+  });
+
+  it("serviço agendável da busca leva o serviço escolhido; não agendável não abre agendar", () => {
+    const prestador = { identidadeId: "01a14ae9-0000-7000-8000-000000000001", tipo: "pessoal" as const, nomeExibicao: "Cláudia", nomeUsuario: "claudia", fotoUrl: null };
+    const servicoId = "01a14ae9-038f-7bcd-944d-eb3dbaf917ff";
+    assert.deepEqual(agendarPelaBusca({ chave: `profissional:${servicoId}`, origem: "profissional", agendavel: true, prestador }), { modo: "agenda", prestador, servicoId });
+    assert.equal(agendarPelaBusca({ chave: `empresa:${servicoId}`, origem: "empresa", agendavel: true, prestador })?.modo, "agenda");
+    assert.deepEqual(agendarPelaBusca({ chave: `equipe:${servicoId}`, origem: "equipe", agendavel: true, prestador }), { modo: "equipe", prestador, servicoId });
+    assert.equal(agendarPelaBusca({ chave: `profissional:${servicoId}`, origem: "profissional", agendavel: false, prestador }), null);
+    assert.equal(agendarPelaBusca({ chave: "estranha", origem: "profissional", agendavel: true, prestador })?.servicoId, null, "sem id legível: escolhe no fluxo");
+    assert.equal(agendarPelaBusca({ chave: `equipe:${servicoId}`, origem: "profissional", agendavel: true, prestador })?.servicoId, null, "origem e chave precisam bater");
   });
 
   it("Todos esconde categoria vazia; sugestões de atividade ficam à parte e não são resultado", () => {

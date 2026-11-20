@@ -222,7 +222,7 @@ export function MensageiroTecnico({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirConversaCom]);
 
-  async function abrirCom(nomeUsuario: string, abrirCardapio = false, rascunho: string | null = null, contexto: Pick<ConversaAberta, "produtoId" | "agendar"> = {}) {
+  async function abrirCom(nomeUsuario: string, abrirCardapio = false, rascunho: string | null = null, contexto: Pick<ConversaAberta, "produtoId"> = {}) {
     setErro(null);
     setAbrindo(true);
     try {
@@ -250,11 +250,11 @@ export function MensageiroTecnico({
     if (typeof window !== "undefined" && !window.matchMedia("(min-width: 48rem)").matches) setBuscaAbertaNoCelular(true);
   }
 
-  // Resultado escolhido: a busca fecha e a conversa de sempre abre, já no contexto certo.
+  // Resultado escolhido: a busca fecha e a conversa de sempre abre, já no contexto certo. (Serviço agendável
+  // não passa por aqui: o agendar abre sobre a própria busca, que fica como estava.)
   function abrirDaBusca(destino: DestinoDaBusca) {
     fecharBusca();
     if (destino.tipo === "cardapio") void abrirCom(destino.nomeUsuario, true, null, destino.produtoId ? { produtoId: destino.produtoId } : {});
-    else if (destino.tipo === "agendar") void abrirCom(destino.nomeUsuario, false, null, { agendar: destino.modo });
     else void abrirCom(destino.nomeUsuario);
   }
 
@@ -368,6 +368,7 @@ export function MensageiroTecnico({
       aoMudarTermo={setTermoBusca}
       aoFechar={fecharBusca}
       aoAbrir={abrirDaBusca}
+      podeAgendar={tipoIdentidade === "pessoal"}
       aoSalvarContato={() => setVersaoAgenda((versao) => versao + 1)}
     />
   ) : conversaAberta ? (

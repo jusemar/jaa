@@ -122,10 +122,9 @@ export type ConversaAberta = {
   previaFotoUrl?: string | null;
   // Texto já no campo de mensagem ao abrir (ex.: "Não encontrei minha atividade…"); a pessoa decide enviar.
   rascunho?: string;
-  // Veio de um resultado da busca: o cardápio aberto (num produto) ou o fluxo certo de agendar.
+  // Veio de um resultado da busca: o cardápio aberto (num produto).
   abrirCardapio?: boolean;
   produtoId?: string;
-  agendar?: "agenda" | "equipe";
 };
 
 /** Remonta a conversa quando ela é LIMPA (aqui ou em outro aparelho) e fecha quando é APAGADA. */
@@ -222,10 +221,7 @@ function Conversa({
   const [catalogoAberto, setCatalogoAberto] = useState(conversa.abrirCardapio === true && conversa.outraIdentidade.tipo === "empresarial");
   // "Agendar" só aparece para uma PESSOA com agenda pública de verdade (o servidor decide).
   // "com-outro": marcar com a outra pessoa (ela tem agenda); "na-minha-agenda": agendá-la como meu cliente.
-  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda" | "equipe">(
-    // Só uma PESSOA agenda como cliente, como no botão "Agendar".
-    tipoIdentidade !== "pessoal" || !conversa.agendar ? false : conversa.agendar === "equipe" ? "equipe" : "com-outro",
-  );
+  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda" | "equipe">(false);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
   // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
   const suporte = useSuporte();

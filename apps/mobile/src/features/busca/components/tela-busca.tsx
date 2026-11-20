@@ -15,6 +15,7 @@ import {
   rotuloFuncionamentoBusca,
   sugestoesDeAtividade,
   textoBuscaSemResultados,
+  type AgendarPelaBusca,
   type BlocoBusca,
   type CatalogoTiposEmpresa,
   type FiltroTipoBusca,
@@ -47,7 +48,9 @@ import { formatarPrecoCentavos, interpretarPrecoDigitado } from "@/features/prod
 import { buscarPerfilProfissional } from "@/features/profissional/lib/api-perfil-profissional";
 import { useBuscaUnificada } from "../hooks/use-busca-unificada";
 import { buscarLocais, buscarRegiaoDoPonto, listarTiposParaFiltro } from "../lib/api-busca";
-import { MAXIMO_SELECIONADOS, alternarSelecionado, comoLocalCadastrado, destinoDoServico, localDaEmpresa, localEfetivo, locaisDaPessoa, type DestinoDaBusca, type LocalCadastrado } from "../lib/apresentacao-busca";
+import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { MAXIMO_SELECIONADOS, alternarSelecionado, aoTocarServico, comoLocalCadastrado, localDaEmpresa, localEfetivo, locaisDaPessoa, type DestinoDaBusca, type LocalCadastrado } from "../lib/apresentacao-busca";
 import { enviarParaSelecionados, type SituacaoEnvio } from "../lib/enviar-para-selecionados";
 import { guardarUltimoLocal, lerUltimoLocal } from "../lib/local-da-busca";
 import { gerarIdCliente } from "@/lib/id-cliente";
@@ -73,6 +76,8 @@ export function TelaBusca() {
   const [filtrosPorTipo, setFiltrosPorTipo] = useState<Partial<Record<FiltroTipoBusca, FiltrosBusca>>>({});
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [escolhendoLocal, setEscolhendoLocal] = useState(false);
+  // Serviço agendável tocado: o agendar abre SOBRE a busca, no serviço escolhido; fechar devolve a busca como estava.
+  const [agendando, setAgendando] = useState<AgendarPelaBusca | null>(null);
   // A escolha é DA IDENTIDADE que a fez: trocando de conta/identidade, nada é herdado.
   const [escolha, setEscolha] = useState<{ dono: string; valor: { local: LocalCadastrado | null } } | null>(null);
   const escolhido = escolha && escolha.dono === identidadeId ? escolha.valor : null;
@@ -145,7 +150,7 @@ export function TelaBusca() {
       }
       const outra = aberta.dados.participantes.find((participante) => participante.identidadeId !== identidadeId);
       if (!outra) return;
-      const contexto = destino.tipo === "cardapio" ? { abrirCardapio: true, ...(destino.produtoId ? { produtoId: destino.produtoId } : {}) } : destino.tipo === "agendar" ? { agendar: destino.modo } : {};
+      const contexto = destino.tipo === "cardapio" ? { abrirCardapio: true, ...(destino.produtoId ? { produtoId: destino.produtoId } : {}) } : {};
       // A busca sai da pilha: voltar da conversa leva à lista, como abrir por qualquer outro caminho.
       router.replace(rotaDaConversa(aberta.dados.id, outra, undefined, contexto));
     } finally {
@@ -197,7 +202,12 @@ export function TelaBusca() {
             titulo={item.nome}
             linhas={[juntar(item.prestador.nomeExibicao, item.profissional?.nomeExibicao), juntar(formatarDuracaoMinutos(item.duracaoMinutos), rotuloDistanciaBusca(item.distanciaAproximadaMetros), item.disponivelAgora === null ? null : item.disponivelAgora ? "Atendendo agora" : "Fora do horário")]}
             direita={formatarPrecoCentavos(item.precoCentavos)}
-            aoTocar={() => void abrir(destinoDoServico(item))}
+            aoTocar={() => {
+              // Só uma PESSOA marca como cliente (como no botão "Agendar" da conversa).
+              const destino = aoTocarServico(item, ativa?.tipo === "pessoal");
+              if (destino.tipo === "agendar") setAgendando(destino.agendar);
+              else void abrir(destino);
+            }}
           />
         ));
       case "produtos":
@@ -369,6 +379,24 @@ export function TelaBusca() {
         {selecionando && selecionados.length > 0 && <MensagemParaVarios destinatarios={itensProfissionais.filter((item) => selecionados.includes(item.identidadeId))} />}
       </ScrollView>
 
+      {agendando?.modo === "agenda" && (
+        <FluxoAgendar
+          key={`${agendando.prestador.identidadeId}:${agendando.servicoId ?? ""}`}
+          profissional={{ identidadeId: agendando.prestador.identidadeId, nomeExibicao: agendando.prestador.nomeExibicao, nomeUsuario: agendando.prestador.nomeUsuario }}
+          servicoInicialId={agendando.servicoId}
+          aoFechar={() => setAgendando(null)}
+        />
+      )}
+      {agendando?.modo === "equipe" && (
+        <FluxoAgendarEquipe
+          key={`${agendando.prestador.identidadeId}:${agendando.servicoId ?? ""}`}
+          empresaIdentidadeId={agendando.prestador.identidadeId}
+          quem={{ quem: "cliente", empresaIdentidadeId: agendando.prestador.identidadeId }}
+          euIdentidadeId={identidadeId}
+          ofertaInicialId={agendando.servicoId}
+          aoFechar={() => setAgendando(null)}
+        />
+      )}
       {escolhendoLocal && <EscolherLocal cadastrados={locaisDaIdentidade ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} />}
     </View>
   );

@@ -10,11 +10,11 @@ import type { Href } from "expo-router";
  * de lá substitui a prévia — uma URL antiga na rota nunca vira a foto definitiva.
  */
 // `rascunho`: texto já no campo de mensagem ao abrir (ex.: Suporte pela Atividade). Nunca é enviado sozinho.
-// `contexto`: de onde a busca veio — abrir já no cardápio, num produto dele ou no fluxo de agendar.
+// `contexto`: de onde a busca veio — abrir já no cardápio ou num produto dele. (Serviço agendável não passa
+// pela conversa: o agendar abre sobre a própria busca.)
 export interface ContextoAoAbrir {
   abrirCardapio?: boolean;
   produtoId?: string;
-  agendar?: "agenda" | "equipe";
 }
 
 export function rotaDaConversa(conversaId: string, outra: ParticipanteConversa & { fotoUrl?: string | null }, rascunho?: string, contexto: ContextoAoAbrir = {}): Href {
@@ -30,7 +30,6 @@ export function rotaDaConversa(conversaId: string, outra: ParticipanteConversa &
       ...(rascunho ? { rascunho } : {}),
       ...(contexto.abrirCardapio ? { abrirCardapio: "1" } : {}),
       ...(contexto.produtoId ? { produtoId: contexto.produtoId } : {}),
-      ...(contexto.agendar ? { agendar: contexto.agendar } : {}),
     },
   };
 }

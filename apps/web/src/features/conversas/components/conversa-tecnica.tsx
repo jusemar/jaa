@@ -205,8 +205,6 @@ export type ConversaAberta = {
   rascunho?: string;
   // Veio de um resultado de PRODUTO da busca: o cardápio abre direto nele.
   produtoId?: string;
-  // Veio de um resultado de SERVIÇO agendável: o fluxo certo de agendar já abre.
-  agendar?: "agenda" | "equipe";
 };
 
 export function ConversaTecnica({
@@ -335,14 +333,7 @@ export function ConversaTecnica({
   const possoAgendarOutro = agendaPropria && conversa.outraIdentidade.tipo === "pessoal";
   // A outra é uma EMPRESA que agenda pela equipe (vínculos ativos): o servidor decide.
   const temEquipe = useTemEquipe(tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "empresarial" ? conversa.outraIdentidade.identidadeId : null);
-  const [agendandoEquipe, setAgendandoEquipe] = useState(tipoIdentidade === "pessoal" && conversa.agendar === "equipe");
-  // Serviço da agenda vindo da busca: abre o "Agendar" de sempre, sobre a conversa. Só uma vez, ao abrir.
-  const agendarAoAbrir = useRef(tipoIdentidade === "pessoal" && conversa.agendar === "agenda");
-  useEffect(() => {
-    if (!agendarAoAbrir.current) return;
-    agendarAoAbrir.current = false;
-    abrirAgendar({ identidadeId: conversa.outraIdentidade.identidadeId, nomeExibicao: conversa.outraIdentidade.nomeExibicao, nomeUsuario: conversa.outraIdentidade.nomeUsuario });
-  }, [conversa.outraIdentidade]);
+  const [agendandoEquipe, setAgendandoEquipe] = useState(false);
   // Mais de um sentido possível: "Agendar" pergunta qual.
   const [escolhaAgendar, setEscolhaAgendar] = useState(false);
   // Perfil da outra identidade, aberto pelo nome/foto do cabeçalho.
