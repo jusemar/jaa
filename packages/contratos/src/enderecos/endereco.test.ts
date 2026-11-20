@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  avisoDoPonto,
+  conferirPontoEntradaSchema,
+  passoAoConfirmar,
+  textoAvisoLocalizacao,
   CAMPOS_ESTRUTURAIS_ENDERECO,
   alteracaoInvalidaLocalizacao,
   confirmarLocalizacaoEntradaSchema,
@@ -146,3 +150,36 @@ describe("endereço principal", () => {
     assert.equal(enderecoPrincipalConfirmado([{ ...base, principal: false }, principal]), principal);
   });
 });
+
+describe("conferência do ponto (aviso de localização)", () => {
+  const ponto = { latitude: -19.9, longitude: -43.9 };
+  const outro = { latitude: -19.8, longitude: -43.9 };
+  const aviso = { motivo: "longe-do-numero" as const, enderecoInformado: "Avenida Perimetral, 3368", distanciaMetros: 2340 };
+
+  it("textos dizem onde está o ponto e o que o endereço informa, sem impedir salvar", () => {
+    assert.equal(
+      textoAvisoLocalizacao(aviso),
+      "O ponto marcado está a cerca de 2,3 km de onde o mapa encontra Avenida Perimetral, 3368. Confira o marcador: arraste-o até o local certo ou salve assim mesmo, se estiver correto.",
+    );
+    assert.match(textoAvisoLocalizacao({ motivo: "fora-da-cidade", cidadeInformada: "Belo Horizonte/MG", cidadeDoPonto: "Contagem/MG", distanciaMetros: 3200 }), /fica em Contagem\/MG, mas o endereço informa Belo Horizonte\/MG/);
+    assert.match(textoAvisoLocalizacao({ motivo: "fora-da-cidade", cidadeInformada: "Belo Horizonte/MG", cidadeDoPonto: null, distanciaMetros: 850 }), /a cerca de 850 m de Belo Horizonte\/MG/);
+  });
+
+  it("primeiro toque confere; com aviso do MESMO ponto, o segundo salva; mexer no ponto confere de novo", () => {
+    assert.equal(passoAoConfirmar(null, ponto), "conferir");
+    const feita = { ponto, aviso };
+    assert.equal(avisoDoPonto(feita, ponto), aviso);
+    assert.equal(passoAoConfirmar(feita, ponto), "confirmar", "salvar assim mesmo");
+    assert.equal(avisoDoPonto(feita, outro), null, "o aviso era do ponto antigo");
+    assert.equal(passoAoConfirmar(feita, outro), "conferir");
+    assert.equal(passoAoConfirmar({ ponto, aviso: null }, ponto), "confirmar");
+  });
+
+  it("entrada: só o texto que localiza e uma coordenada válida", () => {
+    const endereco = { cep: "30640-010", logradouro: "Rua A", numero: "10", bairro: "Barreiro", cidade: "Belo Horizonte", uf: "MG" };
+    assert.equal(conferirPontoEntradaSchema.safeParse({ endereco, coordenadas: ponto }).success, true);
+    assert.equal(conferirPontoEntradaSchema.safeParse({ endereco: { ...endereco, numero: "" }, coordenadas: ponto }).success, false);
+    assert.equal(conferirPontoEntradaSchema.safeParse({ endereco, coordenadas: { latitude: 200, longitude: 0 } }).success, false);
+  });
+});
+

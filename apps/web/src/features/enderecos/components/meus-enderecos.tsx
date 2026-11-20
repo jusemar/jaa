@@ -28,7 +28,7 @@ type Etapa =
   | { modo: "lista" }
   | { modo: "novo" }
   | { modo: "editar"; endereco: EnderecoCliente }
-  | { modo: "mapa"; endereco: EnderecoCliente; sugestao: Coordenadas | null };
+  | { modo: "mapa"; endereco: EnderecoCliente; sugestao: Coordenadas | null; pontoSalvo?: boolean };
 
 export function MeusEnderecos() {
   const [enderecos, setEnderecos] = useState<EnderecoCliente[] | null>(null);
@@ -68,7 +68,7 @@ export function MeusEnderecos() {
   async function abrirMapa(endereco: EnderecoCliente) {
     setErro(null);
     if (endereco.latitude !== null && endereco.longitude !== null) {
-      setEtapa({ modo: "mapa", endereco, sugestao: { latitude: endereco.latitude, longitude: endereco.longitude } });
+      setEtapa({ modo: "mapa", endereco, sugestao: { latitude: endereco.latitude, longitude: endereco.longitude }, pontoSalvo: true });
       return;
     }
     const palpite = await obterSugestaoLocalizacao(endereco.id);
@@ -141,6 +141,7 @@ export function MeusEnderecos() {
           endereco={etapa.endereco}
           chaveMapa={etapa.endereco.id}
           sugestao={etapa.sugestao}
+          conferirAoAbrir={etapa.pontoSalvo === true}
           enviando={enviando}
           erro={erro}
           aoConfirmar={(coordenadas) => void confirmarPonto(coordenadas)}

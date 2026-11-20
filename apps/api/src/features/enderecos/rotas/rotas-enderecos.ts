@@ -4,6 +4,7 @@ import {
   type CoberturaEntrega,
   type EnderecoDoCep,
   confirmarLocalizacaoEntradaSchema,
+  conferirPontoEntradaSchema,
   criarEnderecoEntradaSchema,
   salvarEnderecoParaEmpresaEntradaSchema,
   type ErroApi,
@@ -31,6 +32,7 @@ import {
 } from "../casos-de-uso/administrar-enderecos.js";
 import type { GeocodificadorEndereco } from "../lib/geocodificador.js";
 import { serializarEndereco } from "../lib/serializar-endereco.js";
+import { conferirPonto } from "../casos-de-uso/conferir-ponto.js";
 import { buscarEmpresaPublicaPorIdentidade } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
 import { avaliarCoberturaDoPonto, resolverZonaDeEntrega } from "../../entregas/casos-de-uso/gerir-zonas.js";
 import { resolverFrete } from "../../pedidos/lib/calcular-pedido.js";
@@ -539,6 +541,23 @@ export function registrarRotasEnderecos(
       return serializarEndereco(resultado.dados);
     },
   );
+
+  /*
+   * CONFERÊNCIA DO PONTO antes de salvar: o marcador está onde o endereço digitado diz? Responde só com um AVISO
+   * (ou nenhum), nada é gravado e salvar continua livre. Recebe o texto porque o endereço pode ainda não existir
+   * (rascunho do carrinho). Critérios: `conferir-ponto.ts` e `@jaa/contratos`.
+   */
+  servidor.post("/enderecos/conferencia-ponto", { preHandler }, async (requisicao, resposta) => {
+    const identidadeId = identidadePessoal(requisicao, resposta);
+    if (!identidadeId) return resposta;
+    const entrada = conferirPontoEntradaSchema.safeParse(requisicao.body);
+    if (!entrada.success)
+      return responder(resposta, 400, {
+        codigo: "DADOS_INVALIDOS",
+        mensagem: entrada.error.issues[0]?.message ?? "Endereço inválido.",
+      });
+    return conferirPonto(banco, geocodificador, entrada.data);
+  });
 
   // Palpite para ABRIR o mapa perto do lugar provável. Nunca vira confirmação nem corrige o texto.
   servidor.get(

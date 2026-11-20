@@ -1,10 +1,11 @@
-import { formatarEnderecoResumido, type Coordenadas, type EnderecoCliente } from "@jaa/contratos";
+import { formatarEnderecoResumido, textoAvisoLocalizacao, type Coordenadas, type EnderecoCliente } from "@jaa/contratos";
 import { useCallback, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
 import { Aviso } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { Espaco } from "@/constants/theme";
+import { useConferenciaDoPonto } from "../hooks/use-conferencia-do-ponto";
 import { CENTRO_PADRAO } from "../lib/mapa-ponto";
 import { MapaPonto } from "./mapa-ponto";
 import { MapaPontoMapbox, useMapboxDoMapaDePonto } from "./mapa-ponto-mapbox";
@@ -18,13 +19,16 @@ import { MapaPontoMapbox, useMapboxDoMapaDePonto } from "./mapa-ponto-mapbox";
 export function ConfirmarPontoDoEndereco({
   endereco,
   sugestao,
+  conferirAoAbrir = false,
   enviando,
   erro,
   aoConfirmar,
   aoCancelar,
 }: {
-  endereco: Pick<EnderecoCliente, "apelido" | "logradouro" | "numero" | "complemento" | "bairro" | "cidade" | "uf">;
+  endereco: Pick<EnderecoCliente, "apelido" | "cep" | "logradouro" | "numero" | "complemento" | "bairro" | "cidade" | "uf">;
   sugestao: Coordenadas | null;
+  // O mapa abre sobre o ponto JÁ salvo: ele é conferido logo (o aviso aparece antes de mexer).
+  conferirAoAbrir?: boolean;
   enviando: boolean;
   erro: string | null;
   aoConfirmar: (coordenadas: Coordenadas) => void;
@@ -34,6 +38,8 @@ export function ConfirmarPontoDoEndereco({
   const [centro] = useState<Coordenadas>(sugestao ?? CENTRO_PADRAO);
   const [ponto, setPonto] = useState<Coordenadas | null>(sugestao);
   const moverCentro = useCallback((novo: Coordenadas) => setPonto(novo), []);
+  // Ao confirmar, o ponto é conferido com o endereço digitado (cidade e número): só avisa, nunca bloqueia.
+  const conferencia = useConferenciaDoPonto({ endereco, ponto, conferirAoAbrir });
 
   return (
     <View accessibilityLabel="Confirmar ponto do endereço" style={estilos.etapa}>
@@ -53,11 +59,19 @@ export function ConfirmarPontoDoEndereco({
           Marque o local exato no mapa para liberar a confirmação.
         </Texto>
       )}
+      {conferencia.aviso && <Aviso tom="atencao">{textoAvisoLocalizacao(conferencia.aviso)}</Aviso>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
       <View style={estilos.acoes}>
         <View style={estilos.principal}>
-          <Botao rotulo="Confirmar ponto" larguraTotal carregando={enviando} textoCarregando="Salvando…" disabled={!ponto} onPress={() => ponto && aoConfirmar(ponto)} />
+          <Botao
+            rotulo={conferencia.aviso ? "Salvar assim mesmo" : "Confirmar ponto"}
+            larguraTotal
+            carregando={enviando || conferencia.conferindo}
+            textoCarregando={conferencia.conferindo ? "Conferindo o ponto…" : "Salvando…"}
+            disabled={!ponto}
+            onPress={() => ponto && void conferencia.confirmar(ponto, aoConfirmar)}
+          />
         </View>
         <Botao rotulo="Voltar" aparencia="secundario" disabled={enviando} onPress={aoCancelar} />
       </View>

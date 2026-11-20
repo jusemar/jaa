@@ -276,3 +276,76 @@ export function rotuloEndereco(
 export function formatarCep(cep: string): string {
   return /^\d{8}$/.test(cep) ? `${cep.slice(0, 5)}-${cep.slice(5)}` : cep;
 }
+
+/*
+ * CONFERÊNCIA DO PONTO: aviso (nunca bloqueio) quando há indício CONFIÁVEL de que o marcador não está onde o
+ * endereço digitado diz. O texto continua sendo do cliente e o ponto confirmado continua sendo o dele: a
+ * conferência só pergunta "é aqui mesmo?". Sem informação suficiente, não há aviso. Dois sinais, nesta ordem:
+ *
+ * 1. FORA DA CIDADE: o ponto está a mais de `LIMITE_FORA_DA_CIDADE_METROS` da malha oficial (IBGE, PostGIS) da
+ *    cidade/UF digitada. Só vale quando a cidade é reconhecida e a malha dela está carregada. A folga absorve
+ *    divisa e imprecisão do contorno: estar 300 m dentro do município vizinho não é aviso.
+ * 2. LONGE DO NÚMERO: o geocodificador encontrou a RUA E O NÚMERO digitados (não só a rua, o CEP ou o bairro,
+ *    que podem estar a quilômetros numa avenida longa) e o ponto está a mais de `LIMITE_LONGE_DO_NUMERO_METROS`
+ *    dali. A folga cobre a interpolação da numeração e terrenos grandes ("Perimetral 3368" marcada no 384, a
+ *    ~3 km, é avisada; o vizinho do lado, não).
+ */
+export const LIMITE_FORA_DA_CIDADE_METROS = 1000;
+export const LIMITE_LONGE_DO_NUMERO_METROS = 500;
+
+export const conferirPontoEntradaSchema = z.object({
+  endereco: criarEnderecoEntradaSchema.pick({ cep: true, logradouro: true, numero: true, bairro: true, cidade: true, uf: true }),
+  coordenadas: coordenadasSchema,
+});
+export type ConferirPontoEntrada = z.input<typeof conferirPontoEntradaSchema>;
+
+export const avisoLocalizacaoSchema = z.discriminatedUnion("motivo", [
+  z.object({
+    motivo: z.literal("fora-da-cidade"),
+    // "Belo Horizonte/MG", como reconhecida na malha oficial.
+    cidadeInformada: z.string(),
+    // Onde o ponto está (null = fora das malhas carregadas).
+    cidadeDoPonto: z.string().nullable(),
+    distanciaMetros: z.number().int().nonnegative(),
+  }),
+  z.object({
+    motivo: z.literal("longe-do-numero"),
+    // "Avenida Perimetral, 3368": o que foi encontrado no mapa.
+    enderecoInformado: z.string(),
+    distanciaMetros: z.number().int().nonnegative(),
+  }),
+]);
+export type AvisoLocalizacao = z.infer<typeof avisoLocalizacaoSchema>;
+
+export const conferenciaPontoSchema = z.object({ aviso: avisoLocalizacaoSchema.nullable() });
+export type ConferenciaPonto = z.infer<typeof conferenciaPontoSchema>;
+
+function rotuloDistanciaAviso(metros: number): string {
+  return metros < 1000 ? `${Math.round(metros / 10) * 10} m` : `${(metros / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km`;
+}
+
+/** Texto do aviso, igual na Web e no app. */
+export function textoAvisoLocalizacao(aviso: AvisoLocalizacao): string {
+  if (aviso.motivo === "fora-da-cidade") {
+    const onde = aviso.cidadeDoPonto ? `fica em ${aviso.cidadeDoPonto}` : `fica a cerca de ${rotuloDistanciaAviso(aviso.distanciaMetros)} de ${aviso.cidadeInformada}`;
+    return `O ponto marcado ${onde}, mas o endereço informa ${aviso.cidadeInformada}. Confira o marcador: arraste-o até o local certo ou salve assim mesmo, se estiver correto.`;
+  }
+  return `O ponto marcado está a cerca de ${rotuloDistanciaAviso(aviso.distanciaMetros)} de onde o mapa encontra ${aviso.enderecoInformado}. Confira o marcador: arraste-o até o local certo ou salve assim mesmo, se estiver correto.`;
+}
+
+/*
+ * DECISÃO AO TOCAR EM CONFIRMAR, com a última conferência feita (para um ponto). Conferência do ponto ATUAL sem
+ * aviso, ou com o aviso já mostrado para ele → confirmar (o segundo toque é o "salvar assim mesmo"). Ponto ainda
+ * não conferido → conferir antes. Se a conferência falhar, quem chama confirma: ela nunca impede salvar.
+ */
+export type ConferenciaFeita = { ponto: Coordenadas; aviso: AvisoLocalizacao | null };
+
+export const mesmoPonto = (a: Coordenadas, b: Coordenadas) => Math.abs(a.latitude - b.latitude) < 1e-7 && Math.abs(a.longitude - b.longitude) < 1e-7;
+
+export function avisoDoPonto(conferencia: ConferenciaFeita | null, ponto: Coordenadas | null): AvisoLocalizacao | null {
+  return conferencia && ponto && mesmoPonto(conferencia.ponto, ponto) ? conferencia.aviso : null;
+}
+
+export function passoAoConfirmar(conferencia: ConferenciaFeita | null, ponto: Coordenadas): "confirmar" | "conferir" {
+  return conferencia && mesmoPonto(conferencia.ponto, ponto) ? "confirmar" : "conferir";
+}

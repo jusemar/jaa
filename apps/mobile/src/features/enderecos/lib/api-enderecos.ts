@@ -1,4 +1,7 @@
 import {
+  conferenciaPontoSchema,
+  type ConferenciaPonto,
+  type ConferirPontoEntrada,
   enderecoDoCepSchema,
   type EnderecoDoCep,
   enderecoClienteSchema,
@@ -186,4 +189,16 @@ export function definirEnderecoPrincipal(
     enderecoClienteSchema,
     { method: "PUT", headers: comIdentidade() },
   );
+}
+
+/**
+ * Confere se o marcador está onde o endereço digitado diz (cidade pela malha oficial; número pelo
+ * geocodificador). Só AVISA: nada é gravado, e quem chama salva mesmo se esta consulta falhar.
+ */
+export function conferirPontoDoEndereco(entrada: ConferirPontoEntrada): Promise<RespostaApi<ConferenciaPonto>> {
+  return requisitarApi("/enderecos/conferencia-ponto", conferenciaPontoSchema, {
+    method: "POST",
+    headers: comIdentidade(),
+    body: JSON.stringify(entrada),
+  });
 }

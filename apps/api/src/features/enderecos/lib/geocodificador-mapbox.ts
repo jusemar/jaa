@@ -82,7 +82,13 @@ function codigoUf(feature: Feature): string | null {
   return (completo ?? regiao.region_code ?? "").toUpperCase() || null;
 }
 
-function avaliar(feature: Feature, endereco: EnderecoGeocodificavel): number | null {
+interface Avaliacao {
+  pontos: number;
+  // Rua E número digitados encontrados (não só rua, CEP ou bairro): só esse resultado serve para conferir o ponto.
+  numeroConfirmado: boolean;
+}
+
+function avaliar(feature: Feature, endereco: EnderecoGeocodificavel): Avaliacao | null {
   const { context, match_code: match } = feature.properties;
   const cepInformado = somenteDigitos(endereco.cep);
   const cepResultado = somenteDigitos(context.postcode?.name);
@@ -124,17 +130,35 @@ function avaliar(feature: Feature, endereco: EnderecoGeocodificavel): number | n
 
   // Exige evidência do endereço, CEP ou bairro; cidade/UF sozinhos seriam um palpite genérico demais.
   if (!ruaCompativel && match?.street !== "matched" && !cepCompativel && match?.postcode !== "matched" && !bairroCompativel) return null;
-  return pontos >= 45 ? pontos : null;
+  if (pontos < 45) return null;
+  const numeroConfirmado =
+    feature.properties.feature_type === "address" &&
+    (numeroCompativel || match?.address_number === "matched") &&
+    (ruaCompativel || match?.street === "matched") &&
+    match?.confidence !== "low";
+  return { pontos, numeroConfirmado };
+}
+
+function melhorCandidato(features: Feature[], endereco: EnderecoGeocodificavel): { feature: Feature; avaliacao: Avaliacao } | null {
+  const candidatos = features
+    .map((feature, indice) => ({ feature, indice, avaliacao: avaliar(feature, endereco) }))
+    .filter((item): item is typeof item & { avaliacao: Avaliacao } => item.avaliacao !== null)
+    .sort((a, b) => b.avaliacao.pontos - a.avaliacao.pontos || a.indice - b.indice);
+  return candidatos[0] ?? null;
+}
+
+/** O ponto do NÚMERO digitado, só quando o melhor resultado confirma rua e número (para conferir o marcador). */
+export function selecionarNumeroMapbox(features: Feature[], endereco: EnderecoGeocodificavel): Coordenadas | null {
+  const melhor = melhorCandidato(features, endereco);
+  return melhor?.avaliacao.numeroConfirmado ? coordenadasDe(melhor.feature) : null;
 }
 
 export function selecionarMelhorResultadoMapbox(features: Feature[], endereco: EnderecoGeocodificavel): Coordenadas | null {
-  const candidatos = features
-    .map((feature, indice) => ({ feature, indice, pontos: avaliar(feature, endereco) }))
-    .filter((item): item is typeof item & { pontos: number } => item.pontos !== null)
-    .sort((a, b) => b.pontos - a.pontos || a.indice - b.indice);
-  const melhor = candidatos[0]?.feature;
-  if (!melhor) return null;
+  const melhor = melhorCandidato(features, endereco);
+  return melhor ? coordenadasDe(melhor.feature) : null;
+}
 
+function coordenadasDe(melhor: Feature): Coordenadas | null {
   const longitude = melhor.properties.coordinates?.longitude ?? melhor.geometry.coordinates[0];
   const latitude = melhor.properties.coordinates?.latitude ?? melhor.geometry.coordinates[1];
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
@@ -147,35 +171,45 @@ export function criarGeocodificadorMapbox({
   buscar = fetch,
   timeoutMs = TIMEOUT_PADRAO_MS,
 }: OpcoesGeocodificadorMapbox): GeocodificadorEndereco {
+  async function consultar(endereco: EnderecoGeocodificavel, permanente: boolean): Promise<Feature[] | null> {
+    const consulta = new URL("/search/geocode/v6/forward", urlBase);
+    consulta.searchParams.set("access_token", token);
+    consulta.searchParams.set("country", "br");
+    consulta.searchParams.set("address_number", endereco.numero);
+    consulta.searchParams.set("street", endereco.logradouro);
+    consulta.searchParams.set("neighborhood", endereco.bairro);
+    consulta.searchParams.set("place", endereco.cidade);
+    consulta.searchParams.set("region", endereco.uf);
+    // A busca estruturada da v6 considera a pontuação do CEP no match_code. Enviar apenas os
+    // dígitos faz o Mapbox devolver o mesmo CEP formatado, mas classificá-lo como "unmatched".
+    consulta.searchParams.set("postcode", formatarCepBrasileiro(endereco.cep));
+    consulta.searchParams.set("language", "pt-BR");
+    consulta.searchParams.set("autocomplete", "false");
+    consulta.searchParams.set("types", "address,street,postcode,neighborhood,locality");
+    consulta.searchParams.set("limit", "10");
+    // A SUGESTÃO pode ser confirmada e persistida como está: consulta permanente. A CONFERÊNCIA do ponto não
+    // guarda nada do resultado: consulta temporária.
+    consulta.searchParams.set("permanent", permanente ? "true" : "false");
+
+    try {
+      const resposta = await buscar(consulta.toString(), { signal: AbortSignal.timeout(timeoutMs) });
+      if (!resposta.ok) return null;
+      const corpo = respostaSchema.safeParse(await resposta.json());
+      return corpo.success ? corpo.data.features : null;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     disponivel: true,
     async sugerir(endereco) {
-      const consulta = new URL("/search/geocode/v6/forward", urlBase);
-      consulta.searchParams.set("access_token", token);
-      consulta.searchParams.set("country", "br");
-      consulta.searchParams.set("address_number", endereco.numero);
-      consulta.searchParams.set("street", endereco.logradouro);
-      consulta.searchParams.set("neighborhood", endereco.bairro);
-      consulta.searchParams.set("place", endereco.cidade);
-      consulta.searchParams.set("region", endereco.uf);
-      // A busca estruturada da v6 considera a pontuação do CEP no match_code. Enviar apenas os
-      // dígitos faz o Mapbox devolver o mesmo CEP formatado, mas classificá-lo como "unmatched".
-      consulta.searchParams.set("postcode", formatarCepBrasileiro(endereco.cep));
-      consulta.searchParams.set("language", "pt-BR");
-      consulta.searchParams.set("autocomplete", "false");
-      consulta.searchParams.set("types", "address,street,postcode,neighborhood,locality");
-      consulta.searchParams.set("limit", "10");
-      // O usuário pode confirmar e persistir exatamente esta sugestão; portanto a consulta é permanente.
-      consulta.searchParams.set("permanent", "true");
-
-      try {
-        const resposta = await buscar(consulta.toString(), { signal: AbortSignal.timeout(timeoutMs) });
-        if (!resposta.ok) return null;
-        const corpo = respostaSchema.safeParse(await resposta.json());
-        return corpo.success ? selecionarMelhorResultadoMapbox(corpo.data.features, endereco) : null;
-      } catch {
-        return null;
-      }
+      const features = await consultar(endereco, true);
+      return features ? selecionarMelhorResultadoMapbox(features, endereco) : null;
+    },
+    async localizarNumero(endereco) {
+      const features = await consultar(endereco, false);
+      return features ? selecionarNumeroMapbox(features, endereco) : null;
     },
   };
 }

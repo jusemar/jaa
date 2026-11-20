@@ -73,12 +73,13 @@ export function EtapaEnderecoEntrega({
   // Abrir o mapa busca um palpite de geocodificação (quando houver serviço); ele não confirma nada.
   async function abrirMapa(endereco: EnderecoCliente) {
     setErro(null);
-    let sugestao: Coordenadas | null = pontoSalvo(endereco);
+    const salvo = pontoSalvo(endereco);
+    let sugestao: Coordenadas | null = salvo;
     if (!sugestao) {
       const resultado = await obterSugestaoLocalizacaoDoRascunho(empresaIdentidadeId, dadosDoEndereco(endereco));
       sugestao = resultado.ok ? resultado.dados.coordenadas : null;
     }
-    setEtapa({ modo: "mapa", dados: dadosDoEndereco(endereco), enderecoOriginal: endereco, sugestao });
+    setEtapa({ modo: "mapa", dados: dadosDoEndereco(endereco), enderecoOriginal: endereco, sugestao, pontoSalvo: salvo !== null });
   }
 
   // Selecionar: só segue direto quando o ponto já foi confirmado antes (a primeira vez passa pelo mapa).
@@ -166,6 +167,7 @@ export function EtapaEnderecoEntrega({
           empresaIdentidadeId={empresaIdentidadeId}
           endereco={{ ...etapa.dados, apelido: etapa.dados.apelido || null, complemento: etapa.dados.complemento || null }}
           sugestao={etapa.sugestao}
+          conferirAoAbrir={etapa.pontoSalvo === true}
           enviando={enviando}
           erro={erro}
           aoConfirmar={(coordenadas) => void confirmarPonto(coordenadas)}

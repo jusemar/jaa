@@ -21,6 +21,11 @@ export interface EnderecoGeocodificavel {
 export interface GeocodificadorEndereco {
   // null = não foi possível sugerir (endereço não encontrado, serviço fora, sem serviço configurado).
   sugerir(endereco: EnderecoGeocodificavel): Promise<Coordenadas | null>;
+  /*
+   * Ponto do NÚMERO digitado, só quando o provedor encontrou rua E número (nada de rua/CEP/bairro aproximados).
+   * Serve para CONFERIR o marcador, nunca para movê-lo. Opcional: sem ele, a conferência pelo número não acontece.
+   */
+  localizarNumero?(endereco: EnderecoGeocodificavel): Promise<Coordenadas | null>;
   // false quando não há serviço configurado: a interface abre o mapa sem palpite, sem parecer erro.
   readonly disponivel: boolean;
 }

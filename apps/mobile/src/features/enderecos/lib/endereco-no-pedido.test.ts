@@ -234,7 +234,7 @@ describe("salvar, selecionar e continuar o pedido", () => {
 
   it("evita envio duplicado: uma operação por vez, e os botões ficam em 'carregando'", () => {
     assert.ok(ETAPA.includes("if (ocupado.current) return;") && ETAPA.includes("ocupado.current = true;") && ETAPA.includes("ocupado.current = false;"));
-    assert.ok(FORMULARIO.includes("carregando={enviando}") && FORMULARIO.includes("if (enviando) return;") && MAPA.includes("carregando={enviando}"));
+    assert.ok(FORMULARIO.includes("carregando={enviando}") && FORMULARIO.includes("if (enviando) return;") && MAPA.includes("carregando={enviando || conferencia.conferindo}"));
   });
 
   it("o carrinho não é tocado: a etapa não conhece carrinho, e ele continua montado por baixo", () => {

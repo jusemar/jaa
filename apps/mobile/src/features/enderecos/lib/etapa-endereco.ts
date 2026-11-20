@@ -9,7 +9,8 @@ export type EtapaDoEndereco =
   | { modo: "lista" }
   | { modo: "novo" }
   | { modo: "editar"; endereco: EnderecoCliente }
-  | { modo: "mapa"; dados: DadosDoEndereco; enderecoOriginal: EnderecoCliente | null; sugestao: Coordenadas | null };
+  // `pontoSalvo`: o mapa abre sobre o ponto JÁ confirmado (conferido logo ao abrir), não sobre um palpite.
+  | { modo: "mapa"; dados: DadosDoEndereco; enderecoOriginal: EnderecoCliente | null; sugestao: Coordenadas | null; pontoSalvo?: boolean };
 
 /** O que acontece ao tocar em "Usar este": endereço sem ponto confirmado passa primeiro pelo mapa. */
 export function aoUsarEndereco(endereco: EnderecoCliente): "conferir-cobertura" | "confirmar-no-mapa" {

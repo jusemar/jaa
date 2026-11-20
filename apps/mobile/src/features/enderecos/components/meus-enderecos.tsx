@@ -38,7 +38,7 @@ export function EntradaMeusEnderecos() {
   );
 }
 
-type Etapa = { modo: "lista" } | { modo: "novo" } | { modo: "editar"; endereco: EnderecoCliente } | { modo: "mapa"; endereco: EnderecoCliente; sugestao: Coordenadas | null };
+type Etapa = { modo: "lista" } | { modo: "novo" } | { modo: "editar"; endereco: EnderecoCliente } | { modo: "mapa"; endereco: EnderecoCliente; sugestao: Coordenadas | null; pontoSalvo?: boolean };
 
 function TelaMeusEnderecos({ aoFechar }: { aoFechar: () => void }) {
   const margens = useSafeAreaInsets();
@@ -86,7 +86,7 @@ function TelaMeusEnderecos({ aoFechar }: { aoFechar: () => void }) {
   async function abrirMapa(endereco: EnderecoCliente) {
     setErro(null);
     if (endereco.latitude !== null && endereco.longitude !== null) {
-      setEtapa({ modo: "mapa", endereco, sugestao: { latitude: endereco.latitude, longitude: endereco.longitude } });
+      setEtapa({ modo: "mapa", endereco, sugestao: { latitude: endereco.latitude, longitude: endereco.longitude }, pontoSalvo: true });
       return;
     }
     const palpite = await obterSugestaoLocalizacao(endereco.id);
@@ -177,7 +177,7 @@ function TelaMeusEnderecos({ aoFechar }: { aoFechar: () => void }) {
         <KeyboardAvoidingView behavior="padding" style={estilos.flex}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[estilos.conteudo, { paddingBottom: margens.bottom + Espaco.seis }]}>
             {etapa.modo === "mapa" ? (
-              <ConfirmarPontoDoEndereco endereco={etapa.endereco} sugestao={etapa.sugestao} enviando={enviando} erro={erro} aoConfirmar={(coordenadas) => void confirmarPonto(coordenadas)} aoCancelar={voltar} />
+              <ConfirmarPontoDoEndereco endereco={etapa.endereco} sugestao={etapa.sugestao} conferirAoAbrir={etapa.pontoSalvo === true} enviando={enviando} erro={erro} aoConfirmar={(coordenadas) => void confirmarPonto(coordenadas)} aoCancelar={voltar} />
             ) : etapa.modo === "novo" || etapa.modo === "editar" ? (
               <>
                 <Texto variante="pequeno" cor="conteudoSuave">

@@ -2,12 +2,14 @@
 
 import {
   formatarEnderecoResumido,
+  textoAvisoLocalizacao,
   type Coordenadas,
   type EnderecoCliente,
 } from "@jaa/contratos";
 import { useEffect, useRef, useState } from "react";
 import { criarMapaPontoPreferido } from "../mapa/mapa-mapbox";
 import { validarCoberturaEntrega } from "../lib/api-enderecos";
+import { useConferenciaDoPonto } from "../hooks/use-conferencia-do-ponto";
 import {
   CENTRO_PADRAO,
   arredondarCoordenadas,
@@ -24,13 +26,16 @@ import {
  * - a coordenada só vira ponto oficial com a AÇÃO EXPLÍCITA "Confirmar ponto de entrega";
  * - ajustar o pin NÃO altera rua, número, bairro ou CEP (nada de reverse geocoding);
  * - a localização do aparelho é OPCIONAL: só é pedida se a pessoa tocar em "Usar onde estou agora",
- *   e nunca é armazenada. Sem esse toque, nada é comparado e nenhum aviso de distância aparece.
+ *   e nunca é armazenada. Sem esse toque, nada é comparado e nenhum aviso de distância aparece;
+ * - ao salvar, o ponto é CONFERIDO com o endereço digitado (cidade e número, `useConferenciaDoPonto`): havendo
+ *   divergência confiável, aparece um aviso e o próximo toque salva assim mesmo. Nunca bloqueia.
  */
 export function ConfirmarPontoEntrega({
   endereco,
   chaveMapa,
   empresaIdentidadeId,
   sugestao,
+  conferirAoAbrir = false,
   enviando,
   erro,
   aoConfirmar,
@@ -54,6 +59,8 @@ export function ConfirmarPontoEntrega({
   empresaIdentidadeId: string | null;
   // Palpite da geocodificação (pode não existir): só serve para abrir o mapa perto.
   sugestao: Coordenadas | null;
+  // O mapa abre sobre um ponto JÁ salvo: ele é conferido logo, para o aviso aparecer antes de mexer.
+  conferirAoAbrir?: boolean;
   enviando: boolean;
   erro: string | null;
   aoConfirmar: (coordenadas: Coordenadas) => void;
@@ -76,6 +83,7 @@ export function ConfirmarPontoEntrega({
     situacao: "ausente" | "obtendo" | "erro" | "obtida";
     distanciaKm?: number;
   }>({ situacao: "ausente" });
+  const conferencia = useConferenciaDoPonto({ endereco, ponto, conferirAoAbrir });
   const [cobertura, setCobertura] = useState<
     "pendente" | "validando" | "atendida" | "fora" | "erro"
   >("pendente");
@@ -244,15 +252,21 @@ export function ConfirmarPontoEntrega({
         </p>
       ) : null}
 
+      {conferencia.aviso && (
+        <p data-aviso-localizacao={conferencia.aviso.motivo} role="status" className="rounded-jaa border border-aviso bg-aviso/10 p-2 text-sm text-conteudo">
+          {textoAvisoLocalizacao(conferencia.aviso)}
+        </p>
+      )}
+
       <div className="flex gap-2">
         <button
           type="button"
           data-confirmar-ponto
-          disabled={enviando || !ponto || (empresaIdentidadeId !== null && cobertura !== "atendida")}
-          onClick={() => ponto && aoConfirmar(ponto)}
+          disabled={enviando || conferencia.conferindo || !ponto || (empresaIdentidadeId !== null && cobertura !== "atendida")}
+          onClick={() => ponto && void conferencia.confirmar(ponto, aoConfirmar)}
           className="rounded bg-marca px-3 py-2 text-white disabled:opacity-50"
         >
-          {cobertura === "validando" ? "Validando área…" : "Salvar endereço"}
+          {cobertura === "validando" ? "Validando área…" : conferencia.conferindo ? "Conferindo o ponto…" : conferencia.aviso ? "Salvar assim mesmo" : "Salvar endereço"}
         </button>
         <button
           type="button"

@@ -38,6 +38,8 @@ type Etapa =
       dados: DadosFormularioEndereco;
       enderecoOriginal: EnderecoCliente | null;
       sugestao: Coordenadas | null;
+      // O mapa abre sobre o ponto JÁ confirmado (e não sobre um palpite).
+      pontoSalvo?: boolean;
     };
 
 const dadosDoEndereco = (
@@ -108,6 +110,7 @@ export function EtapaEnderecoEntrega({
       dados: dadosDoEndereco(endereco),
       enderecoOriginal: endereco,
       sugestao,
+      pontoSalvo: jaConfirmado,
     });
   }
 
@@ -214,6 +217,7 @@ export function EtapaEnderecoEntrega({
         }}
         chaveMapa={etapa.enderecoOriginal?.id ?? "novo"}
         sugestao={etapa.sugestao}
+        conferirAoAbrir={etapa.pontoSalvo === true}
         enviando={enviando}
         erro={erro}
         aoConfirmar={(coordenadas) => void confirmarPonto(coordenadas)}

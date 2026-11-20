@@ -185,4 +185,29 @@ describe("geocodificação Mapbox v6", () => {
     const indisponivel = criarGeocodificadorMapbox({ token: "segredo", buscar: async () => new Response("erro", { status: 503 }) });
     assert.equal(await indisponivel.sugerir(endereco), null);
   });
+
+  it("conferência: só devolve o ponto do NÚMERO quando rua e número batem; consulta temporária", async () => {
+    let url = "";
+    const comNumero = criarGeocodificadorMapbox({
+      token: "pk.teste",
+      buscar: async (endereco) => {
+        url = endereco;
+        return resposta([feature({ longitude: -43.99, latitude: -19.91, cep: "30880-020" })]);
+      },
+    });
+    assert.deepEqual(await comNumero.localizarNumero?.(endereco), { longitude: -43.99, latitude: -19.91 });
+    assert.equal(new URL(url).searchParams.get("permanent"), "false", "a conferência não guarda o resultado");
+
+    // Só a rua (sem número), ou número de outro imóvel: nada a conferir pelo número.
+    const soRua = criarGeocodificadorMapbox({ token: "pk.teste", buscar: async () => resposta([feature({ longitude: -43.99, latitude: -19.91, cep: "30880-020", tipo: "street" })]) });
+    assert.equal(await soRua.localizarNumero?.(endereco), null);
+    const outroNumero = criarGeocodificadorMapbox({ token: "pk.teste", buscar: async () => resposta([feature({ longitude: -43.99, latitude: -19.91, cep: "30880-020", numero: "35" })]) });
+    assert.equal(await outroNumero.localizarNumero?.(endereco), null);
+    const baixaConfianca = criarGeocodificadorMapbox({ token: "pk.teste", buscar: async () => resposta([feature({ longitude: -43.99, latitude: -19.91, cep: "30880-020", confianca: "low" })]) });
+    assert.equal(await baixaConfianca.localizarNumero?.(endereco), null);
+    // A sugestão de sempre continua permanente.
+    await comNumero.sugerir(endereco);
+    assert.equal(new URL(url).searchParams.get("permanent"), "true");
+  });
 });
+

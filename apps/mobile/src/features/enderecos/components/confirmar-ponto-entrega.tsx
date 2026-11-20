@@ -1,4 +1,4 @@
-import { formatarEnderecoResumido, type Coordenadas, type EnderecoCliente } from "@jaa/contratos";
+import { formatarEnderecoResumido, textoAvisoLocalizacao, type Coordenadas, type EnderecoCliente } from "@jaa/contratos";
 import * as Location from "expo-location";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -6,6 +6,7 @@ import { Botao } from "@/components/ui/botao";
 import { Aviso } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { Espaco } from "@/constants/theme";
+import { useConferenciaDoPonto } from "../hooks/use-conferencia-do-ponto";
 import { validarCoberturaEntrega } from "../lib/api-enderecos";
 import { CENTRO_PADRAO, arredondarCoordenadas, distanciaAproximadaKm } from "../lib/mapa-ponto";
 import { MapaPonto } from "./mapa-ponto";
@@ -23,15 +24,18 @@ export function ConfirmarPontoEntrega({
   endereco,
   empresaIdentidadeId,
   sugestao,
+  conferirAoAbrir = false,
   enviando,
   erro,
   aoConfirmar,
   aoCancelar,
 }: {
-  endereco: Pick<EnderecoCliente, "apelido" | "logradouro" | "numero" | "complemento" | "bairro" | "cidade" | "uf">;
+  endereco: Pick<EnderecoCliente, "apelido" | "cep" | "logradouro" | "numero" | "complemento" | "bairro" | "cidade" | "uf">;
   empresaIdentidadeId: string;
   // Palpite da geocodificação ou ponto já salvo (pode não existir): só abre o mapa perto.
   sugestao: Coordenadas | null;
+  // O mapa abre sobre um ponto JÁ salvo: ele é conferido logo (o aviso aparece antes de mexer).
+  conferirAoAbrir?: boolean;
   enviando: boolean;
   erro: string | null;
   aoConfirmar: (coordenadas: Coordenadas) => void;
@@ -41,6 +45,8 @@ export function ConfirmarPontoEntrega({
   // null = ainda não há ponto: sem palpite, a pessoa precisa levar o mapa até o lugar.
   const [ponto, setPonto] = useState<Coordenadas | null>(sugestao);
   const [cobertura, setCobertura] = useState<Cobertura>("pendente");
+  // Ao salvar, o ponto é conferido com o endereço digitado (cidade e número): só avisa, nunca bloqueia.
+  const conferencia = useConferenciaDoPonto({ endereco, ponto, conferirAoAbrir });
   const [referencia, setReferencia] = useState<{ situacao: "ausente" | "obtendo" | "erro" | "obtida"; distanciaKm?: number }>({ situacao: "ausente" });
 
   // Cada vez que o ponto muda, o SERVIDOR confere se a empresa entrega ali (com uma pausa curta).
@@ -127,17 +133,18 @@ export function ConfirmarPontoEntrega({
 
       {cobertura === "fora" && <Aviso tom="atencao">Esta empresa ainda não realiza entregas neste endereço.</Aviso>}
       {cobertura === "erro" && <Aviso tom="erro">Não foi possível validar a área de entrega. Tente novamente.</Aviso>}
+      {conferencia.aviso && <Aviso tom="atencao">{textoAvisoLocalizacao(conferencia.aviso)}</Aviso>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}
 
       <View style={estilos.acoes}>
         <View style={estilos.principal}>
           <Botao
-            rotulo={cobertura === "validando" ? "Validando área…" : "Salvar endereço"}
+            rotulo={cobertura === "validando" ? "Validando área…" : conferencia.aviso ? "Salvar assim mesmo" : "Salvar endereço"}
             larguraTotal
-            carregando={enviando}
-            textoCarregando="Salvando…"
+            carregando={enviando || conferencia.conferindo}
+            textoCarregando={conferencia.conferindo ? "Conferindo o ponto…" : "Salvando…"}
             disabled={!ponto || cobertura !== "atendida"}
-            onPress={() => ponto && aoConfirmar(ponto)}
+            onPress={() => ponto && void conferencia.confirmar(ponto, aoConfirmar)}
           />
         </View>
         <Botao rotulo="Voltar" aparencia="secundario" disabled={enviando} onPress={aoCancelar} />
