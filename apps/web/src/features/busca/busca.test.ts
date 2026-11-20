@@ -10,7 +10,8 @@ const HOOK = readFileSync(new URL("./hooks/use-busca-unificada.ts", import.meta.
 describe("busca na Web", () => {
   it("o campo fica na coluna, sem resultado nenhum; os resultados tomam a área central", () => {
     for (const proibido of ["requisitarApi", "buscarUnificado", "pesquisarNoJaa", "<ul"]) assert.equal(CAMPO.includes(proibido), false, proibido);
-    assert.ok(MENSAGEIRO.includes("const conteudo = buscaAtiva ? ("));
+    // Com a busca ativa, só ela ocupa a área central (a conversa fica para depois de fechar).
+    assert.ok(MENSAGEIRO.includes("const outroConteudo = buscaAtiva ? null : conversaAberta ? ("));
     assert.ok(MENSAGEIRO.includes("<AreaBusca"));
     assert.ok(MENSAGEIRO.includes("conteudoEmFoco={conversaAberta !== null || buscaAtiva}"), "no celular a busca é a tela");
   });
@@ -31,12 +32,12 @@ describe("busca na Web", () => {
   });
 
   it("'Mostrar mais' fica no raio que o automático escolheu", () => {
-    assert.ok(HOOK.includes("{ ...filtros, raioKm: blocoUnico.raioKm }"));
+    assert.ok(HOOK.includes("filtrosDaProximaPagina(blocoUnico, filtros)"));
   });
 
   it("nada de GPS sem a pessoa pedir; o último local é conveniência local", () => {
     assert.equal(AREA.includes("geolocation"), false);
-    assert.ok(AREA.includes("guardarUltimoLocal"));
+    assert.ok(AREA.includes("guardarEscolhaDoLocal"));
   });
 
   it("enviar para vários continua sendo a busca de profissionais de sempre", () => {

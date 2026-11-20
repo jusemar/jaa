@@ -22,6 +22,7 @@ export function CabecalhoConversa({
   digitando,
   acoes,
   aoVoltar,
+  rotuloVoltar = "Voltar para conversas",
   aoAbrirPerfil,
   inicio,
   bloqueada = false,
@@ -38,6 +39,8 @@ export function CabecalhoConversa({
   acoes?: ReactNode;
   // Só na janela estreita: a conversa ocupa a tela toda e precisa de um caminho de volta para a lista.
   aoVoltar?: () => void;
+  // Veio de um resultado da busca: o mesmo botão volta para a pesquisa.
+  rotuloVoltar?: string;
 }) {
   // O Suporte oficial aparece como tal (nunca como "Empresa").
   const selo = seloDaIdentidade(outraIdentidade, useSuporte());
@@ -64,7 +67,7 @@ export function CabecalhoConversa({
           <button
             type="button"
             data-voltar-conversas
-            aria-label="Voltar para conversas"
+            aria-label={rotuloVoltar}
             onClick={aoVoltar}
             className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-jaa-compacto text-conteudo-suave hover:bg-realce md:hidden"
           >

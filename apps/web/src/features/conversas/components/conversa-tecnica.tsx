@@ -213,6 +213,7 @@ export function ConversaTecnica({
   tipoIdentidade = "pessoal",
   conversa,
   aoVoltar,
+  rotuloVoltar,
   inicioCabecalho,
   aoAbrirPedidos,
   aoMensagemConfirmada,
@@ -228,6 +229,7 @@ export function ConversaTecnica({
   conversa: ConversaAberta;
   // Só no celular: a conversa ocupa a tela toda e o cabeçalho ganha o caminho de volta para a lista.
   aoVoltar?: () => void;
+  rotuloVoltar?: string | undefined;
   // Controle do layout (reabrir o painel lateral recolhido), exibido no começo do cabeçalho.
   inicioCabecalho?: ReactNode;
   /*
@@ -1083,6 +1085,7 @@ export function ConversaTecnica({
           presenca={atividade.presenca}
           digitando={atividade.outraDigitando}
           {...(aoVoltar ? { aoVoltar } : {})}
+          {...(rotuloVoltar ? { rotuloVoltar } : {})}
           aoAbrirPerfil={() => setPerfilAberto(true)}
           inicio={inicioCabecalho}
           bloqueada={bloqueada}

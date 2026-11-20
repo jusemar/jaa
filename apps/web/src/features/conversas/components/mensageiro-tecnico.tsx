@@ -10,7 +10,7 @@ import {
 import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { exigeConta } from "@/lib/conta-necessaria";
-import { IconeConversa } from "@/components/ui/icones";
+import { IconeConversa, IconeVoltar } from "@/components/ui/icones";
 import { AreaBusca, type DestinoDaBusca } from "@/features/busca/components/area-busca";
 import { PesquisaJaa } from "@/features/contatos/components/pesquisa-jaa";
 import { useEffect, useState, type ReactNode } from "react";
@@ -154,6 +154,13 @@ export function MensageiroTecnico({
    * de 2 letras; na estreita, ao tocar no campo, porque o painel some e o campo passa para dentro dela.
    */
   const [termoBusca, setTermoBusca] = useState("");
+  /*
+   * PESQUISA GUARDADA: abrir um resultado (empresa, produto, pessoa, profissional) fecha a busca, mas ela fica
+   * guardada — montada e escondida, com o texto, a aba, os filtros e o que já carregou — para a conversa aberta
+   * DALI poder voltar a ela (seta do cabeçalho no celular; "Pesquisa" no desktop). Digitar outra pesquisa ou
+   * fechar a busca a descarta.
+   */
+  const [buscaGuardada, setBuscaGuardada] = useState<{ termo: string; nomeUsuario: string } | null>(null);
   const [buscaAbertaNoCelular, setBuscaAbertaNoCelular] = useState(false);
   const [versaoAgenda, setVersaoAgenda] = useState(0);
   const buscaAtiva = buscaAbertaNoCelular || termoBusca.trim().length >= TERMO_BUSCA_TAMANHO_MINIMO;
@@ -244,6 +251,19 @@ export function MensageiroTecnico({
   function fecharBusca() {
     setTermoBusca("");
     setBuscaAbertaNoCelular(false);
+    setBuscaGuardada(null);
+  }
+
+  function mudarTermoBusca(termo: string) {
+    setTermoBusca(termo);
+    setBuscaGuardada(null);
+  }
+
+  function voltarParaBusca() {
+    if (!buscaGuardada) return;
+    setTermoBusca(buscaGuardada.termo);
+    setBuscaGuardada(null);
+    aoFocarBusca();
   }
 
   function aoFocarBusca() {
@@ -253,7 +273,9 @@ export function MensageiroTecnico({
   // Resultado escolhido: a busca fecha e a conversa de sempre abre, já no contexto certo. (Serviço agendável
   // não passa por aqui: o agendar abre sobre a própria busca, que fica como estava.)
   function abrirDaBusca(destino: DestinoDaBusca) {
+    const termo = termoBusca;
     fecharBusca();
+    setBuscaGuardada({ termo, nomeUsuario: destino.nomeUsuario });
     if (destino.tipo === "cardapio") void abrirCom(destino.nomeUsuario, true, null, destino.produtoId ? { produtoId: destino.produtoId } : {});
     else void abrirCom(destino.nomeUsuario);
   }
@@ -301,13 +323,13 @@ export function MensageiroTecnico({
         // A MESMA agenda de sempre, agora no painel: escolher alguém abre a conversa ao lado.
         <div data-painel-contatos className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 pb-24 md:pb-4">
           {avisosDeAbertura}
-          <AreaContatos aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} termoBusca={termoBusca} aoMudarTermoBusca={setTermoBusca} aoFocarBusca={aoFocarBusca} versaoAgenda={versaoAgenda} />
+          <AreaContatos aoAbrirConversa={(nomeUsuario) => void abrirCom(nomeUsuario)} termoBusca={termoBusca} aoMudarTermoBusca={mudarTermoBusca} aoFocarBusca={aoFocarBusca} versaoAgenda={versaoAgenda} />
         </div>
       ) : (
         <>
           <div className="flex shrink-0 flex-col gap-3 border-b border-borda p-4">
             {/* Uma busca só: os resultados aparecem na área central, e tocar num deles abre o destino certo. */}
-            <PesquisaJaa termo={termoBusca} aoMudar={setTermoBusca} aoFocar={aoFocarBusca} />
+            <PesquisaJaa termo={termoBusca} aoMudar={mudarTermoBusca} aoFocar={aoFocarBusca} />
 
             <div role="tablist" aria-label="Filtrar conversas" className="flex gap-2">
               {FILTROS_CONVERSAS.map((opcao) => {
@@ -360,26 +382,58 @@ export function MensageiroTecnico({
   // Painel recolhido: o caminho de volta fica no próprio conteúdo (cabeçalho da conversa ou tela vazia).
   const abrirPainel = recolhido ? <BotaoPainelLateral recolhido aoAlternar={alternar} /> : null;
 
-  const conteudo = buscaAtiva ? (
-    <AreaBusca
-      key={identidadeId}
-      identidadeId={identidadeId}
-      termo={termoBusca}
-      aoMudarTermo={setTermoBusca}
-      aoFechar={fecharBusca}
-      aoAbrir={abrirDaBusca}
-      podeAgendar={tipoIdentidade === "pessoal"}
-      aoSalvarContato={() => setVersaoAgenda((versao) => versao + 1)}
-    />
-  ) : conversaAberta ? (
+  // A conversa aberta A PARTIR da busca guardada tem o caminho de volta para ela.
+  const voltaParaBusca = buscaGuardada !== null && conversaAberta?.outraIdentidade.nomeUsuario === buscaGuardada.nomeUsuario;
+  const botaoVoltarBusca = voltaParaBusca ? (
+    <button
+      type="button"
+      data-voltar-pesquisa
+      onClick={voltarParaBusca}
+      aria-label={`Voltar à pesquisa “${buscaGuardada.termo.trim()}”`}
+      className="hidden min-h-9 shrink-0 items-center gap-1.5 rounded-jaa-compacto border border-borda px-2.5 text-xs font-medium text-conteudo-suave hover:bg-realce md:inline-flex"
+    >
+      <IconeVoltar className="h-4 w-4" />
+      Pesquisa
+    </button>
+  ) : null;
+  // Montada enquanto há busca ativa OU guardada; escondida quando a conversa aberta dela está à vista.
+  const areaBusca =
+    buscaAtiva || buscaGuardada !== null ? (
+      <div data-busca-guardada={!buscaAtiva} className={buscaAtiva ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+        <AreaBusca
+          key={identidadeId}
+          identidadeId={identidadeId}
+          termo={buscaAtiva ? termoBusca : (buscaGuardada?.termo ?? "")}
+          aoMudarTermo={mudarTermoBusca}
+          aoFechar={fecharBusca}
+          aoAbrir={abrirDaBusca}
+          podeAgendar={tipoIdentidade === "pessoal"}
+          aoSalvarContato={() => setVersaoAgenda((versao) => versao + 1)}
+        />
+      </div>
+    ) : null;
+
+  const outroConteudo = buscaAtiva ? null : conversaAberta ? (
     // `key`: trocar de conversa recomeça o estado (histórico, envio pendente, atividade) do zero.
     <ConversaTecnica
       key={`${conversaAberta.id}:${versaoLimpeza}`}
       identidadeId={identidadeId}
       tipoIdentidade={tipoIdentidade}
       conversa={conversaAberta}
-      aoVoltar={() => setConversaAberta(null)}
-      inicioCabecalho={abrirPainel}
+      aoVoltar={() => {
+        // Celular: a seta volta para a pesquisa de onde a conversa foi aberta (ou para a lista, como sempre).
+        setConversaAberta(null);
+        if (voltaParaBusca) voltarParaBusca();
+      }}
+      {...(voltaParaBusca ? { rotuloVoltar: "Voltar à pesquisa" } : {})}
+      inicioCabecalho={
+        abrirPainel || botaoVoltarBusca ? (
+          <>
+            {abrirPainel}
+            {botaoVoltarBusca}
+          </>
+        ) : null
+      }
       {...(aoAbrirPedidos ? { aoAbrirPedidos } : {})}
       aoMensagemConfirmada={lista.registrarMensagem}
       aoMensagemAtualizada={lista.registrarAtualizacao}
@@ -390,6 +444,12 @@ export function MensageiroTecnico({
     />
   ) : (
     <ConversaNaoEscolhida painel={painel} inicio={abrirPainel} />
+  );
+  const conteudo = (
+    <>
+      {areaBusca}
+      {outroConteudo}
+    </>
   );
 
   return (

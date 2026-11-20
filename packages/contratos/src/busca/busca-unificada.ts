@@ -292,7 +292,8 @@ export type TotaisDosFiltros = Partial<Record<FiltroTipoBusca, number>>;
 /**
  * Números das ABAS: sempre os `total` reais da API, nunca os cards na tela. A resposta de "Todos" dá o de cada
  * tipo (e "Todos" é a soma deles); a aba aberta usa o próprio bloco, que já leva os filtros dela. Bloco que
- * falhou fica sem número, em vez de um zero falso.
+ * falhou fica sem número, em vez de um zero falso — e também o que PRECISA DE LOCAL e veio vazio por isso
+ * ("Profissionais (0)" sem local diria que não há ninguém, quando só falta dizer onde).
  */
 export function totaisDosFiltros(resumo: Pick<RespostaBuscaUnificada, "blocos"> | null, blocoDaAba?: BlocoBusca): TotaisDosFiltros {
   const totais: TotaisDosFiltros = {};
@@ -302,14 +303,37 @@ export function totaisDosFiltros(resumo: Pick<RespostaBuscaUnificada, "blocos"> 
     for (const bloco of resumo.blocos) {
       if (bloco.indisponivel) completo = false;
       else {
-        totais[bloco.tipo] = bloco.total;
+        if (!faltaLocalNoBloco(bloco)) totais[bloco.tipo] = bloco.total;
         soma += bloco.total;
       }
     }
     if (completo) totais.todos = soma;
   }
-  if (blocoDaAba && !blocoDaAba.indisponivel) totais[blocoDaAba.tipo] = blocoDaAba.total;
+  if (blocoDaAba && !blocoDaAba.indisponivel && !faltaLocalNoBloco(blocoDaAba)) totais[blocoDaAba.tipo] = blocoDaAba.total;
   return totais;
+}
+
+const faltaLocalNoBloco = (bloco: Pick<BlocoBusca, "precisaDeLocal" | "total">) => bloco.precisaDeLocal && bloco.total === 0;
+
+/**
+ * Aba aberta vazia porque falta o LOCAL (profissionais e os serviços deles exigem a cobertura do ponto): o
+ * texto pede o local, em vez de "Nada encontrado". null = o vazio é de verdade.
+ */
+export function textoBuscaSemLocal(bloco: Pick<BlocoBusca, "tipo" | "precisaDeLocal" | "total"> | undefined): string | null {
+  if (!bloco || !faltaLocalNoBloco(bloco)) return null;
+  return bloco.tipo === "profissionais" ? "Para ver profissionais, escolha onde buscar." : "Para ver os serviços de profissionais, escolha onde buscar.";
+}
+
+/**
+ * FILTROS DA PRÓXIMA PÁGINA ("Mostrar mais"). O raio automático é decidido na primeira página; as seguintes
+ * vão no MESMO raio, para o total não mudar no meio da lista. Exceção: Empresas que vieram do ÚLTIMO degrau
+ * ampliado podem ser as encontradas "pelo nome, em qualquer distância" — o que um raio fixo não expressa (com
+ * ele, a página 2 perdia esses resultados). Sem raio fixo, a API refaz a mesma decisão da página 1.
+ */
+export function filtrosDaProximaPagina(bloco: Pick<BlocoBusca, "tipo" | "raioKm" | "ampliado">, filtros: FiltrosBusca): FiltrosBusca {
+  if (bloco.raioKm === null || filtros.raioKm !== undefined) return filtros;
+  if (bloco.tipo === "empresas" && bloco.ampliado && bloco.raioKm === ESCADA_RAIOS_BUSCA_KM.at(-1)) return filtros;
+  return { ...filtros, raioKm: bloco.raioKm };
 }
 
 export function rotuloDoFiltro(opcao: FiltroTipoBusca, total: number | undefined): string {

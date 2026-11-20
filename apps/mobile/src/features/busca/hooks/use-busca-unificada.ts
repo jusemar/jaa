@@ -1,5 +1,5 @@
 
-import { TERMO_BUSCA_TAMANHO_MINIMO, criarAgendadorDeBusca, juntarPaginaDoBloco, parametrosDaBusca, totaisDosFiltros, type BlocoBusca, type FiltroTipoBusca, type FiltrosBusca, type LocalBusca, type RespostaBuscaUnificada, type TotaisDosFiltros } from "@jaa/contratos";
+import { TERMO_BUSCA_TAMANHO_MINIMO, criarAgendadorDeBusca, filtrosDaProximaPagina, juntarPaginaDoBloco, parametrosDaBusca, totaisDosFiltros, type BlocoBusca, type FiltroTipoBusca, type FiltrosBusca, type LocalBusca, type RespostaBuscaUnificada, type TotaisDosFiltros } from "@jaa/contratos";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { buscarPorParametros, buscarUnificado } from "../lib/api-busca";
 
@@ -104,8 +104,8 @@ export function useBuscaUnificada({ termo, tipo, local, filtros }: { termo: stri
     // Durante uma troca de aba o bloco ainda é o da resposta anterior: não pagina em cima dele.
     if (!blocoUnico?.temMais || carregandoMais || buscando) return;
     setCarregandoMais(true);
-    // A próxima página fica no MESMO raio: o automático já decidiu, e o total não pode mudar no meio da lista.
-    const fixos: FiltrosBusca = blocoUnico.raioKm !== null ? { ...filtros, raioKm: blocoUnico.raioKm } : filtros;
+    // A próxima página fica no MESMO raio (o automático já decidiu), salvo Empresas "pelo nome" no último degrau.
+    const fixos = filtrosDaProximaPagina(blocoUnico, filtros);
     const lida = await buscarUnificado({ termo: termoLimpo, tipo, local, filtros: fixos, pagina: blocoUnico.pagina + 1 });
     setCarregandoMais(false);
     if (!lida.ok) {

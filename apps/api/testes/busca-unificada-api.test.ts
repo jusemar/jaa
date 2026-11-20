@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { agendamentos, agendas, empresas, mensagens } from "@jaa/banco/schema";
-import { ID_TIPO_EMPRESA, ITENS_POR_BLOCO_EM_TODOS, agendarPelaBusca, agendaPublicaSchema, buscaUnificadaEntradaSchema, equipePublicaSchema, calcularFuncionamento, respostaAgendaDaIdentidadeSchema, respostaBuscaUnificadaSchema, respostaPerfilProfissionalSchema, type BlocoBusca, type TipoBlocoBusca } from "@jaa/contratos";
+import { ESCADA_RAIOS_BUSCA_KM, ID_TIPO_EMPRESA, ITENS_POR_BLOCO_EM_TODOS, agendarPelaBusca, filtrosDaProximaPagina, agendaPublicaSchema, buscaUnificadaEntradaSchema, equipePublicaSchema, calcularFuncionamento, respostaAgendaDaIdentidadeSchema, respostaBuscaUnificadaSchema, respostaPerfilProfissionalSchema, type BlocoBusca, type TipoBlocoBusca } from "@jaa/contratos";
 import { eq, inArray, sql } from "drizzle-orm";
 import { empresaAbertaSql } from "../src/features/busca/lib/dados-comerciais.js";
 import { apagarVinculosDasEmpresas } from "./apoio/equipe.js";
@@ -542,6 +542,29 @@ describe("Todos, totais e paginação", () => {
     assert.equal(new Set(lista.itens.map((item) => item.identidade.identidadeId)).size, 5);
     const alem = await empresasDe("xilofone", { ...noLocal, pagina: 1 });
     assert.equal(alem.itens.length, 0);
+  });
+
+  it("Empresas 'pelo nome' no último degrau: a página 2 continua a lista (sem perder nem repetir)", async () => {
+    // Nenhuma "zarabatana" num raio de 50 km; 22 delas a ~200 km: a página 1 vem do último degrau, pelo nome.
+    for (let indice = 0; indice < 22; indice += 1) {
+      await criarEmpresa(dona, `Zarabatana Loja ${String(indice).padStart(2, "0")}`, `bu_zarabatana_${indice}`, { base: aoNorte(200 + indice) });
+    }
+    const primeira = await empresasDe("zarabatana", noLocal);
+    assert.equal(primeira.total, 22);
+    assert.equal(primeira.itens.length, 20);
+    assert.equal(primeira.temMais, true);
+    assert.equal(primeira.ampliado, true);
+    assert.equal(primeira.raioKm, ESCADA_RAIOS_BUSCA_KM.at(-1));
+
+    // Era o defeito: fixar o raio de 50 km na página 2 tirava a regra "pelo nome" e perdia os 2 que faltavam.
+    assert.equal((await empresasDe("zarabatana", { ...noLocal, raioKm: primeira.raioKm ?? undefined, pagina: 1 })).itens.length, 0);
+    const proximos = filtrosDaProximaPagina(primeira, {});
+    assert.equal(proximos.raioKm, undefined, "Mostrar mais não fixa o raio nesse caso");
+    const segunda = await empresasDe("zarabatana", { ...noLocal, raioKm: proximos.raioKm, pagina: 1 });
+    assert.equal(segunda.itens.length, 2);
+    assert.equal(segunda.total, 22);
+    const todos = [...primeira.itens, ...segunda.itens].map((item) => item.identidade.identidadeId);
+    assert.equal(new Set(todos).size, 22, "nenhuma repetida, nenhuma perdida");
   });
 
   it("paginação em Todos é recusada; filtro de outro tipo também", () => {

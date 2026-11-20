@@ -11,6 +11,7 @@ import {
   rotuloDoBloco,
   rotuloDoFiltro,
   sugestoesDeAtividade,
+  textoBuscaSemLocal,
   textoBuscaSemResultados,
   type BlocoBusca,
   type FiltroTipoBusca,
@@ -31,7 +32,7 @@ import { BuscaProfissionais } from "@/features/busca-profissionais/components/bu
 import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
 import { salvarContato } from "@/features/contatos/lib/api-contatos";
 import { useBuscaUnificada } from "../hooks/use-busca-unificada";
-import { guardarUltimoLocal, lerUltimoLocal } from "../lib/local-da-busca";
+import { guardarEscolhaDoLocal, lerEscolhaDoLocal } from "../lib/local-da-busca";
 import { aoTocarServico, type DestinoDaBusca } from "../lib/destino-da-busca";
 import { comoLocalCadastrado, localEfetivo, type LocalCadastrado } from "../lib/locais-cadastrados";
 import { CartaoEmpresa, CartaoPessoa, CartaoProduto, CartaoProfissional, CartaoServico } from "./cartoes-da-busca";
@@ -73,14 +74,8 @@ export function AreaBusca({
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [escolhendoLocal, setEscolhendoLocal] = useState(false);
   // A escolha é DA IDENTIDADE que a fez: trocando de conta/identidade, vale a escolha guardada da nova.
-  const [escolha, setEscolha] = useState<{ dono: string; valor: { local: LocalCadastrado | null } | null }>(() => {
-    const ultimo = lerUltimoLocal(identidadeId);
-    return { dono: identidadeId, valor: ultimo ? { local: ultimo } : null };
-  });
-  const escolhido = escolha.dono === identidadeId ? escolha.valor : (() => {
-    const ultimo = lerUltimoLocal(identidadeId);
-    return ultimo ? { local: ultimo } : null;
-  })();
+  const [escolha, setEscolha] = useState<{ dono: string; valor: { local: LocalCadastrado | null } | null }>(() => ({ dono: identidadeId, valor: lerEscolhaDoLocal(identidadeId) }));
+  const escolhido = escolha.dono === identidadeId ? escolha.valor : lerEscolhaDoLocal(identidadeId);
   const [vistosComoContato, setVistosComoContato] = useState<string[]>([]);
   const [salvando, setSalvando] = useState<string | null>(null);
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
@@ -103,7 +98,7 @@ export function AreaBusca({
   function escolherLocal(novo: LocalBusca | LocalCadastrado | null) {
     const local = novo ? comoLocalCadastrado(novo) : null;
     setEscolha({ dono: identidadeId, valor: { local } });
-    guardarUltimoLocal(identidadeId, local);
+    guardarEscolhaDoLocal(identidadeId, local);
     setEscolhendoLocal(false);
   }
 
@@ -189,6 +184,7 @@ export function AreaBusca({
   const indisponiveis = blocos.filter((bloco) => bloco.indisponivel);
   const nadaEncontrado = resposta !== null && !buscando && blocosComResultado.length === 0 && oficiais.length === 0 && indisponiveis.length === 0;
   const blocoUnico = tipo !== "todos" ? blocos.find((bloco) => bloco.tipo === tipo) : undefined;
+  const semLocalNaAba = !local ? textoBuscaSemLocal(blocoUnico) : null;
   const aceitaFiltros = tipo !== "todos" && tipo !== "pessoas" && FILTROS_POR_TIPO_BUSCA[tipo].length > 0;
 
   function escolherIntencao(intencao: IntencaoProfissional) {
@@ -314,9 +310,21 @@ export function AreaBusca({
         {erroSalvar && <Aviso tom="erro">{erroSalvar}</Aviso>}
         {indisponiveis.length > 0 && <Aviso tom="atencao">Não conseguimos consultar {indisponiveis.map((bloco) => ROTULO_FILTRO_TIPO_BUSCA[bloco.tipo]).join(", ")} agora. Tente de novo.</Aviso>}
         {nadaEncontrado && (
-          <div data-busca-vazia className="flex flex-col gap-1 py-8 text-center">
-            <p className="text-sm font-medium text-conteudo">{textoBuscaSemResultados(termo.trim(), tipo)}</p>
-            {!local && <p className="text-sm text-conteudo-suave">Escolher onde buscar pode trazer mais resultados.</p>}
+          <div data-busca-vazia className="flex flex-col items-center gap-1 py-8 text-center">
+            {/* Aba que só responde com local (profissionais e os serviços deles): pedir o local, não "nada encontrado". */}
+            {semLocalNaAba ? (
+              <>
+                <p className="text-sm font-medium text-conteudo">{semLocalNaAba}</p>
+                <Botao aparencia="secundario" onClick={() => setEscolhendoLocal(true)}>
+                  Escolher onde buscar
+                </Botao>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-conteudo">{textoBuscaSemResultados(termo.trim(), tipo)}</p>
+                {!local && <p className="text-sm text-conteudo-suave">Escolher onde buscar pode trazer mais resultados.</p>}
+              </>
+            )}
           </div>
         )}
         {ampliou && <p data-busca-ampliada className="text-xs text-conteudo-suave">{TEXTO_BUSCA_AMPLIADA}</p>}

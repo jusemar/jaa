@@ -9,6 +9,8 @@ import {
   rotuloDistanciaBusca,
   TITULO_SUGESTOES_ATIVIDADE,
   agendarPelaBusca,
+  filtrosDaProximaPagina,
+  textoBuscaSemLocal,
   blocosComResultado,
   rotuloDoBloco,
   rotuloDoFiltro,
@@ -153,6 +155,34 @@ describe("apresentação", () => {
     assert.equal(agendarPelaBusca({ chave: `profissional:${servicoId}`, origem: "profissional", agendavel: false, prestador }), null);
     assert.equal(agendarPelaBusca({ chave: "estranha", origem: "profissional", agendavel: true, prestador })?.servicoId, null, "sem id legível: escolhe no fluxo");
     assert.equal(agendarPelaBusca({ chave: `equipe:${servicoId}`, origem: "profissional", agendavel: true, prestador })?.servicoId, null, "origem e chave precisam bater");
+  });
+
+  it("sem local: aba que precisa dele fica sem número e pede o local, em vez de 'nada encontrado'", () => {
+    const comum = { pagina: 0, temMais: false, raioKm: null, ampliado: false, indisponivel: false, itens: [] };
+    const blocos: BlocoBusca[] = [
+      { tipo: "empresas", ...comum, precisaDeLocal: false, total: 1 },
+      { tipo: "profissionais", ...comum, precisaDeLocal: true, total: 0, intencoes: [] },
+      // Serviços de empresa respondem sem local: com resultado, o número aparece.
+      { tipo: "servicos", ...comum, precisaDeLocal: true, total: 2 },
+    ];
+    const totais = totaisDosFiltros({ blocos });
+    assert.equal(totais.profissionais, undefined);
+    assert.equal(totais.servicos, 2);
+    assert.equal(totais.todos, 3);
+    assert.equal(textoBuscaSemLocal(blocos[1]), "Para ver profissionais, escolha onde buscar.");
+    assert.equal(textoBuscaSemLocal({ tipo: "servicos", precisaDeLocal: true, total: 0 }), "Para ver os serviços de profissionais, escolha onde buscar.");
+    assert.equal(textoBuscaSemLocal(blocos[2]), null);
+    assert.equal(textoBuscaSemLocal(blocos[0]), null);
+    assert.equal(textoBuscaSemLocal(undefined), null);
+  });
+
+  it("Mostrar mais: mesmo raio, salvo Empresas 'pelo nome' no último degrau; raio manual nunca muda", () => {
+    assert.deepEqual(filtrosDaProximaPagina({ tipo: "produtos", raioKm: 20, ampliado: true }, { entrega: true }), { entrega: true, raioKm: 20 });
+    assert.deepEqual(filtrosDaProximaPagina({ tipo: "empresas", raioKm: 10, ampliado: false }, {}), { raioKm: 10 });
+    assert.deepEqual(filtrosDaProximaPagina({ tipo: "empresas", raioKm: 50, ampliado: true }, {}), {}, "a API refaz a decisão da página 1");
+    assert.deepEqual(filtrosDaProximaPagina({ tipo: "profissionais", raioKm: 50, ampliado: true }, {}), { raioKm: 50 });
+    assert.deepEqual(filtrosDaProximaPagina({ tipo: "empresas", raioKm: 50, ampliado: false }, { raioKm: 50 }), { raioKm: 50 });
+    assert.deepEqual(filtrosDaProximaPagina({ tipo: "pessoas", raioKm: null, ampliado: false }, {}), {});
   });
 
   it("Todos esconde categoria vazia; sugestões de atividade ficam à parte e não são resultado", () => {
