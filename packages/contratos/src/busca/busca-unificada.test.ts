@@ -7,7 +7,12 @@ import {
   juntarPaginaDoBloco,
   parametrosDaBusca,
   rotuloDistanciaBusca,
+  TITULO_SUGESTOES_ATIVIDADE,
+  blocosComResultado,
   rotuloDoBloco,
+  rotuloDoFiltro,
+  sugestoesDeAtividade,
+  totaisDosFiltros,
   rotuloEntregaBusca,
   rotuloFuncionamentoBusca,
   textoBuscaSemResultados,
@@ -111,6 +116,44 @@ describe("entrada e parâmetros", () => {
 describe("apresentação", () => {
   it("o número entre parênteses é o total, nunca a quantidade na tela", () => {
     assert.equal(rotuloDoBloco("empresas", 18), "Empresas (18)");
+  });
+
+  it("abas: totais REAIS por tipo, Todos = soma; a aba aberta usa o próprio bloco (com filtros)", () => {
+    const comum = { pagina: 0, temMais: false, raioKm: null, ampliado: false, precisaDeLocal: false, indisponivel: false, itens: [] };
+    const blocos: BlocoBusca[] = [
+      { tipo: "pessoas", ...comum, total: 0 },
+      { tipo: "empresas", ...comum, total: 1 },
+      { tipo: "profissionais", ...comum, total: 0, intencoes: [] },
+      { tipo: "servicos", ...comum, total: 0 },
+      // 3 cards no máximo em "Todos", mas o total é o real.
+      { tipo: "produtos", ...comum, total: 23, temMais: true, itens: [{} as never, {} as never, {} as never] },
+    ];
+    const totais = totaisDosFiltros({ blocos });
+    assert.deepEqual(totais, { pessoas: 0, empresas: 1, profissionais: 0, servicos: 0, produtos: 23, todos: 24 });
+    assert.equal(rotuloDoFiltro("todos", totais.todos), "Todos (24)");
+    assert.equal(rotuloDoFiltro("produtos", undefined), "Produtos", "sem número enquanto não se sabe");
+
+    const filtrado: BlocoBusca = { tipo: "produtos", ...comum, total: 5 };
+    assert.equal(totaisDosFiltros({ blocos }, filtrado).produtos, 5, "o filtro da aba aberta vale para o número dela");
+    assert.equal(totaisDosFiltros(null, filtrado).todos, undefined);
+
+    const falhou = blocos.map((bloco) => (bloco.tipo === "servicos" ? { ...bloco, indisponivel: true } : bloco));
+    const parciais = totaisDosFiltros({ blocos: falhou });
+    assert.equal(parciais.servicos, undefined, "bloco que falhou não vira zero");
+    assert.equal(parciais.todos, undefined);
+  });
+
+  it("Todos esconde categoria vazia; sugestões de atividade ficam à parte e não são resultado", () => {
+    const comum = { pagina: 0, temMais: false, raioKm: null, ampliado: false, precisaDeLocal: false, indisponivel: false, itens: [] };
+    const intencao = { servicoId: "s", especialidadeId: null, opcaoId: null, termoLivre: null, rotulo: "Cabeleireiro", exata: true };
+    const blocos: BlocoBusca[] = [
+      { tipo: "empresas", ...comum, total: 2 },
+      { tipo: "profissionais", ...comum, total: 0, intencoes: [intencao] },
+    ];
+    assert.deepEqual(blocosComResultado(blocos).map((bloco) => bloco.tipo), ["empresas"]);
+    assert.deepEqual(sugestoesDeAtividade(blocos).map((sugestao) => sugestao.rotulo), ["Cabeleireiro"]);
+    assert.deepEqual(sugestoesDeAtividade([]), []);
+    assert.equal(TITULO_SUGESTOES_ATIVIDADE, "Atividades sugeridas");
   });
 
   it("textos de distância, entrega e funcionamento", () => {

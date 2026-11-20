@@ -7,6 +7,7 @@ import {
   RAIO_BUSCA_PROFISSIONAIS_PADRAO_KM,
   TERMO_LIVRE_TAMANHO_MAXIMO,
   intencaoProfissionalSchema,
+  type IntencaoProfissional,
 } from "../profissionais/busca-profissionais.ts";
 import { profissionalEncontradoSchema } from "../profissionais/perfil-profissional.ts";
 
@@ -266,6 +267,52 @@ export function parametrosDaBusca({ termo, tipo, local, pagina = 0, filtros = {}
 export function rotuloDoBloco(tipo: TipoBlocoBusca, total: number): string {
   return `${ROTULO_FILTRO_TIPO_BUSCA[tipo]} (${total})`;
 }
+
+export type TotaisDosFiltros = Partial<Record<FiltroTipoBusca, number>>;
+
+/**
+ * Números das ABAS: sempre os `total` reais da API, nunca os cards na tela. A resposta de "Todos" dá o de cada
+ * tipo (e "Todos" é a soma deles); a aba aberta usa o próprio bloco, que já leva os filtros dela. Bloco que
+ * falhou fica sem número, em vez de um zero falso.
+ */
+export function totaisDosFiltros(resumo: Pick<RespostaBuscaUnificada, "blocos"> | null, blocoDaAba?: BlocoBusca): TotaisDosFiltros {
+  const totais: TotaisDosFiltros = {};
+  if (resumo && resumo.blocos.length > 0) {
+    let soma = 0;
+    let completo = true;
+    for (const bloco of resumo.blocos) {
+      if (bloco.indisponivel) completo = false;
+      else {
+        totais[bloco.tipo] = bloco.total;
+        soma += bloco.total;
+      }
+    }
+    if (completo) totais.todos = soma;
+  }
+  if (blocoDaAba && !blocoDaAba.indisponivel) totais[blocoDaAba.tipo] = blocoDaAba.total;
+  return totais;
+}
+
+export function rotuloDoFiltro(opcao: FiltroTipoBusca, total: number | undefined): string {
+  return total === undefined ? ROTULO_FILTRO_TIPO_BUSCA[opcao] : `${ROTULO_FILTRO_TIPO_BUSCA[opcao]} (${total})`;
+}
+
+/** Em "Todos" só aparece seção com resultado REAL: nada de "Profissionais (0)". */
+export function blocosComResultado(blocos: readonly BlocoBusca[]): BlocoBusca[] {
+  return blocos.filter((bloco) => bloco.total > 0);
+}
+
+/**
+ * Atividades SUGERIDAS para procurar profissionais ("cabeleireiro" → Cabeleireiro, Barbeiro…). São um atalho,
+ * não resultados: aparecem em seção própria e não contam como "encontrado".
+ */
+export function sugestoesDeAtividade(blocos: readonly BlocoBusca[]): IntencaoProfissional[] {
+  for (const bloco of blocos) if (bloco.tipo === "profissionais") return bloco.intencoes;
+  return [];
+}
+
+export const TITULO_SUGESTOES_ATIVIDADE = "Atividades sugeridas";
+export const TEXTO_SUGESTOES_ATIVIDADE = "Toque em uma atividade para procurar profissionais dela.";
 
 export function rotuloDistanciaBusca(metros: number | null): string | null {
   if (metros === null) return null;

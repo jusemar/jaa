@@ -40,3 +40,19 @@ describe("busca no app", () => {
     assert.ok(!/useEffect\([^)]*getCurrentPositionAsync/.test(TELA), "nada de localização ao abrir a tela");
   });
 });
+
+describe("busca no app: abas e categorias (paridade com a Web)", () => {
+  const GANCHO = readFileSync(new URL("../hooks/use-busca-unificada.ts", import.meta.url), "utf8");
+
+  it("abas com os totais reais; resumo só do mesmo termo e local", () => {
+    assert.ok(TELA.includes("rotuloDoFiltro(opcao, totais[opcao])"));
+    assert.ok(GANCHO.includes("totaisDosFiltros(resumoAtual, blocoDaAba)"));
+    assert.ok(GANCHO.includes("resumo.chave === chaveDoResumo"));
+  });
+
+  it("Todos esconde categoria vazia e separa as atividades sugeridas", () => {
+    assert.ok(TELA.includes("blocosComResultado(blocos)"));
+    assert.ok(TELA.includes("{TITULO_SUGESTOES_ATIVIDADE}"));
+    assert.ok(!TELA.includes('bloco.tipo === "profissionais" && bloco.intencoes.length > 0'));
+  });
+});

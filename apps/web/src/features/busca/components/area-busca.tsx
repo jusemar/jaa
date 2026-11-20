@@ -5,7 +5,12 @@ import {
   FILTROS_TIPO_BUSCA,
   ROTULO_FILTRO_TIPO_BUSCA,
   TEXTO_BUSCA_AMPLIADA,
+  TEXTO_SUGESTOES_ATIVIDADE,
+  TITULO_SUGESTOES_ATIVIDADE,
+  blocosComResultado as comResultadoReal,
   rotuloDoBloco,
+  rotuloDoFiltro,
+  sugestoesDeAtividade,
   textoBuscaSemResultados,
   type BlocoBusca,
   type FiltroTipoBusca,
@@ -34,8 +39,9 @@ import { EscolherLocal, useLocaisCadastrados } from "./local-da-busca";
  * RESULTADOS DA BUSCA, na área central (onde fica a conversa): a coluna lateral continua com o campo e a
  * navegação, sem espremer card nenhum. No celular esta área é a tela inteira e traz o próprio campo.
  *
- * Em "Todos": até 3 cards por bloco, o TOTAL real entre parênteses e "Ver todas". Dentro de um tipo: a lista
- * paginada e os filtros dele, fechados por padrão.
+ * Em "Todos": até 3 cards por bloco, o TOTAL real entre parênteses e "Ver todas"; categoria sem resultado não
+ * aparece, e as atividades sugeridas têm seção própria (são atalho, não resultado). As abas mostram os totais
+ * reais. Dentro de um tipo: a lista paginada e os filtros dele, fechados por padrão.
  */
 
 export type DestinoDaBusca =
@@ -85,7 +91,7 @@ export function AreaBusca({
   const local = localEfetivo(escolhido, cadastrados);
   const filtros = filtrosPorTipo[tipo] ?? VAZIO;
 
-  const { resposta, buscando, carregandoMais, erro, carregarMais, valido } = useBuscaUnificada({ termo, tipo, local, filtros });
+  const { resposta, buscando, carregandoMais, erro, carregarMais, valido, totais } = useBuscaUnificada({ termo, tipo, local, filtros });
 
   const campo = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -166,7 +172,8 @@ export function AreaBusca({
   }
 
   const blocos = resposta?.blocos ?? [];
-  const blocosComResultado = blocos.filter((bloco) => bloco.total > 0 || (bloco.tipo === "profissionais" && bloco.intencoes.length > 0));
+  const blocosComResultado = comResultadoReal(blocos);
+  const sugestoes = tipo === "todos" ? sugestoesDeAtividade(blocos) : [];
   const faltaLocal = blocos.some((bloco) => bloco.precisaDeLocal);
   const ampliou = blocos.some((bloco) => bloco.ampliado);
   const oficiais = resposta?.oficiais ?? [];
@@ -200,11 +207,11 @@ export function AreaBusca({
 
   const filtroDeAtividade = filtrosPorTipo.profissionais?.servicoId;
 
-  function intencoesDe(bloco: Extract<BlocoBusca, { tipo: "profissionais" }>): ReactNode {
-    if (bloco.intencoes.length === 0) return null;
+  function intencoesDe(intencoes: readonly IntencaoProfissional[]): ReactNode {
+    if (intencoes.length === 0) return null;
     return (
       <div data-intencoes-profissionais className="flex flex-wrap gap-1.5">
-        {bloco.intencoes.map((intencao) => {
+        {intencoes.map((intencao) => {
           const ativa = filtroDeAtividade === intencao.servicoId && (filtrosPorTipo.profissionais?.especialidadeId ?? null) === intencao.especialidadeId && (filtrosPorTipo.profissionais?.opcaoId ?? null) === intencao.opcaoId;
           return (
             <button
@@ -283,7 +290,7 @@ export function AreaBusca({
               onClick={() => trocarTipo(opcao)}
               className={`flex min-h-9 shrink-0 items-center rounded-full border px-3 text-xs font-medium transition-colors ${tipo === opcao ? "border-marca bg-marca-suave text-marca-suave-conteudo" : "border-borda text-conteudo-suave hover:bg-realce hover:text-conteudo"}`}
             >
-              {ROTULO_FILTRO_TIPO_BUSCA[opcao]}
+              {rotuloDoFiltro(opcao, totais[opcao])}
             </button>
           ))}
         </div>
@@ -322,6 +329,16 @@ export function AreaBusca({
           </div>
         )}
 
+        {sugestoes.length > 0 && (
+          <div data-sugestoes-atividade className="flex flex-col gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-conteudo">{TITULO_SUGESTOES_ATIVIDADE}</h2>
+              <p className="text-xs text-conteudo-suave">{TEXTO_SUGESTOES_ATIVIDADE}</p>
+            </div>
+            {intencoesDe(sugestoes)}
+          </div>
+        )}
+
         {tipo === "todos" &&
           blocosComResultado.map((bloco) => (
             <div key={bloco.tipo} data-bloco-busca={bloco.tipo} className="flex flex-col gap-2">
@@ -333,7 +350,6 @@ export function AreaBusca({
                   </button>
                 )}
               </div>
-              {bloco.tipo === "profissionais" && intencoesDe(bloco)}
               {listaDe(bloco)}
             </div>
           ))}
@@ -341,7 +357,12 @@ export function AreaBusca({
         {blocoUnico && (
           <div data-bloco-busca={blocoUnico.tipo} className="flex flex-col gap-3">
             {!nadaEncontrado && <h2 className="text-sm font-bold text-conteudo">{rotuloDoBloco(blocoUnico.tipo, blocoUnico.total)}</h2>}
-            {blocoUnico.tipo === "profissionais" && intencoesDe(blocoUnico)}
+            {blocoUnico.tipo === "profissionais" && blocoUnico.intencoes.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-xs text-conteudo-suave">{TITULO_SUGESTOES_ATIVIDADE}</p>
+                {intencoesDe(blocoUnico.intencoes)}
+              </div>
+            )}
             {blocoUnico.tipo === "profissionais" && blocoUnico.total > 1 && local && !visitante && (
               <div>
                 <Botao

@@ -4,11 +4,16 @@ import {
   ROTULO_FILTRO_TIPO_BUSCA,
   TEXTO_BUSCA_AMPLIADA,
   TERMO_BUSCA_TAMANHO_MINIMO,
+  TEXTO_SUGESTOES_ATIVIDADE,
+  TITULO_SUGESTOES_ATIVIDADE,
+  blocosComResultado,
   formatarDuracaoMinutos,
   rotuloDistanciaBusca,
   rotuloDoBloco,
+  rotuloDoFiltro,
   rotuloEntregaBusca,
   rotuloFuncionamentoBusca,
+  sugestoesDeAtividade,
   textoBuscaSemResultados,
   type BlocoBusca,
   type CatalogoTiposEmpresa,
@@ -49,7 +54,8 @@ import { gerarIdCliente } from "@/lib/id-cliente";
 
 /*
  * PESQUISAR NO JAAA no app: a pesquisa ocupa a tela. A mesma lógica da Web — até 3 cards por bloco em "Todos",
- * o TOTAL real entre parênteses, a lista paginada dentro de cada tipo —, as mesmas rotas e contratos.
+ * o TOTAL real entre parênteses (também nas abas), categoria vazia escondida, atividades sugeridas em seção
+ * própria, a lista paginada dentro de cada tipo —, as mesmas rotas e contratos.
  *
  * Inclui a busca de profissionais, que antes só existia na Web: intenções, cobertura real, "enviar para vários".
  * Tudo é JavaScript sobre módulos que o binário já tem (expo-location, expo-secure-store): não exige APK novo.
@@ -112,7 +118,7 @@ export function TelaBusca() {
   const locaisDaIdentidade = cadastrados && cadastrados.dono === identidadeId ? cadastrados.locais : null;
   const local = localEfetivo(escolhido, locaisDaIdentidade);
   const filtros = filtrosPorTipo[tipo] ?? VAZIO;
-  const { resposta, buscando, carregandoMais, erro, carregarMais, valido } = useBuscaUnificada({ termo, tipo, local, filtros });
+  const { resposta, buscando, carregandoMais, erro, carregarMais, valido, totais } = useBuscaUnificada({ termo, tipo, local, filtros });
 
   function escolherLocal(novo: LocalBusca | LocalCadastrado | null) {
     const escolhidoAgora = novo ? comoLocalCadastrado(novo) : null;
@@ -209,7 +215,8 @@ export function TelaBusca() {
   }
 
   const blocos = resposta?.blocos ?? [];
-  const comResultado = blocos.filter((bloco) => bloco.total > 0 || (bloco.tipo === "profissionais" && bloco.intencoes.length > 0));
+  const comResultado = blocosComResultado(blocos);
+  const sugestoes = tipo === "todos" ? sugestoesDeAtividade(blocos) : [];
   const oficiais = resposta?.oficiais ?? [];
   const indisponiveis = blocos.filter((bloco) => bloco.indisponivel);
   const nadaEncontrado = resposta !== null && !buscando && comResultado.length === 0 && oficiais.length === 0 && indisponiveis.length === 0;
@@ -235,10 +242,10 @@ export function TelaBusca() {
     });
   }
 
-  const intencoesDe = (bloco: Extract<BlocoBusca, { tipo: "profissionais" }>) =>
-    bloco.intencoes.length === 0 ? null : (
+  const intencoesDe = (intencoes: readonly IntencaoProfissional[]) =>
+    intencoes.length === 0 ? null : (
       <View style={estilos.fichas}>
-        {bloco.intencoes.map((intencao) => {
+        {intencoes.map((intencao) => {
           const ligada = atividade?.servicoId === intencao.servicoId && (atividade?.especialidadeId ?? null) === intencao.especialidadeId && (atividade?.opcaoId ?? null) === intencao.opcaoId;
           return <Ficha key={`${intencao.servicoId}|${intencao.especialidadeId ?? ""}|${intencao.opcaoId ?? ""}`} rotulo={intencao.rotulo} ativa={ligada} aoTocar={() => alternarIntencao(intencao, ligada)} />;
         })}
@@ -278,7 +285,7 @@ export function TelaBusca() {
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" contentContainerStyle={estilos.abas}>
           {FILTROS_TIPO_BUSCA.map((opcao) => (
-            <Ficha key={opcao} rotulo={ROTULO_FILTRO_TIPO_BUSCA[opcao]} ativa={tipo === opcao} aba aoTocar={() => trocarTipo(opcao)} />
+            <Ficha key={opcao} rotulo={rotuloDoFiltro(opcao, totais[opcao])} ativa={tipo === opcao} aba aoTocar={() => trocarTipo(opcao)} />
           ))}
         </ScrollView>
         {filtrosAbertos && tipo !== "todos" && tipo !== "pessoas" && <FiltrosDaBusca tipo={tipo} filtros={filtros} aoMudar={(novos) => setFiltrosPorTipo((atual) => ({ ...atual, [tipo]: novos }))} />}
@@ -311,6 +318,16 @@ export function TelaBusca() {
           </View>
         )}
 
+        {sugestoes.length > 0 && (
+          <View style={estilos.bloco}>
+            <View>
+              <Texto variante="corpoForte">{TITULO_SUGESTOES_ATIVIDADE}</Texto>
+              <Texto variante="pequeno" cor="conteudoSuave">{TEXTO_SUGESTOES_ATIVIDADE}</Texto>
+            </View>
+            {intencoesDe(sugestoes)}
+          </View>
+        )}
+
         {tipo === "todos" &&
           comResultado.map((bloco) => (
             <View key={bloco.tipo} style={estilos.bloco}>
@@ -318,7 +335,6 @@ export function TelaBusca() {
                 <Texto variante="corpoForte">{rotuloDoBloco(bloco.tipo, bloco.total)}</Texto>
                 {bloco.temMais && <Link rotulo={rotuloVerTodos(bloco.tipo)} aoTocar={() => trocarTipo(bloco.tipo)} />}
               </View>
-              {bloco.tipo === "profissionais" && intencoesDe(bloco)}
               {listaDe(bloco)}
             </View>
           ))}
@@ -339,7 +355,12 @@ export function TelaBusca() {
                 )}
               </View>
             )}
-            {blocoUnico.tipo === "profissionais" && intencoesDe(blocoUnico)}
+            {blocoUnico.tipo === "profissionais" && blocoUnico.intencoes.length > 0 && (
+              <View style={estilos.bloco}>
+                <Texto variante="pequeno" cor="conteudoSuave">{TITULO_SUGESTOES_ATIVIDADE}</Texto>
+                {intencoesDe(blocoUnico.intencoes)}
+              </View>
+            )}
             {listaDe(blocoUnico)}
             {blocoUnico.temMais && <Botao aparencia="secundario" rotulo="Mostrar mais" carregando={carregandoMais} onPress={() => void carregarMais()} />}
           </View>
