@@ -78,7 +78,8 @@ describe("local da busca e endereço principal", () => {
     const ARMAZENAMENTO = readFileSync(new URL("./local-da-busca.ts", import.meta.url), "utf8");
     assert.ok(AREA.includes("escolha.dono === identidadeId"), "troca de identidade não herda a escolha");
     assert.ok(AREA.includes("localEfetivo(escolhido, cadastrados)"));
-    assert.ok(ARMAZENAMENTO.includes("jaa.busca.local.${identidadeId}"));
-    assert.ok(ARMAZENAMENTO.includes("enderecoId"));
+    // Chave por identidade e formato (com o enderecoId) vêm de @jaa/contratos, os mesmos do app.
+    assert.ok(ARMAZENAMENTO.includes("chaveEscolhaDeLocal(identidadeId)"));
+    assert.ok(ARMAZENAMENTO.includes("gravarEscolhaDeLocal(local)"));
   });
 });

@@ -218,6 +218,37 @@ export const localBuscaSchema = z
   .strict();
 export type LocalBusca = z.infer<typeof localBuscaSchema>;
 
+/*
+ * ESCOLHA DE LOCAL guardada no APARELHO (Web: localStorage; Mobile: expo-secure-store), por identidade. Formato
+ * único para os dois apps: o local (com o `enderecoId` quando é endereço salvo, para usar o ponto ATUAL dele e
+ * deixar de usá-lo se for excluído) ou `{ "semLocal": true }` — "Buscar sem local" também é escolha e continua
+ * valendo depois de reabrir. Nada disso vai ao servidor como cadastro.
+ */
+export type LocalGuardado = LocalBusca & { enderecoId: string | null };
+// null = nada guardado (vale a sugestão); `{ local: null }` = buscar sem local.
+export type EscolhaDeLocal = { local: LocalGuardado | null } | null;
+
+export const chaveEscolhaDeLocal = (identidadeId: string) => `jaa.busca.local.${identidadeId}`;
+
+export function lerEscolhaDeLocal(salvo: string | null): EscolhaDeLocal {
+  if (!salvo) return null;
+  try {
+    const bruto: unknown = JSON.parse(salvo);
+    if (typeof bruto !== "object" || bruto === null) return null;
+    const { enderecoId, semLocal, ...local } = bruto as Record<string, unknown>;
+    if (semLocal === true) return { local: null };
+    const lido = localBuscaSchema.safeParse(local);
+    if (!lido.success) return null;
+    return { local: { ...lido.data, enderecoId: typeof enderecoId === "string" && enderecoId !== "" ? enderecoId : null } };
+  } catch {
+    return null;
+  }
+}
+
+export function gravarEscolhaDeLocal(local: LocalGuardado | null): string {
+  return JSON.stringify(local ? { descricao: local.descricao, latitude: local.latitude, longitude: local.longitude, enderecoId: local.enderecoId } : { semLocal: true });
+}
+
 export const listaLocaisBuscaSchema = z.object({ locais: z.array(localBuscaSchema) });
 export type ListaLocaisBusca = z.infer<typeof listaLocaisBuscaSchema>;
 

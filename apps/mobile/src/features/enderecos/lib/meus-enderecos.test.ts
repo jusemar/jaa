@@ -82,6 +82,7 @@ describe("Meus endereços no app", () => {
     assert.equal(localEfetivo({ local: null }, locais), null, "Buscar sem local");
     assert.equal(comoLocalCadastrado({ descricao: "GPS", latitude: 1, longitude: 2 }).enderecoId, null);
     assert.ok(BUSCA.includes("escolha.dono === identidadeId"));
-    assert.ok(ARMAZENAMENTO.includes("enderecoId"));
+    // Formato guardado (com o enderecoId e o "Buscar sem local") é o de @jaa/contratos, igual ao da Web.
+    assert.ok(ARMAZENAMENTO.includes("gravarEscolhaDeLocal(local)") && ARMAZENAMENTO.includes("chaveEscolhaDeLocal(identidadeId)"));
   });
 });

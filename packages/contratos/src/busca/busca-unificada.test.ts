@@ -9,6 +9,9 @@ import {
   rotuloDistanciaBusca,
   TITULO_SUGESTOES_ATIVIDADE,
   agendarPelaBusca,
+  chaveEscolhaDeLocal,
+  gravarEscolhaDeLocal,
+  lerEscolhaDeLocal,
   filtrosDaProximaPagina,
   textoBuscaSemLocal,
   blocosComResultado,
@@ -183,6 +186,20 @@ describe("apresentação", () => {
     assert.deepEqual(filtrosDaProximaPagina({ tipo: "profissionais", raioKm: 50, ampliado: true }, {}), { raioKm: 50 });
     assert.deepEqual(filtrosDaProximaPagina({ tipo: "empresas", raioKm: 50, ampliado: false }, { raioKm: 50 }), { raioKm: 50 });
     assert.deepEqual(filtrosDaProximaPagina({ tipo: "pessoas", raioKm: null, ampliado: false }, {}), {});
+  });
+
+  it("escolha de local guardada (Web e app): endereço com id, cidade/GPS sem id e 'Buscar sem local'", () => {
+    const trabalho = { descricao: "Av. Teste, 200 – BH", latitude: -19.9191, longitude: -43.9386, enderecoId: "01a1f85b-6264-7849-9b26-47db46474072" };
+    assert.deepEqual(lerEscolhaDeLocal(gravarEscolhaDeLocal(trabalho)), { local: trabalho });
+    const cidade = { descricao: "Contagem/MG", latitude: -19.93, longitude: -44.05, enderecoId: null };
+    assert.deepEqual(lerEscolhaDeLocal(gravarEscolhaDeLocal(cidade)), { local: cidade });
+    assert.deepEqual(lerEscolhaDeLocal(gravarEscolhaDeLocal(null)), { local: null }, "buscar sem local continua escolha");
+    assert.equal(lerEscolhaDeLocal(null), null, "nada guardado: vale a sugestão");
+    assert.equal(lerEscolhaDeLocal("{quebrado"), null);
+    assert.equal(lerEscolhaDeLocal(JSON.stringify({ descricao: "X", latitude: 999, longitude: 0 })), null);
+    // Guardado por versões anteriores (sem enderecoId) continua valendo.
+    assert.deepEqual(lerEscolhaDeLocal(JSON.stringify({ descricao: "Antigo", latitude: -19.9, longitude: -43.9 })), { local: { descricao: "Antigo", latitude: -19.9, longitude: -43.9, enderecoId: null } });
+    assert.equal(chaveEscolhaDeLocal("abc"), "jaa.busca.local.abc", "a mesma chave de antes: nada se perde na atualização");
   });
 
   it("Todos esconde categoria vazia; sugestões de atividade ficam à parte e não são resultado", () => {

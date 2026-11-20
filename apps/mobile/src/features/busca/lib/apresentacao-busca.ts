@@ -56,6 +56,11 @@ export function localDaEmpresa(base: BaseEmpresa | null): LocalCadastrado[] {
 }
 
 // Cidade ou GPS não têm endereço por trás; o que vem de "Seus locais" já traz o id.
+// Depois que o servidor confirmou a exclusão: some só aquele endereço, o resto fica como estava. (Cópia da Web.)
+export function semOEndereco(locais: readonly LocalCadastrado[], enderecoId: string): LocalCadastrado[] {
+  return locais.filter((local) => local.enderecoId !== enderecoId);
+}
+
 export function comoLocalCadastrado(local: LocalBusca | LocalCadastrado): LocalCadastrado {
   return { descricao: local.descricao, latitude: local.latitude, longitude: local.longitude, enderecoId: "enderecoId" in local ? local.enderecoId : null };
 }

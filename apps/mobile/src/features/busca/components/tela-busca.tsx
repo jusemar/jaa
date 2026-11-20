@@ -14,6 +14,7 @@ import {
   rotuloEntregaBusca,
   rotuloFuncionamentoBusca,
   sugestoesDeAtividade,
+  textoBuscaSemLocal,
   textoBuscaSemResultados,
   type AgendarPelaBusca,
   type BlocoBusca,
@@ -30,7 +31,7 @@ import { Image } from "expo-image";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Botao } from "@/components/ui/botao";
@@ -41,7 +42,7 @@ import { Cores, Espaco, Raio } from "@/constants/theme";
 import { salvarContato } from "@/features/contatos/lib/api-contatos";
 import { rotaDaConversa } from "@/features/conversas/lib/abrir-conversa";
 import { abrirConversaDireta, enviarMensagem } from "@/features/conversas/lib/api-conversas";
-import { listarEnderecos } from "@/features/enderecos/lib/api-enderecos";
+import { arquivarEndereco, listarEnderecos } from "@/features/enderecos/lib/api-enderecos";
 import { obterBase } from "@/features/entregas/lib/api-entregas-empresa";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
 import { formatarPrecoCentavos, interpretarPrecoDigitado } from "@/features/produtos/lib/precos";
@@ -50,9 +51,9 @@ import { useBuscaUnificada } from "../hooks/use-busca-unificada";
 import { buscarLocais, buscarRegiaoDoPonto, listarTiposParaFiltro } from "../lib/api-busca";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
-import { MAXIMO_SELECIONADOS, alternarSelecionado, aoTocarServico, comoLocalCadastrado, localDaEmpresa, localEfetivo, locaisDaPessoa, type DestinoDaBusca, type LocalCadastrado } from "../lib/apresentacao-busca";
+import { MAXIMO_SELECIONADOS, alternarSelecionado, aoTocarServico, comoLocalCadastrado, localDaEmpresa, localEfetivo, locaisDaPessoa, semOEndereco, type DestinoDaBusca, type LocalCadastrado } from "../lib/apresentacao-busca";
 import { enviarParaSelecionados, type SituacaoEnvio } from "../lib/enviar-para-selecionados";
-import { guardarUltimoLocal, lerUltimoLocal } from "../lib/local-da-busca";
+import { guardarEscolhaDoLocal, lerEscolhaDoLocal } from "../lib/local-da-busca";
 import { gerarIdCliente } from "@/lib/id-cliente";
 
 /*
@@ -79,6 +80,7 @@ export function TelaBusca() {
   // Serviço agendável tocado: o agendar abre SOBRE a busca, no serviço escolhido; fechar devolve a busca como estava.
   const [agendando, setAgendando] = useState<AgendarPelaBusca | null>(null);
   // A escolha é DA IDENTIDADE que a fez: trocando de conta/identidade, nada é herdado.
+  // `valor` null = nada guardado (vale a sugestão); `{ local: null }` = "Buscar sem local", que também fica guardado.
   const [escolha, setEscolha] = useState<{ dono: string; valor: { local: LocalCadastrado | null } } | null>(null);
   const escolhido = escolha && escolha.dono === identidadeId ? escolha.valor : null;
   const [cadastrados, setCadastrados] = useState<{ dono: string; locais: LocalCadastrado[] } | null>(null);
@@ -91,8 +93,8 @@ export function TelaBusca() {
   useEffect(() => {
     if (!identidadeId) return;
     let ativo = true;
-    void lerUltimoLocal(identidadeId).then((ultimo) => {
-      if (ativo && ultimo) setEscolha((atual) => (atual && atual.dono === identidadeId ? atual : { dono: identidadeId, valor: { local: ultimo } }));
+    void lerEscolhaDoLocal(identidadeId).then((guardada) => {
+      if (ativo && guardada) setEscolha((atual) => (atual && atual.dono === identidadeId ? atual : { dono: identidadeId, valor: guardada }));
     });
     return () => {
       ativo = false;
@@ -128,8 +130,20 @@ export function TelaBusca() {
   function escolherLocal(novo: LocalBusca | LocalCadastrado | null) {
     const escolhidoAgora = novo ? comoLocalCadastrado(novo) : null;
     setEscolha({ dono: identidadeId, valor: { local: escolhidoAgora } });
-    void guardarUltimoLocal(identidadeId, escolhidoAgora);
+    void guardarEscolhaDoLocal(identidadeId, escolhidoAgora);
     setEscolhendoLocal(false);
+  }
+
+  /*
+   * EXCLUIR um endereço salvo pelo "Onde buscar" (o mesmo arquivamento de Meus endereços, `DELETE /enderecos/:id`):
+   * diferente de "Buscar sem local", que só tira a seleção. A lista só muda depois do servidor; se era o local
+   * escolhido, a busca volta para a sugestão. Devolve a mensagem de erro, ou null quando deu certo.
+   */
+  async function removerEndereco(enderecoId: string): Promise<string | null> {
+    const resposta = await arquivarEndereco(enderecoId);
+    if (!resposta.ok) return resposta.status === 0 ? "Sem conexão. Tente de novo." : resposta.mensagem;
+    setCadastrados((atuais) => (atuais && atuais.dono === identidadeId ? { dono: identidadeId, locais: semOEndereco(atuais.locais, enderecoId) } : atuais));
+    return null;
   }
 
   function trocarTipo(novo: FiltroTipoBusca) {
@@ -151,8 +165,8 @@ export function TelaBusca() {
       const outra = aberta.dados.participantes.find((participante) => participante.identidadeId !== identidadeId);
       if (!outra) return;
       const contexto = destino.tipo === "cardapio" ? { abrirCardapio: true, ...(destino.produtoId ? { produtoId: destino.produtoId } : {}) } : {};
-      // A busca sai da pilha: voltar da conversa leva à lista, como abrir por qualquer outro caminho.
-      router.replace(rotaDaConversa(aberta.dados.id, outra, undefined, contexto));
+      // A busca FICA na pilha (montada: termo, aba, filtros, páginas e rolagem): voltar da conversa volta a ela.
+      router.push(rotaDaConversa(aberta.dados.id, outra, undefined, contexto));
     } finally {
       setAbrindo(false);
     }
@@ -234,6 +248,7 @@ export function TelaBusca() {
   const faltaLocal = blocos.some((bloco) => bloco.precisaDeLocal);
   const blocoUnico = tipo !== "todos" ? blocos.find((bloco) => bloco.tipo === tipo) : undefined;
   const aceitaFiltros = tipo !== "todos" && tipo !== "pessoas";
+  const semLocalNaAba = !local ? textoBuscaSemLocal(blocoUnico) : null;
   const atividade = filtrosPorTipo.profissionais;
 
   function alternarIntencao(intencao: IntencaoProfissional, ativa: boolean) {
@@ -310,8 +325,18 @@ export function TelaBusca() {
         {indisponiveis.length > 0 && <Aviso tom="atencao">Não conseguimos consultar {indisponiveis.map((bloco) => ROTULO_FILTRO_TIPO_BUSCA[bloco.tipo]).join(", ")} agora. Tente de novo.</Aviso>}
         {nadaEncontrado && (
           <View style={estilos.vazio}>
-            <Texto variante="corpoMedio" style={estilos.centro}>{textoBuscaSemResultados(termo.trim(), tipo)}</Texto>
-            {!local && <Texto variante="pequeno" cor="conteudoSuave" style={estilos.centro}>Escolher onde buscar pode trazer mais resultados.</Texto>}
+            {/* Aba que só responde com local (profissionais e os serviços deles): pedir o local, não "nada encontrado". */}
+            {semLocalNaAba ? (
+              <>
+                <Texto variante="corpoMedio" style={estilos.centro}>{semLocalNaAba}</Texto>
+                <Botao aparencia="secundario" rotulo="Escolher onde buscar" onPress={() => setEscolhendoLocal(true)} />
+              </>
+            ) : (
+              <>
+                <Texto variante="corpoMedio" style={estilos.centro}>{textoBuscaSemResultados(termo.trim(), tipo)}</Texto>
+                {!local && <Texto variante="pequeno" cor="conteudoSuave" style={estilos.centro}>Escolher onde buscar pode trazer mais resultados.</Texto>}
+              </>
+            )}
           </View>
         )}
         {ampliou && <Texto variante="pequeno" cor="conteudoSuave">{TEXTO_BUSCA_AMPLIADA}</Texto>}
@@ -397,7 +422,7 @@ export function TelaBusca() {
           aoFechar={() => setAgendando(null)}
         />
       )}
-      {escolhendoLocal && <EscolherLocal cadastrados={locaisDaIdentidade ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} />}
+      {escolhendoLocal && <EscolherLocal cadastrados={locaisDaIdentidade ?? []} aoEscolher={escolherLocal} aoFechar={() => setEscolhendoLocal(false)} aoRemoverEndereco={removerEndereco} />}
     </View>
   );
 }
@@ -568,11 +593,45 @@ function FiltrosDaBusca({ tipo, filtros, aoMudar }: { tipo: Exclude<TipoBlocoBus
 }
 
 /** "Onde buscar": cidade pelo nome (malha oficial local), lugares cadastrados e GPS só se a pessoa pedir. */
-function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrados: LocalBusca[]; aoEscolher: (local: LocalBusca | null) => void; aoFechar: () => void }) {
+function EscolherLocal({
+  cadastrados,
+  aoEscolher,
+  aoFechar,
+  aoRemoverEndereco,
+}: {
+  cadastrados: LocalCadastrado[];
+  aoEscolher: (local: LocalBusca | null) => void;
+  aoFechar: () => void;
+  aoRemoverEndereco: (enderecoId: string) => Promise<string | null>;
+}) {
   const insets = useSafeAreaInsets();
   const [termo, setTermo] = useState("");
   const [cidades, setCidades] = useState<LocalBusca[] | null>(null);
   const [gps, setGps] = useState<"ocioso" | "obtendo" | "erro">("ocioso");
+  const [removendo, setRemovendo] = useState<string | null>(null);
+  const [erroRemover, setErroRemover] = useState<string | null>(null);
+
+  // Só ENDEREÇO da agenda pessoal tem o X (bases são configuradas nas telas delas). Confirmação nativa; a lista
+  // só muda depois do servidor. Excluir ≠ "Buscar sem local" (que só tira a seleção).
+  function pedirRemocao(local: LocalCadastrado) {
+    const enderecoId = local.enderecoId;
+    if (!enderecoId) return;
+    Alert.alert("Excluir este local?", `${local.descricao} sai dos seus endereços. Pedidos já feitos continuam com o endereço que foi usado neles.`, [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Excluir",
+        style: "destructive",
+        onPress: () => {
+          setErroRemover(null);
+          setRemovendo(enderecoId);
+          void aoRemoverEndereco(enderecoId).then((erro) => {
+            setRemovendo(null);
+            setErroRemover(erro);
+          });
+        },
+      },
+    ]);
+  }
 
   useEffect(() => {
     const limpo = termo.trim();
@@ -613,6 +672,26 @@ function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrados: Loc
     </Pressable>
   );
 
+  const opcaoCadastrada = (local: LocalCadastrado) => (
+    <View key={local.enderecoId ?? `${local.latitude},${local.longitude}`} style={estilos.linhaLocalSalvo}>
+      <Pressable accessibilityRole="button" onPress={() => aoEscolher(local)} style={({ pressed }) => [estilos.opcaoLocal, estilos.semBorda, estilos.flex, pressed && estilos.pressionado]}>
+        <Texto numberOfLines={2}>{local.descricao}</Texto>
+      </Pressable>
+      {local.enderecoId && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Excluir ${local.descricao}`}
+          disabled={removendo === local.enderecoId}
+          hitSlop={6}
+          onPress={() => pedirRemocao(local)}
+          style={({ pressed }) => [estilos.removerLocal, (pressed || removendo === local.enderecoId) && estilos.pressionado]}
+        >
+          <Icone nome="fechar" tamanho={16} />
+        </Pressable>
+      )}
+    </View>
+  );
+
   return (
     <Modal animationType="slide" onRequestClose={aoFechar}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[estilos.modal, { paddingTop: insets.top + Espaco.tres, paddingBottom: insets.bottom + Espaco.quatro }]}>
@@ -628,7 +707,8 @@ function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrados: Loc
         {cadastrados.length > 0 && (
           <View style={estilos.bloco}>
             <Texto variante="pequenoMedio" cor="conteudoSuave">Seus locais</Texto>
-            <View style={estilos.lista}>{cadastrados.map(opcao)}</View>
+            <View style={estilos.lista}>{cadastrados.map(opcaoCadastrada)}</View>
+            {erroRemover && <Aviso tom="erro">{erroRemover}</Aviso>}
           </View>
         )}
         <Botao aparencia="secundario" rotulo="Usar minha localização" carregando={gps === "obtendo"} onPress={() => void usarLocalizacao()} />
@@ -641,6 +721,10 @@ function EscolherLocal({ cadastrados, aoEscolher, aoFechar }: { cadastrados: Loc
 
 const estilos = StyleSheet.create({
   tela: { backgroundColor: Cores.fundo, flex: 1 },
+  flex: { flex: 1 },
+  semBorda: { borderBottomWidth: 0 },
+  linhaLocalSalvo: { alignItems: "center", borderBottomColor: Cores.borda, borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: "row" },
+  removerLocal: { alignItems: "center", height: 44, justifyContent: "center", width: 44 },
   topo: { backgroundColor: Cores.superficie, borderBottomColor: Cores.borda, borderBottomWidth: 1, gap: Espaco.dois, paddingBottom: Espaco.dois, paddingHorizontal: Espaco.tres, paddingTop: Espaco.dois },
   linhaCampo: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
   voltar: { alignItems: "center", height: 40, justifyContent: "center", width: 32 },

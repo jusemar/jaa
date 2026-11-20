@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { BaseEmpresa, BaseProfissionalDoDono, EnderecoCliente, ItemServicoBusca } from "@jaa/contratos";
-import { MAXIMO_SELECIONADOS, alternarSelecionado, aoTocarServico, localDaEmpresa, locaisDaPessoa } from "./apresentacao-busca.ts";
+import { MAXIMO_SELECIONADOS, alternarSelecionado, aoTocarServico, semOEndereco, localDaEmpresa, locaisDaPessoa } from "./apresentacao-busca.ts";
 
 const TELA = readFileSync(new URL("../components/tela-busca.tsx", import.meta.url), "utf8");
 const PORTA = readFileSync(new URL("../../contatos/components/pesquisa-jaa.tsx", import.meta.url), "utf8");
@@ -71,3 +71,43 @@ describe("busca no app: abas e categorias (paridade com a Web)", () => {
     assert.ok(!TELA.includes('bloco.tipo === "profissionais" && bloco.intencoes.length > 0'));
   });
 });
+
+describe("busca no app: paridade com a Web (local, volta à busca, aba sem local, excluir local)", () => {
+  const ARMAZENAMENTO = readFileSync(new URL("./local-da-busca.ts", import.meta.url), "utf8");
+  const CONVERSA = readFileSync(new URL("../../conversas/components/tela-conversa.tsx", import.meta.url), "utf8");
+
+  it("'Buscar sem local' fica guardado (formato comum dos contratos), por identidade", () => {
+    assert.ok(ARMAZENAMENTO.includes("gravarEscolhaDeLocal(local)"), "null vira { semLocal: true }, não apaga a escolha");
+    assert.ok(!ARMAZENAMENTO.includes("deleteItemAsync"));
+    assert.ok(TELA.includes("valor: guardada"), "a escolha lida (inclusive sem local) vale como escolha");
+    assert.ok(TELA.includes("escolha && escolha.dono === identidadeId"));
+  });
+
+  it("abrir um resultado EMPILHA a conversa: a busca continua montada (termo, aba, páginas, rolagem) e o voltar volta a ela", () => {
+    assert.ok(TELA.includes("router.push(rotaDaConversa("));
+    assert.ok(!TELA.includes("router.replace(rotaDaConversa("));
+    assert.ok(CONVERSA.includes("aoVoltar={() => router.back()}"));
+  });
+
+  it("sem local, a aba Profissionais pede o local (com botão), em vez de 'nada encontrado'", () => {
+    assert.ok(TELA.includes("const semLocalNaAba = !local ? textoBuscaSemLocal(blocoUnico) : null;"));
+    assert.ok(TELA.includes('rotulo="Escolher onde buscar"'));
+  });
+
+  it("'Onde buscar': X só em endereço, confirmação, exclusão pelo servidor e lista atualizada só depois", () => {
+    assert.ok(TELA.includes("{local.enderecoId && ("), "bases não têm X");
+    assert.ok(TELA.includes('Alert.alert("Excluir este local?"'));
+    assert.ok(TELA.includes('style: "destructive"'));
+    const remover = TELA.slice(TELA.indexOf("async function removerEndereco"), TELA.indexOf("function trocarTipo"));
+    assert.ok(remover.indexOf("await arquivarEndereco(enderecoId)") < remover.indexOf("setCadastrados("), "erro não mexe na lista");
+    assert.ok(remover.includes("atuais.dono === identidadeId"), "só a lista da identidade que excluiu");
+    assert.ok(TELA.includes('rotulo="Buscar sem local"'), "tirar a seleção continua separado de excluir");
+    const locais = [
+      { descricao: "Base", latitude: -19.9, longitude: -43.9, enderecoId: null },
+      { descricao: "Casa", latitude: -19.9, longitude: -43.9, enderecoId: "a" },
+    ];
+    assert.deepEqual(semOEndereco(locais, "a").map((local) => local.descricao), ["Base"]);
+    assert.deepEqual(semOEndereco(locais, "x"), locais);
+  });
+});
+
