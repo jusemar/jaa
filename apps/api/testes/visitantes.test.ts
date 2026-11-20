@@ -8,6 +8,7 @@ import {
   identidadesVisitantes,
   mensagens,
   participantesConversa,
+  pedidos,
   sessions,
   users,
 } from "@jaa/banco/schema";
@@ -265,6 +266,32 @@ describe("visitante pelo Link do Jaa", () => {
     const perfil = await ctx.api(V, "GET", `/identidades/${D.identidadeId}/perfil`);
     assert.equal(perfil.statusCode, 200, perfil.body);
     assert.equal(perfil.json().cidade, null);
+  });
+
+  it("carrinho do visitante: lê cardápio, produto e modalidades; pedido e endereço continuam exigindo conta e nada é criado", async () => {
+    const criada = await ctx.api(D, "POST", "/empresas", { nome: "Loja do Carrinho", nomeUsuario: `${PREFIXO}_loja_car`, slug: `${PREFIXO}-loja-car`, modalidades: ["entrega", "retirada"] });
+    assert.equal(criada.statusCode, 201, criada.body);
+    const empresa = criada.json() as { id: string; identidadeId: string };
+    const produto = await ctx.api(D, "POST", `/empresas/${empresa.id}/produtos`, { nome: "Pastel", precoCentavos: 1200 });
+    assert.equal(produto.statusCode, 201, produto.body);
+    const produtoId = String(produto.json().id);
+
+    const V = await criarVisitante("Montando carrinho");
+    // O que o carrinho do visitante usa é público: cardápio, detalhe (montagem) e como a empresa entrega.
+    for (const url of [`/publico/empresas/${empresa.identidadeId}/catalogo`, `/publico/empresas/${empresa.identidadeId}/catalogo/produtos/${produtoId}`, `/publico/empresas/${empresa.identidadeId}/modalidades`]) {
+      const resposta = await ctx.api(V, "GET", url);
+      assert.equal(resposta.statusCode, 200, `${url}: ${resposta.body}`);
+    }
+    // Confirmar (retirada ou entrega) e cadastrar endereço: CONTA_NECESSARIA, como antes.
+    const conversaId = await ctx.abrirConversa(V, `${PREFIXO}_loja_car`);
+    for (const extra of [{ modalidade: "retirada" }, { modalidade: "entrega", enderecoId: randomUUID() }]) {
+      const pedido = await ctx.api(V, "POST", "/pedidos", { idCliente: randomUUID(), empresaIdentidadeId: empresa.identidadeId, conversaId, itens: [{ produtoId, quantidade: 2 }], pagamento: { forma: "cartao" }, ...extra });
+      assert.equal(pedido.statusCode, 403, pedido.body);
+      assert.equal(pedido.json().codigo, "CONTA_NECESSARIA");
+    }
+    const endereco = await ctx.api(V, "POST", "/enderecos", { cep: "30130-010", logradouro: "Rua A", numero: "1", bairro: "Centro", cidade: "Belo Horizonte", uf: "MG" });
+    assert.equal(endereco.statusCode, 403, endereco.body);
+    assert.equal((await ctx.banco.select({ id: pedidos.id }).from(pedidos).where(eq(pedidos.empresaId, empresa.id))).length, 0, "nenhum pedido no banco");
   });
 
   it("criar conta: a MESMA identidade e a MESMA conversa continuam, sem duplicar e sem expirar", async () => {

@@ -35,6 +35,8 @@ import { preferenciaPainel } from "@/lib/preferencia-painel";
 import type { DestinoDoLink } from "@/features/link/lib/link-do-jaa";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { ouvirAbrirAgendar, ouvirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
+import { TransferenciaCarrinhoVisitante } from "@/features/carrinho/components/transferencia-carrinho-visitante";
+import { guardarCarrinho } from "@/features/carrinho/lib/deposito-carrinho";
 import { lerPendente, limparPendente, type AgendamentoPendente, type ClienteDoAgendar, type ProfissionalDoAgendar } from "@/features/agendar/lib/fluxo-agendar";
 import { areaComPainelLateral, areaValida, areasDaIdentidade, capacidadesDeNavegacao } from "./areas";
 import { ProvedorCapacidades, TITULO_CONTA_NECESSARIA, type CapacidadesSessao } from "./capacidades-sessao";
@@ -314,6 +316,8 @@ export function AppJaa({
      * conversas, conversa, pedido) mantêm proporção legível.
      */
     <ProvedorCapacidades value={capacidades}>
+      {/* Visitante que criou a conta ou entrou: o carrinho dele vai para a pessoal da conta. */}
+      <TransferenciaCarrinhoVisitante conta={conta} />
       {agendar && (
         <FluxoAgendar
           key={`${agendar.profissional.identidadeId}:${agendar.cliente === undefined ? "cliente" : typeof agendar.cliente === "string" ? agendar.cliente : agendar.cliente.identidadeId}:${agendar.servicoInicialId ?? ""}`}
@@ -554,7 +558,11 @@ export function AppJaa({
             dados={{ "data-confirmar-saida-visitante": true }}
             idTitulo="titulo-sair-visitante"
             aoCancelar={() => setConfirmandoSaida(false)}
-            aoConfirmar={aoSair}
+            aoConfirmar={() => {
+              // A sessão de visitante não volta: o carrinho dela também não fica no navegador.
+              guardarCarrinho(identidadePessoalId, null);
+              aoSair();
+            }}
           />
         )}
 

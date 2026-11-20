@@ -72,7 +72,8 @@ describe("visitante no shell principal do Jaaa", () => {
     assert.ok(app.includes("data-menu-criar-conta") && app.includes("data-menu-entrar") && app.includes("data-menu-sair-visitante"));
     // Conta sai direto; visitante confirma antes, e confirmar é o MESMO logout (aoSair → Better Auth).
     assert.ok(app.includes("const pedirSaida = visitante ? () => setConfirmandoSaida(true) : aoSair;"));
-    assert.ok(/data-confirmar-saida-visitante[\s\S]*aoConfirmar=\{aoSair\}/.test(app));
+    // Confirmar leva o carrinho da sessão de visitante e chama o MESMO logout.
+    assert.ok(/data-confirmar-saida-visitante[\s\S]*guardarCarrinho\(identidadePessoalId, null\);\s*aoSair\(\);/.test(app));
     const fluxo = fonte("../../features/autenticacao/components/fluxo-autenticacao.tsx");
     assert.ok(fluxo.includes("await clienteAutenticacao.signOut()"));
     // Visitante que sai volta para a Home pública (na Home, a própria landing; fora dela, "/").
@@ -159,12 +160,16 @@ describe("ações que exigem conta: o servidor decide, o app explica", () => {
     assert.ok(mensageiro.includes("if (!exigeConta(aberta.codigo)) setErro(aberta.mensagem);"));
   });
 
-  it("pedido: o cardápio continua à vista e 'adicionar' explica que precisa de conta (sem carrinho de visitante)", () => {
+  it("pedido: o visitante monta o carrinho; a conta é pedida só no endereço e na confirmação", () => {
     const mensageiro = fonte("../../features/conversas/components/mensageiro-tecnico.tsx");
     assert.ok(mensageiro.includes("capacidades.visitante ? { aoExigirConta: capacidades.exigirConta } : {}"));
     const conversa = fonte("../../features/conversas/components/conversa-tecnica.tsx");
-    assert.ok(/!aoExigirConta &&/.test(conversa));
-    assert.ok(conversa.includes("Para fazer um pedido, você precisa de uma conta no Jaaa."));
+    assert.ok(conversa.includes('const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja;'), "adicionar não depende de conta");
+    assert.ok(!conversa.includes("Para fazer um pedido, você precisa de uma conta no Jaaa."), "adicionar não pede conta");
+    assert.ok(conversa.includes("visitanteNoPedido ? pedirContaNoPedido(TEXTO_CONTA_PARA_ENDERECO) : setEscolhendoEndereco(true)"), "endereço pede conta");
+    const confirmar = conversa.slice(conversa.indexOf("async function confirmarPedido"));
+    assert.ok(confirmar.indexOf("pedirContaNoPedido(TEXTO_CONTA_PARA_CONFIRMAR)") < confirmar.indexOf("criarPedido("), "confirmar pede conta antes de qualquer envio");
+    assert.ok(conversa.includes('modalidade === "entrega" && !visitanteNoPedido'), "visitante não consulta /enderecos");
   });
 });
 

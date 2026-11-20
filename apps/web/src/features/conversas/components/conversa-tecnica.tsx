@@ -67,6 +67,7 @@ import {
 } from "../lib/respostas";
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
+import { TEXTO_CONTA_PARA_CONFIRMAR, TEXTO_CONTA_PARA_ENDERECO } from "@/features/carrinho/lib/carrinho-do-visitante";
 import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
 import { useTemEquipe } from "@/features/equipe/hooks/use-tem-equipe";
 import { abrirAgendar, abrirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
@@ -340,10 +341,15 @@ export function ConversaTecnica({
   const [perfilAberto, setPerfilAberto] = useState(false);
   const fecharPerfil = useCallback(() => setPerfilAberto(false), []);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
-  const podeComprar =
-    tipoIdentidade === "pessoal" &&
-    !aoExigirConta &&
-    outraEhLoja;
+  const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja;
+  /*
+   * VISITANTE monta o carrinho à vontade (adicionar, montagem, quantidade, remover, valores); a conta só
+   * é pedida ao ESCOLHER O ENDEREÇO (entrega) ou ao CONFIRMAR (retirada e entrega). Nada é criado antes:
+   * `POST /pedidos` e `/enderecos` continuam recusando sem conta (CONTA_NECESSARIA). Ao entrar, o
+   * carrinho vai junto (`TransferenciaCarrinhoVisitante`).
+   */
+  const visitanteNoPedido = aoExigirConta !== undefined;
+  const pedirContaNoPedido = (motivo: string) => aoExigirConta?.(motivo);
   const {
     carrinho,
     adicionar: adicionarAoCarrinho,
@@ -916,6 +922,10 @@ export function ConversaTecnica({
 
   async function confirmarPedido(confirmacao: ConfirmacaoPedido) {
     if (!carrinho || !modalidade) return;
+    if (visitanteNoPedido) {
+      pedirContaNoPedido(TEXTO_CONTA_PARA_CONFIRMAR);
+      return;
+    }
     // Pedido de ENTREGA não é criado sem destino; o servidor confere de novo. Retirada não tem destino.
     if (modalidade === "entrega" && !enderecoEntrega) {
       setEscolhendoEndereco(true);
@@ -1000,7 +1010,8 @@ export function ConversaTecnica({
   // Entrega começa no endereço principal (ponto confirmado + cobertura conferida pelo servidor).
   useEnderecoPrincipalNoPedido({
     empresaIdentidadeId: conversa.outraIdentidade.identidadeId,
-    ativo: temItensNoCarrinho && modalidade === "entrega",
+    // Visitante não tem agenda de endereços: nada de consultar `/enderecos` por ele.
+    ativo: temItensNoCarrinho && modalidade === "entrega" && !visitanteNoPedido,
     temEndereco: enderecoEntrega !== null,
     aoPropor: (endereco) => {
       setEnderecoEntrega(endereco);
@@ -1293,7 +1304,7 @@ export function ConversaTecnica({
                 aoEscolherModalidade={escolherModalidade}
                 aoAlterarQuantidade={alterarQuantidade}
                 aoRemover={remover}
-                aoTrocarEndereco={() => setEscolhendoEndereco(true)}
+                aoTrocarEndereco={() => (visitanteNoPedido ? pedirContaNoPedido(TEXTO_CONTA_PARA_ENDERECO) : setEscolhendoEndereco(true))}
                 aoConfirmar={(confirmacao) => void confirmarPedido(confirmacao)}
                 aoFechar={() => setPainelPedido("fechado")}
                 aoLimpar={() => {
@@ -1328,11 +1339,7 @@ export function ConversaTecnica({
                 {...(conversa.produtoId ? { produtoInicialId: conversa.produtoId } : {})}
                 aoFechar={() => setCatalogoAberto(false)}
                 aoCarregarCatalogo={sincronizarImagens}
-                {...(podeComprar
-                  ? { aoAdicionarAoCarrinho: adicionarProduto }
-                  : aoExigirConta
-                    ? { aoAdicionarAoCarrinho: () => aoExigirConta("Para fazer um pedido, você precisa de uma conta no Jaaa.") }
-                    : {})}
+                {...(podeComprar ? { aoAdicionarAoCarrinho: adicionarProduto } : {})}
               />
             </div>
           ) : (
