@@ -15,6 +15,14 @@ import { sql, type SQL } from "drizzle-orm";
 // "Parecido": mais tolerante que o padrão do pg_trgm só na palavra (0,6), que perderia "pizeria" → "Pizzaria João".
 const LIMIAR_SIMILARIDADE = 0.3;
 const LIMIAR_SIMILARIDADE_PALAVRA = 0.4;
+/*
+ * "Parecido" ESTRITO (nome e categoria de produto). Com 0,4, um termo de 4 letras casa só pelos dois trigramas
+ * do COMEÇO ("  p", " pi"): "pizz" achava "Picolé de morango" (0,40) e "piz" também (0,50). Exigir 0,5 a partir
+ * de 4 letras obriga a partilhar ao menos um trigrama de dentro da palavra: "piza" e "pizaa" (erros de
+ * digitação) continuam achando "Pizza", e "piz" segue achando por começo, que não depende de semelhança.
+ */
+const LIMIAR_SIMILARIDADE_PALAVRA_ESTRITO = 0.5;
+const TAMANHO_MINIMO_PARECIDO_ESTRITO = 4;
 // Teto por consulta: palavra comum demais não pode prender uma conexão. O bloco falha sozinho, os outros seguem.
 const TEMPO_MAXIMO_CONSULTA_MS = 4000;
 
@@ -38,12 +46,19 @@ export async function interpretarTexto(banco: Banco, termo: string): Promise<Tex
 
 /**
  * A coluna (já normalizada) corresponde ao texto? `parecido: false` para texto longo, como descrição de
- * produto, em que a semelhança só traria ruído.
+ * produto, em que a semelhança só traria ruído; `"estrito"` para nomes curtos em que dividir só as primeiras
+ * letras não é parecença (ver LIMIAR_SIMILARIDADE_PALAVRA_ESTRITO).
  */
-export function casaTexto(coluna: SQL, texto: TextoBusca, { parecido = true }: { parecido?: boolean } = {}): SQL {
+export function casaTexto(coluna: SQL, texto: TextoBusca, { parecido = true }: { parecido?: boolean | "estrito" } = {}): SQL {
   if (texto.curto) return sql`(${coluna} like ${`${texto.literal}%`} or ${coluna} like ${`% ${texto.literal}%`})`;
   const contem = sql`${coluna} like ${`%${texto.literal}%`}`;
-  return parecido ? sql`(${contem} or ${coluna} % ${texto.normalizado} or ${texto.normalizado} <% ${coluna})` : sql`(${contem})`;
+  if (!parecido) return sql`(${contem})`;
+  if (parecido === "estrito") {
+    if (texto.normalizado.length < TAMANHO_MINIMO_PARECIDO_ESTRITO) return sql`(${contem})`;
+    // O `<%` continua para o GIN filtrar; o limiar mais alto é conferido em seguida.
+    return sql`(${contem} or ${coluna} % ${texto.normalizado} or (${texto.normalizado} <% ${coluna} and word_similarity(${texto.normalizado}, ${coluna}) >= ${LIMIAR_SIMILARIDADE_PALAVRA_ESTRITO}))`;
+  }
+  return sql`(${contem} or ${coluna} % ${texto.normalizado} or ${texto.normalizado} <% ${coluna})`;
 }
 
 export function nivelTexto(coluna: SQL, texto: TextoBusca): SQL {

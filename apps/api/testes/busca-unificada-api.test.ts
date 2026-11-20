@@ -139,6 +139,8 @@ before(async () => {
   await criarProduto(dona, pizzaria.id, "Pizza Tamborim", "Massa fina", 4500);
   await criarProduto(dona, entregaFora.id, "Pizza Tamborim", null, 3900);
   await criarProduto(dona, soRetirada.id, "Queijo Curado", "Combina com tamborim e vinho", 2500);
+  // Mesma empresa da Pizza Tamborim e as mesmas duas primeiras letras ("ta"), mas nada a ver com tamborim.
+  await criarProduto(dona, pizzaria.id, "Taquara Gelada", "Sobremesa", 900);
   const esgotado = await criarProduto(dona, pizzaria.id, "Pizza Tamborim Esgotada", null, 5000);
   await chamar(dona, "PATCH", `/empresas/${pizzaria.id}/produtos/${String(esgotado.id)}/disponibilidade`, { disponibilidade: "indisponivel" });
 
@@ -328,6 +330,23 @@ describe("produtos", () => {
     assert.ok(nomes.includes("Queijo Curado"), "pela descrição");
     assert.ok(!nomes.includes("Pizza Tamborim Esgotada"));
     assert.equal(nomes.at(-1), "Queijo Curado", "nome vem antes de descrição");
+  });
+
+  it("relevância: dividir só as primeiras letras não é parecença; erro de digitação continua achando", async () => {
+    const nomes = async (termo: string) => bloco(await buscar(pesquisador, { termo, tipo: "produtos", ...noLocal }), "produtos").itens.map((item) => item.nome);
+    for (const termo of ["tam", "tamb", "tambor", "tamborim"]) {
+      const achados = await nomes(termo);
+      assert.ok(achados.includes("Pizza Tamborim"), `${termo} acha a pizza`);
+      assert.ok(!achados.includes("Taquara Gelada"), `${termo} não traz outro produto da mesma empresa`);
+    }
+    assert.ok((await nomes("tanborim")).includes("Pizza Tamborim"), "erro de digitação");
+    assert.ok((await nomes("taquara")).includes("Taquara Gelada"));
+  });
+
+  it("o nome da empresa não traz os produtos dela", async () => {
+    const resposta = await buscar(pesquisador, { termo: "xilofone", tipo: "todos", ...noLocal });
+    const produtos = bloco(resposta, "produtos").itens.filter((item) => item.empresa.identidadeId === pizzaria.identidadeId);
+    assert.deepEqual(produtos, []);
   });
 
   it("o mesmo produto de duas empresas são duas ofertas, e herda a distância da empresa", async () => {

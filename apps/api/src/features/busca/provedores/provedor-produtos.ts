@@ -12,6 +12,9 @@ import { fotosParaObservador, naoOficialSql, visivelParaObservador, type Consult
  * Cada produto é um resultado: "Pizza Calabresa" de duas empresas são dois resultados. Localização é a da
  * EMPRESA (o produto herda). Fora da zona de entrega o produto continua aparecendo, com a situação clara.
  *
+ * Só o PRÓPRIO produto casa: nome, categoria ou descrição. O nome da empresa nunca traz os produtos dela (isso é
+ * o bloco Empresas). A semelhança é a estrita (`parecido: "estrito"`), para "pizz" não achar "Picolé".
+ *
  * Ordem: relevância (nome antes de categoria, categoria antes de descrição), distância, nome, id. Preço nunca
  * ordena: é informação (e filtro, se a pessoa pedir).
  */
@@ -49,11 +52,11 @@ export async function buscarProdutos(banco: Banco, consulta: ConsultaBusca, raio
     }>(sql`
       with ${comLocal ? sql`${empresasNoRaioCte(ponto, raioKm)},` : sql``} candidatos as (
         select p.id as produto_id, ${nivelTexto(nome, texto)} as relevancia from ${produtos} p
-         where p.disponibilidade = 'disponivel' and ${casaTexto(nome, texto)}${noRaio}
+         where p.disponibilidade = 'disponivel' and ${casaTexto(nome, texto, { parecido: "estrito" })}${noRaio}
         union all
         select p.id, greatest(${nivelTexto(categoria, texto)}, 2) from ${categoriasProduto} cp
           join ${produtos} p on p.empresa_id = cp.empresa_id and p.categoria_id = cp.id and p.disponibilidade = 'disponivel'
-         where ${casaTexto(categoria, texto)}${noRaio}
+         where ${casaTexto(categoria, texto, { parecido: "estrito" })}${noRaio}
         ${
           // Descrição só com palavra já formada: "pi", "piz" enquanto digita não varrem texto longo.
           texto.normalizado.length >= TAMANHO_MINIMO_PARA_DESCRICAO
