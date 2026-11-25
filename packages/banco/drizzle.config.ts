@@ -15,6 +15,28 @@ if (!url) {
   );
 }
 
+/*
+ * Comandos que CONECTAM no banco (migrate, push, pull, studio...) em host REMOTO (Neon) exigem
+ * confirmação explícita na própria linha de comando: um `.env` trocado por engano não pode aplicar
+ * migration em produção. `generate` e `check` só leem os arquivos e não passam por aqui.
+ * Uso consciente: JAA_CONFIRMAR_BANCO_REMOTO=PRODUCTION DATABASE_URL=... npm run banco:migrar
+ */
+const HOSTS_LOCAIS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const SO_ARQUIVOS = new Set(["generate", "check", "up", "export"]);
+const comando = process.argv.slice(2).find((argumento) => !argumento.startsWith("-"));
+let hostDoBanco = "";
+try {
+  hostDoBanco = new URL(url).hostname;
+} catch {
+  throw new Error("DATABASE_URL inválida.");
+}
+if (comando && !SO_ARQUIVOS.has(comando) && !HOSTS_LOCAIS.has(hostDoBanco) && process.env.JAA_CONFIRMAR_BANCO_REMOTO !== "PRODUCTION") {
+  throw new Error(
+    `Recusado: "drizzle-kit ${comando}" em banco REMOTO exige JAA_CONFIRMAR_BANCO_REMOTO=PRODUCTION na linha de comando ` +
+      "(e ensaio prévio numa branch do Neon, com autorização — CLAUDE.md, seção 3).",
+  );
+}
+
 export default defineConfig({
   dialect: "postgresql",
   schema: "./src/schema.ts",

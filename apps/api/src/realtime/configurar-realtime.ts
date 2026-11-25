@@ -45,6 +45,7 @@ import { criarCanalEventosPedidos, type CanalEventosPedidos } from "../features/
 import { criarRegistroPresencaEmMemoria, type RegistroPresenca } from "../features/presenca/lib/registro-presenca.js";
 import { salaDaConversa, salaDaIdentidade, salaDaSessao, salaDePresenca } from "./salas.js";
 import type { ServidorRealtime } from "./tipos.js";
+import { descreverErroSeguro } from "../lib/erro-seguro.js";
 
 interface DependenciasRealtime {
   autenticacao: Autenticacao;
@@ -82,13 +83,13 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
   const atualizadorNaoLidas = criarAtualizadorNaoLidas({
     banco: dependencias.banco,
     eventosMensagens: dependencias.eventosMensagens,
-    aoFalhar: (erro) => servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao recalcular não lidas"),
+    aoFalhar: (erro) => servidor.log.error({ erro: descreverErroSeguro(erro) }, "Falha ao recalcular não lidas"),
   });
   // Serviços de domínio que reagem a fatos já persistidos; vivem com o canal/realtime desta instância.
   const notificador = criarNotificadorNovasMensagens({
     banco: dependencias.banco,
     eventosMensagens: dependencias.eventosMensagens,
-    aoFalhar: (erro) => servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao notificar nova mensagem"),
+    aoFalhar: (erro) => servidor.log.error({ erro: descreverErroSeguro(erro) }, "Falha ao notificar nova mensagem"),
   });
 
   const realtime: ServidorRealtime = new Server(servidor.server, {
@@ -127,7 +128,7 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
       next();
     } catch (erro) {
       // Nunca registrar cabeçalhos do handshake: contêm o cookie de sessão.
-      servidor.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao autenticar conexão realtime");
+      servidor.log.error({ erro: descreverErroSeguro(erro) }, "Falha ao autenticar conexão realtime");
       next(erroDeConexao("ERRO_INTERNO"));
     }
   });

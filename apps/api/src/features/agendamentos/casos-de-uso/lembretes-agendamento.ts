@@ -81,3 +81,26 @@ export async function processarLembretes({ banco, eventosMensagens }: { banco: B
   for (const identidadeId of new Set(criadas.map((criada) => criada.identidadeId))) await banco.transaction((transacao) => manterRecentes(transacao, identidadeId));
   return criadas;
 }
+
+/**
+ * Próximo instante em que ALGUM lembrete pode ficar na hora (início − minutos, ainda no futuro), para a
+ * rotina não perguntar ao banco antes disso. É um limite INFERIOR: as demais condições (horário marcado
+ * antes do lembrete, o mais próximo vence) são conferidas pelo próprio `processarLembretes` na hora —
+ * acordar cedo demais só gera uma volta vazia, nunca perde lembrete. Novo agendamento ou reagendamento
+ * chega por comando HTTP, que faz a rotina recalcular este instante.
+ */
+export async function proximoMomentoDeLembrete(banco: Banco, agora = new Date()): Promise<Date | null> {
+  const instante = agora.toISOString();
+  const padrao = sql.raw(`'{${LEMBRETES_AGENDAMENTO_MINUTOS.join(",")}}'::integer[]`);
+  const resultado = await banco.execute<{ proximo: Date | string | null }>(sql`
+    select min(agendamento.inicio - make_interval(mins => lembrete.minutos)) as proximo
+    from agendamentos agendamento
+    left join configuracoes_agenda configuracao on configuracao.agenda_id = agendamento.agenda_id
+    cross join lateral unnest(coalesce(configuracao.lembretes_minutos, ${padrao})) as lembrete(minutos)
+    where agendamento.status = 'confirmado'
+      and agendamento.inicio > ${instante}::timestamptz
+      and agendamento.inicio - make_interval(mins => lembrete.minutos) > ${instante}::timestamptz
+  `);
+  const proximo = resultado.rows[0]?.proximo;
+  return proximo ? new Date(proximo) : null;
+}

@@ -126,7 +126,9 @@ iniciar() {
   liberar_porta "$PORTA_METRO" "Metro"
 
   dizer "Iniciando a API (porta $PORTA_API)..."
-  (cd "$RAIZ" && setsid nohup npm run dev -w @jaa/api >"$REGISTROS/api.log" 2>&1 &)
+  # O mesmo comando de `npm run dev -w @jaa/api`, sem o npm na frente: ele ficaria residente (~70 MB
+  # medidos) só para repassar sinais. Mudou o script `dev` da API? Mude aqui também.
+  (cd "$RAIZ/apps/api" && setsid nohup "$RAIZ/node_modules/.bin/tsx" watch --env-file-if-exists=.env src/servidor.ts >"$REGISTROS/api.log" 2>&1 &)
   for _ in $(seq 1 40); do porta_ativa "$PORTA_API" && break; sleep 0.5; done
   porta_ativa "$PORTA_API" || falhar "a API não subiu. Veja: $REGISTROS/api.log"
 
@@ -145,7 +147,8 @@ iniciar() {
   unset EXPO_PUBLIC_JAA_API_URL
   # O Metro anuncia o IP da rede (não o interno do WSL): o endereço e o QR do terminal ficam certos.
   export REACT_NATIVE_PACKAGER_HOSTNAME="$windows"
-  local metro="npx expo start --dev-client --host lan --port $PORTA_METRO"
+  # Binário direto (sem `npx`, que ficaria residente com ~75 MB medidos).
+  local metro="$RAIZ/node_modules/.bin/expo start --dev-client --host lan --port $PORTA_METRO"
   if command -v script >/dev/null 2>&1; then
     # `script` mantém o terminal interativo (teclas r, j, m do Expo) e grava tudo no arquivo.
     exec script -qfec "$metro" "$REGISTROS/metro.log"

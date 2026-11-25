@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { expirarPresencasEPublicar } from "../src/features/entregas/lib/publicar-operacao.js";
+import { consultarOperacaoViva } from "../src/features/entregas/repositorios/repositorio-despacho.js";
+import { iniciarRotinaDespacho } from "../src/features/entregas/lib/rotina-despacho.js";
+import { criarRegistroAtividade } from "../src/lib/rotina-sob-demanda.js";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { entregadoresEmpresa, saidasEntrega } from "@jaa/banco/schema";
@@ -547,6 +550,9 @@ describe("formação automática", () => {
     );
     assert.equal(saida.zonaPrincipal?.nome, "Zona A");
     assert.ok(saida.prazoFormacaoEm, "o prazo fica persistido no banco");
+    // A rotina de despacho sabe que precisa voltar até este prazo, mesmo sem nenhum comando novo.
+    const viva = await consultarOperacaoViva(ctx.banco);
+    assert.ok(viva.proximoPrazoFormacao && viva.proximoPrazoFormacao.getTime() <= new Date(saida.prazoFormacaoEm).getTime());
 
     const segundo = await pedidoProntoEm(B2, PONTO_A);
     const mesma = await saidaDoPedido(segundo.id);
@@ -759,6 +765,32 @@ describe("fechamento por tempo e combinação de zonas", () => {
       fechadas.includes(formacao?.id ?? ""),
       "o vencimento não se perde com o processo reiniciado",
     );
+  });
+
+  it("rotina real depois de reiniciar, sem nenhuma requisição HTTP: a formação fecha sozinha no prazo dela", async () => {
+    await fecharTodasAsFormacoes();
+    const pedido = await pedidoProntoEm(B1, PONTO_A);
+    const formacao = await saidaDoPedido(pedido.id);
+    assert.ok(formacao);
+    const prazo = new Date(Date.now() + 2_000);
+    await ctx.banco.update(saidasEntrega).set({ prazoFormacaoEm: prazo }).where(eq(saidasEntrega.id, formacao.id));
+    const situacao = async () => (await ctx.banco.select({ fechadaEm: saidasEntrega.fechadaEm }).from(saidasEntrega).where(eq(saidasEntrega.id, formacao.id)))[0];
+
+    // Registro de atividade que NENHUMA requisição toca: só o prazo guardado no banco acorda a rotina.
+    const rotina = iniciarRotinaDespacho(despacho(), 200, criarRegistroAtividade());
+    try {
+      await rotina.executarAgora();
+      assert.equal((await situacao())?.fechadaEm, null, "antes do prazo continua em formação");
+      let fechadaEm: Date | null | undefined = null;
+      for (let espera = 0; espera < 8_000 && !fechadaEm; espera += 100) {
+        await new Promise((resolver) => setTimeout(resolver, 100));
+        fechadaEm = (await situacao())?.fechadaEm;
+      }
+      assert.ok(fechadaEm, "fechou sem nenhum comando novo");
+      assert.ok(fechadaEm.getTime() >= prazo.getTime() - 1_000, "não fechou antes do prazo");
+    } finally {
+      rotina.encerrar();
+    }
   });
 });
 

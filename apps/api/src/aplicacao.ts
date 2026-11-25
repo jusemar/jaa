@@ -2,7 +2,8 @@ import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import type { Banco } from "@jaa/banco";
 import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA, TAMANHO_MAXIMO_IMAGEM_BYTES } from "@jaa/contratos";
-import Fastify, { type FastifyServerOptions } from "fastify";
+import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import { STATUS_CODES } from "node:http";
 import type { Autenticacao } from "./features/autenticacao/autenticacao.js";
 import { registrarRotasBetterAuth } from "./features/autenticacao/rotas/rotas-better-auth.js";
 import { registrarRotasCredenciais } from "./features/autenticacao/rotas/rotas-credenciais.js";
@@ -57,6 +58,8 @@ import type { CanalEventosMensagens } from "./features/mensagens/lib/eventos-men
 import { registrarRotasMensagens } from "./features/mensagens/rotas/rotas-mensagens.js";
 import { registrarRotasUsuarios } from "./features/usuarios/rotas/rotas-usuarios.js";
 import { confiancaNoProxy, type Ambiente } from "./lib/ambiente.js";
+import type { RegistroAtividade } from "./lib/rotina-sob-demanda.js";
+import { descreverErroSeguro } from "./lib/erro-seguro.js";
 import {
   armazenamentoIndisponivel,
   armazenamentoPrivadoIndisponivel,
@@ -84,6 +87,8 @@ interface DependenciasAplicacao {
   // Quantas empresas uma conta pode CRIAR. Padrão = a regra do produto (`@jaa/contratos`); só os
   // testes de integração que montam várias empresas da mesma conta informam outro valor.
   maximoEmpresasCriadasPorConta?: number;
+  // Atividade HTTP que as rotinas periódicas usam para deixar o banco dormir quando ninguém usa o Jaaa.
+  atividade?: RegistroAtividade;
   logger: FastifyServerOptions["logger"];
 }
 
@@ -100,6 +105,7 @@ export async function criarAplicacao({
   armazenamento: armazenamentoRecebido = armazenamentoIndisponivel,
   armazenamentoPrivado = armazenamentoPrivadoIndisponivel,
   maximoEmpresasCriadasPorConta = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
+  atividade,
   logger,
 }: DependenciasAplicacao) {
   // Fotos OFICIAIS do Jaaa (ex.: avatar do Suporte) vêm com o projeto e são servidas por esta API.
@@ -107,6 +113,19 @@ export async function criarAplicacao({
   // Atrás do proxy da hospedagem, o IP do cliente vem de X-Forwarded-For — só do trecho confiável.
   const opcoes: FastifyServerOptions = { logger, trustProxy: confiancaNoProxy(ambiente) };
   const servidor = Fastify(opcoes);
+
+  /*
+   * Erro INESPERADO (5xx) nunca leva detalhe ao cliente nem dado ao log: o padrão do Fastify devolveria
+   * `error.message`, que numa falha do Drizzle é o SQL com os PARÂMETROS (telefone, nome, token…) — e
+   * com o banco fora do ar isso acontece em toda rota. Erros 4xx (validação, corpo grande demais…)
+   * seguem o tratamento padrão, inalterados.
+   */
+  servidor.setErrorHandler((erro: FastifyError, requisicao, resposta) => {
+    const status = typeof erro.statusCode === "number" && erro.statusCode >= 400 ? erro.statusCode : 500;
+    if (status < 500) return resposta.send(erro);
+    requisicao.log.error({ erro: descreverErroSeguro(erro) }, "Erro interno na requisição");
+    return resposta.status(status).send({ statusCode: status, error: STATUS_CODES[status] ?? "Internal Server Error", message: "Erro interno." });
+  });
 
   await servidor.register(cors, {
     origin: ambiente.ORIGENS_WEB_PERMITIDAS,
@@ -121,6 +140,28 @@ export async function criarAplicacao({
   await servidor.register(multipart, {
     limits: { fileSize: TAMANHO_MAXIMO_IMAGEM_BYTES, files: 1 },
   });
+
+  if (atividade) {
+    /*
+     * Na CHEGADA e no ENVIO da resposta (depois do commit do comando): a volta seguinte das rotinas já
+     * enxerga o que ele criou. `onSend`, e não `onResponse`: se o cliente desiste no meio (rede móvel
+     * instável), o Fastify termina o handler e o commit acontece, mas `onResponse` nunca dispara —
+     * `onSend` dispara (verificado no Fastify 5). Healthchecks e preflight de CORS não tocam o banco nem
+     * criam trabalho: não contam como atividade.
+     */
+    const contaComoAtividade = (requisicao: { method: string; routeOptions: { url?: string | undefined } }) => {
+      const rota = requisicao.routeOptions.url;
+      return requisicao.method !== "OPTIONS" && rota !== "/health" && rota !== "/saude";
+    };
+    servidor.addHook("onRequest", (requisicao, _resposta, concluir) => {
+      if (contaComoAtividade(requisicao)) atividade.registrar();
+      concluir();
+    });
+    servidor.addHook("onSend", (requisicao, _resposta, corpo, concluir) => {
+      if (contaComoAtividade(requisicao)) atividade.registrar();
+      concluir(null, corpo);
+    });
+  }
 
   servidor.decorateRequest("sessao", null);
   servidor.decorateRequest("identidadeAutenticada", null);

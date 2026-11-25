@@ -1,5 +1,6 @@
 import { processarFormacoesVencidas, publicarDespacho, type DependenciasDespacho } from "../casos-de-uso/despacho-automatico.js";
-import { listarEmpresasComSaidaPendente } from "../repositorios/repositorio-despacho.js";
+import { consultarOperacaoViva, listarEmpresasComSaidaPendente } from "../repositorios/repositorio-despacho.js";
+import { iniciarRotinaSobDemanda, type RegistroAtividade } from "../../../lib/rotina-sob-demanda.js";
 import { despacharPendentes } from "../casos-de-uso/despacho-automatico.js";
 import { expirarPresencasEPublicar } from "./publicar-operacao.js";
 
@@ -23,14 +24,22 @@ export interface RotinaDespacho {
   encerrar(): void;
 }
 
-export function iniciarRotinaDespacho(dependencias: DependenciasDespacho, intervaloMs = INTERVALO_PADRAO_MS): RotinaDespacho {
-  let rodando = false;
-
-  const executarAgora = async () => {
-    // Uma volta por vez: se a anterior demorou, não empilhamos processamento concorrente.
-    if (rodando) return;
-    rodando = true;
-    try {
+/*
+ * Ritmo (ver `rotina-sob-demanda.ts`): com alguém na base, a volta segue a cada 15 s (a presença vence
+ * pelo relógio); com formação aberta e ninguém na base, a próxima volta é no prazo dela; sem nada disso,
+ * a rotina só volta a perguntar depois de um novo comando — o banco pode dormir.
+ */
+export function iniciarRotinaDespacho(
+  dependencias: DependenciasDespacho & { aoFalhar?: (erro: unknown) => void },
+  intervaloMs = INTERVALO_PADRAO_MS,
+  atividade?: RegistroAtividade,
+): RotinaDespacho {
+  return iniciarRotinaSobDemanda({
+    intervaloMs,
+    atividade,
+    aoFalhar: dependencias.aoFalhar,
+    // Falha aqui não perde nada: o prazo continua no banco e a próxima volta tenta de novo.
+    executar: async () => {
       // Antes de despachar: quem parou de confirmar a localização sai da fila (e todos são avisados).
       await expirarPresencasEPublicar(dependencias).catch(() => undefined);
       const fechadas = await processarFormacoesVencidas(dependencias);
@@ -39,21 +48,9 @@ export function iniciarRotinaDespacho(dependencias: DependenciasDespacho, interv
         const despachadas = await despacharPendentes(dependencias, empresaId);
         if (despachadas.length > 0 || fechadas.length > 0) await publicarDespacho(dependencias, empresaId);
       }
-    } catch {
-      // Falha aqui não perde nada: o prazo continua no banco e a próxima volta tenta de novo.
-    } finally {
-      rodando = false;
-    }
-  };
-
-  const temporizador = setInterval(() => void executarAgora(), intervaloMs);
-  // Não segura o processo aberto: é trabalho de manutenção, não a razão de a API existir.
-  temporizador.unref?.();
-
-  return {
-    executarAgora,
-    encerrar() {
-      clearInterval(temporizador);
+      const viva = await consultarOperacaoViva(dependencias.banco);
+      if (viva.alguemNaBase) return 0;
+      return viva.proximoPrazoFormacao ? viva.proximoPrazoFormacao.getTime() : null;
     },
-  };
+  });
 }

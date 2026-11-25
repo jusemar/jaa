@@ -246,6 +246,26 @@ export async function listarAguardandoEntregador(
   );
 }
 
+/**
+ * O que ainda pode vencer SOZINHO, sem novo comando: alguém marcado na base (a presença expira pelo
+ * relógio) e o prazo mais próximo de uma formação aberta. Saída esperando entregador sem ninguém na base
+ * não anda pelo relógio: só quando alguém entra na fila (comando HTTP, que já reconcilia o despacho).
+ */
+export async function consultarOperacaoViva(
+  banco: Banco,
+): Promise<{ alguemNaBase: boolean; proximoPrazoFormacao: Date | null }> {
+  const resultado = await banco.execute<{ alguem_na_base: boolean; proximo_prazo_formacao: Date | string | null }>(sql`
+    select
+      exists (select 1 from ${entregadoresEmpresa} where ${entregadoresEmpresa.naBase}) as alguem_na_base,
+      (select min(${saidasEntrega.prazoFormacaoEm}) from ${saidasEntrega} where ${saidasEntrega.status} = 'em_formacao') as proximo_prazo_formacao
+  `);
+  const linha = resultado.rows[0];
+  return {
+    alguemNaBase: linha?.alguem_na_base === true,
+    proximoPrazoFormacao: linha?.proximo_prazo_formacao ? new Date(linha.proximo_prazo_formacao) : null,
+  };
+}
+
 // Empresas com alguma saída fechada esperando entregador (usado pela reconciliação periódica).
 export async function listarEmpresasComSaidaPendente(
   banco: Banco,

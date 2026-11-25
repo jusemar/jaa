@@ -211,3 +211,30 @@ export function carregarAmbiente(variaveis: NodeJS.ProcessEnv = process.env): Am
 
   return resultado.data;
 }
+
+const HOSTS_DE_BANCO_LOCAIS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+/**
+ * Fora de produção, a API só conecta em PostgreSQL LOCAL. Um `.env` de desenvolvimento apontando para o
+ * Neon (por cópia, teste ou engano) consumiria a cota de produção e escreveria dados de teste nela; a
+ * API nem sobe. Exceção consciente e temporária: `JAA_PERMITIR_BANCO_REMOTO=1` na linha de comando.
+ * Só o host é avaliado e a mensagem nunca mostra a URL (pode conter senha).
+ */
+export function exigirBancoLocalForaDeProducao(ambiente: Ambiente, variaveis: NodeJS.ProcessEnv = process.env): void {
+  if (ambiente.NODE_ENV === "production" || variaveis.JAA_PERMITIR_BANCO_REMOTO === "1") return;
+  // Na hospedagem (a Railway injeta estas variáveis sozinha) a guarda nunca impede a subida, mesmo que o
+  // NODE_ENV de lá esteja diferente do esperado: ela existe para o PC de desenvolvimento.
+  if (variaveis.RAILWAY_PROJECT_ID || variaveis.RAILWAY_ENVIRONMENT_NAME) return;
+  let host: string;
+  try {
+    host = new URL(ambiente.DATABASE_URL).hostname;
+  } catch {
+    throw new Error("DATABASE_URL inválida.");
+  }
+  if (!HOSTS_DE_BANCO_LOCAIS.has(host)) {
+    throw new Error(
+      `Recusado: com NODE_ENV=${ambiente.NODE_ENV} a API só usa PostgreSQL LOCAL, e DATABASE_URL aponta para um host remoto. ` +
+        "Use o banco do Docker (npm run banco:subir; veja apps/api/.env.example).",
+    );
+  }
+}

@@ -50,6 +50,7 @@ import { criarCanalEventosMensagens } from "../../src/features/mensagens/lib/eve
 import { criarCanalEventosEntregas } from "../../src/features/entregas/lib/eventos-entregas.js";
 import { criarCanalEventosPedidos } from "../../src/features/pedidos/lib/eventos-pedidos.js";
 import { carregarAmbiente } from "../../src/lib/ambiente.js";
+import type { RegistroAtividade } from "../../src/lib/rotina-sob-demanda.js";
 import { configurarRealtime } from "../../src/realtime/configurar-realtime.js";
 
 /*
@@ -88,8 +89,11 @@ export function criarAmbienteIntegracao({
    * é exercitada em `limite-de-empresas.test.ts`, que usa o valor real.
    */
   maximoEmpresasCriadasPorConta = Number.POSITIVE_INFINITY,
+  // Registro de atividade HTTP das rotinas sob demanda (só nos testes que observam esse sinal).
+  atividade,
 }: {
   maximoEmpresasCriadasPorConta?: number;
+  atividade?: RegistroAtividade | undefined;
   telefones: string[];
   prefixoIp: string;
   motorRotas?: MotorDeRotas | undefined;
@@ -365,6 +369,7 @@ export function criarAmbienteIntegracao({
         ...(armazenamento ? { armazenamento } : {}),
         ...(armazenamentoPrivado ? { armazenamentoPrivado } : {}),
         maximoEmpresasCriadasPorConta,
+        ...(atividade ? { atividade } : {}),
         logger: false,
       });
       configurarRealtime(app, {

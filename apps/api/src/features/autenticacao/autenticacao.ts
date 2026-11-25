@@ -20,6 +20,7 @@ import type { AvisoSessoesEncerradas } from "./lib/sessoes-encerradas.js";
 import { ehCelularBrasileiroNormalizado, normalizarCelularBrasileiro } from "./lib/telefone.js";
 import { vincularVisitanteAConta } from "../visitantes/casos-de-uso/vincular-visitante.js";
 import { ehSessaoAnonima } from "./lib/sessao-anonima.js";
+import { descreverErroSeguro } from "../../lib/erro-seguro.js";
 
 export const CAMINHO_BASE_AUTENTICACAO = "/api/auth";
 
@@ -316,7 +317,7 @@ export function criarOpcoesAutenticacao({
           const vinculo = await vincularVisitanteAConta(banco, { usuarioVisitanteId: anterior.user.id, usuarioContaId: novaSessao.user.id });
           if (vinculo.tipo !== "nada") for (const sessaoId of vinculo.sessoesEncerradas) sessoesEncerradas.notificar(sessaoId);
         } catch (erro) {
-          ctx.context.logger.error("Falha ao levar a conversa do visitante para a conta:", erro instanceof Error ? erro.message : "desconhecido");
+          ctx.context.logger.error("Falha ao levar a conversa do visitante para a conta:", descreverErroSeguro(erro));
         }
       }),
     },
