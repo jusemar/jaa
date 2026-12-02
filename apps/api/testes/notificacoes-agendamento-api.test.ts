@@ -12,8 +12,10 @@ import {
 } from "@jaa/contratos";
 import { and, count, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { processarLembretes } from "../src/features/agendamentos/casos-de-uso/lembretes-agendamento.js";
+import { processarLembretes, proximoMomentoDeLembrete } from "../src/features/agendamentos/casos-de-uso/lembretes-agendamento.js";
 import type { EventoDominioMensagens } from "../src/features/mensagens/lib/eventos-mensagens.js";
+import { iniciarRotinaLembretes } from "../src/features/agendamentos/lib/rotina-lembretes.js";
+import { criarRegistroAtividade } from "../src/lib/rotina-sob-demanda.js";
 import { apagarAgendamentosDosPerfis, gravarAgendamentoDireto } from "./apoio/agendamentos.js";
 import { criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
 
@@ -213,6 +215,21 @@ describe("lembretes antes do atendimento", () => {
     assert.deepEqual(conversaDepois, conversaAntes);
   });
 
+  it("a rotina sabe QUANDO perguntar de novo: o próximo lembrete nunca fica depois do real", async () => {
+    const inicio = instante("10:00", proximaTerca(1));
+    await agendar(beto, inicio);
+    const vinteQuatro = inicio.getTime() - 1440 * MINUTO;
+    const umaHora = inicio.getTime() - 60 * MINUTO;
+    // Antes das 24 h: o próximo é, no máximo, o de 24 h deste agendamento (e nunca no passado).
+    const antes = new Date(vinteQuatro - 10 * MINUTO);
+    const proximoAntes = await proximoMomentoDeLembrete(ctx.banco, antes);
+    assert.ok(proximoAntes && proximoAntes.getTime() > antes.getTime() && proximoAntes.getTime() <= vinteQuatro);
+    // Depois das 24 h: o de 1 h ainda está à frente.
+    const depois = new Date(vinteQuatro + MINUTO);
+    const proximoDepois = await proximoMomentoDeLembrete(ctx.banco, depois);
+    assert.ok(proximoDepois && proximoDepois.getTime() > depois.getTime() && proximoDepois.getTime() <= umaHora);
+  });
+
   it("atrasado (API fora do ar): vale só o mais próximo, e só enquanto ainda faz sentido", async () => {
     const inicio = instante("11:00", proximaTerca(1));
     const agendamento = await agendar(ana, inicio);
@@ -307,5 +324,33 @@ describe("leitura e isolamento", () => {
     const depois = await avisos(lia);
     assert.equal(depois.naoLidas, 0);
     assert.ok(depois.itens.every((aviso) => aviso.lida));
+  });
+});
+
+describe("rotina de lembretes sem nenhuma requisição HTTP", () => {
+  it("depois de reiniciar a API, o lembrete sai sozinho no momento dele — sem atividade e sem polling", async () => {
+    // Agendamento já gravado quando a API "sobe" (estado que sobreviveu ao reinício): o de 1 h vence em ~2 s.
+    const inicio = new Date(Date.now() + 60 * MINUTO + 2_000);
+    const agendamentoId = await gravarAgendamentoDireto(ctx.banco, { perfilId: ids.perfilLia, servicoOferecidoId: ids.corte, clienteIdentidadeId: beto.identidadeId, inicio, fim: new Date(inicio.getTime() + 3_600_000), servicoNome: "Corte", atividadeNome: "Cabeleireiro", precoCentavos: 4000, duracaoMinutos: 60, fusoHorario: "America/Sao_Paulo", idCliente: randomUUID() }, lia.identidadeId);
+    const doLembrete = () => ctx.banco.select({ chave: notificacoes.chave, criadoEm: notificacoes.criadoEm }).from(notificacoes).where(eq(notificacoes.agendamentoId, agendamentoId));
+    // Registro de atividade próprio, que NENHUMA requisição toca: o banco "dorme" entre as voltas.
+    const atividade = criarRegistroAtividade();
+    const rotina = iniciarRotinaLembretes({ banco: ctx.banco, eventosMensagens: ctx.eventosMensagens }, 200, atividade);
+    try {
+      // Subida da API (servidor.ts): uma volta imediata, que aprende o próximo vencimento no banco.
+      await rotina.executarAgora();
+      assert.equal((await doLembrete()).filter((n) => n.chave.startsWith("lembrete:60:")).length, 0, "ainda não é a hora");
+      const momento = inicio.getTime() - 60 * MINUTO;
+      let criado: { chave: string; criadoEm: Date } | undefined;
+      for (let espera = 0; espera < 8_000 && !criado; espera += 100) {
+        await new Promise((resolver) => setTimeout(resolver, 100));
+        criado = (await doLembrete()).find((n) => n.chave.startsWith("lembrete:60:"));
+      }
+      assert.ok(criado, "o lembrete de 1 h saiu sem nenhuma requisição");
+      assert.ok(criado.criadoEm.getTime() >= momento - 1_000, "não saiu antes da hora");
+      assert.ok(criado.criadoEm.getTime() <= momento + 2_000, "saiu no máximo um intervalo depois da hora");
+    } finally {
+      rotina.encerrar();
+    }
   });
 });

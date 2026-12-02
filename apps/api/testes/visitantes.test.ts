@@ -15,8 +15,11 @@ import {
 import { EVENTO_MENSAGEM_NOVA, VISITANTE_INATIVIDADE_MAXIMA_MS, type ContaAtual, type Mensagem, type VisitanteAtual } from "@jaa/contratos";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { obterOuCriarConversaDireta } from "../src/features/conversas/repositorios/repositorio-conversas.js";
-import { expirarVisitantes } from "../src/features/visitantes/casos-de-uso/expirar-visitantes.js";
+import { expirarVisitantes, proximoVencimentoDeVisitante } from "../src/features/visitantes/casos-de-uso/expirar-visitantes.js";
 import { situacaoDoVisitante } from "../src/features/visitantes/lib/situacao-visitante.js";
+import { iniciarRotinaVisitantes } from "../src/features/visitantes/lib/rotina-visitantes.js";
+import { criarAvisoSessoesEncerradas } from "../src/features/autenticacao/lib/sessoes-encerradas.js";
+import { criarRegistroAtividade } from "../src/lib/rotina-sob-demanda.js";
 import { aguardarAte, coletar, como, criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
 
 /*
@@ -411,6 +414,10 @@ describe("visitante pelo Link do Jaa", () => {
     assert.equal((await ctx.api(comHistorico, "GET", "/conversas")).statusCode, 401);
     assert.equal((await conta(comHistorico)).statusCode, 401);
 
+    // A rotina sabe que já há vencido: a próxima volta não espera (o banco pode estar dormindo).
+    const vencimento = await proximoVencimentoDeVisitante(ctx.banco);
+    assert.ok(vencimento && vencimento.getTime() <= Date.now());
+
     const resultado = await expirarVisitantes(ctx.banco);
     assert.ok(resultado.apagadas >= 1 && resultado.encerradas >= 1);
 
@@ -497,6 +504,20 @@ describe("visitante pelo Link do Jaa", () => {
     const denovo = await obterOuCriarConversaDireta(ctx.banco, V.identidadeId, D.identidadeId, 1);
     assert.ok("conversaId" in denovo && denovo.conversaId === primeira.conversaId);
     assert.equal((await ctx.banco.select().from(participantesConversa).where(and(eq(participantesConversa.identidadeId, V.identidadeId), or(eq(participantesConversa.conversaId, primeira.conversaId))))).length, 1);
+  });
+
+  it("rotina real ao subir a API, sem nenhuma requisição HTTP: o visitante que venceu com ela parada é limpo", async () => {
+    const vencido = await criarVisitante("Venceu com a API parada");
+    await envelhecer(vencido.identidadeId, VISITANTE_INATIVIDADE_MAXIMA_MS + 60_000);
+    const rotina = iniciarRotinaVisitantes({ banco: ctx.banco, sessoesEncerradas: criarAvisoSessoesEncerradas() }, 60_000, criarRegistroAtividade());
+    try {
+      // servidor.ts: uma volta logo na subida.
+      await rotina.executarAgora();
+      const restante = await ctx.banco.select().from(identidadesVisitantes).where(eq(identidadesVisitantes.identidadeId, vencido.identidadeId));
+      assert.ok(restante.length === 0 || restante[0]?.encerradaEm, "o vencido foi apagado ou encerrado na primeira volta");
+    } finally {
+      rotina.encerrar();
+    }
   });
 
   it("situação do visitante (regra pura)", () => {

@@ -138,3 +138,22 @@ async function apagarContasAnonimasSemIdentidade(banco: Banco): Promise<string[]
     return sessoes.map((sessao) => sessao.id);
   });
 }
+
+/**
+ * Próximo instante em que algum visitante (ou conta anônima sem identidade) passa das 24 h, pelo relógio
+ * do banco — para a rotina não perguntar antes disso. Atividade nova só ADIA o vencimento: acordar cedo
+ * demais gera uma volta vazia, nunca deixa alguém vencido para trás. Novo visitante nasce de comando HTTP.
+ */
+export async function proximoVencimentoDeVisitante(banco: Banco): Promise<Date | null> {
+  const inatividade = sql`make_interval(secs => ${VISITANTE_INATIVIDADE_MAXIMA_MS / 1000})`;
+  const resultado = await banco.execute<{ proximo: Date | string | null }>(sql`
+    select least(
+      (select min(${identidadesVisitantes.ultimaAtividadeEm}) from ${identidadesVisitantes}
+        where ${identidadesVisitantes.convertidaEm} is null and ${identidadesVisitantes.encerradaEm} is null),
+      (select min(${users.createdAt}) from ${users}
+        where ${users.isAnonymous} = true and not exists (select 1 from ${identidades} where ${identidades.usuarioId} = ${users.id}))
+    ) + ${inatividade} as proximo
+  `);
+  const proximo = resultado.rows[0]?.proximo;
+  return proximo ? new Date(proximo) : null;
+}

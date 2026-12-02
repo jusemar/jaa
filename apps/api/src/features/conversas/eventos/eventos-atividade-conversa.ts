@@ -16,6 +16,7 @@ import { presencasVisiveis } from "../../perfil/lib/visibilidade-presenca.js";
 import { existeBloqueioCom } from "../../bloqueios/repositorios/repositorio-bloqueios.js";
 import { autorizarObservacaoConversa } from "../casos-de-uso/autorizar-observacao-conversa.js";
 import type { RegistroDigitando } from "../lib/registro-digitando.js";
+import { descreverErroSeguro } from "../../../lib/erro-seguro.js";
 
 // Uma conexão observa poucas conversas ao mesmo tempo (a aberta na tela); impede varrer presença em massa.
 export const LIMITE_OBSERVACOES_POR_CONEXAO = 10;
@@ -81,7 +82,7 @@ export function registrarEventosAtividadeConversa(socket: SocketRealtime, depend
         presencas: outros.filter((id) => visiveis.has(id)).map((id) => ({ identidadeId: id, online: dependencias.presenca.estaOnline(id) })),
       });
     } catch (erro) {
-      dependencias.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao autorizar observação de conversa");
+      dependencias.log.error({ erro: descreverErroSeguro(erro) }, "Falha ao autorizar observação de conversa");
       responderSeFuncao<RespostaObservarConversa>(responder, { ok: false, codigo: "CONVERSA_NAO_ENCONTRADA" });
     }
   });
@@ -133,7 +134,7 @@ export function registrarEventosAtividadeConversa(socket: SocketRealtime, depend
         return;
       }
     } catch (erro) {
-      dependencias.log.error({ erro: erro instanceof Error ? erro.message : "desconhecido" }, "Falha ao conferir bloqueio do digitando");
+      dependencias.log.error({ erro: descreverErroSeguro(erro) }, "Falha ao conferir bloqueio do digitando");
       responderSeFuncao<RespostaEventoRealtime>(responder, { ok: false, codigo: "CONVERSA_NAO_ENCONTRADA" });
       return;
     }
