@@ -582,3 +582,15 @@ A prioridade do Jaa é:
 Na fase atual:
 
 > **faça o mensageiro funcionar muito bem antes de transformá-lo em plataforma de comércio e rede social.**
+
+## Recursos temporários: não acumular (2026-12-01)
+
+Decisão do proprietário, valendo para todas as tarefas:
+
+- **Não criar** branches ou worktrees novas sem necessidade técnica comprovada. Desenvolver no diretório principal quando não houver conflito entre tarefas.
+- **Ao integrar e validar** uma tarefa, levantar o que ficou temporário (branches, worktrees, bancos, arquivos usados só em testes) e remover o que deixou de ser necessário.
+- **Branch**: só depois de comprovar que todas as alterações dela estão no destino (`git branch --merged` / `git branch -d`); nunca exclusão forçada (`-D`).
+- **Worktree**: nunca excluir uma que tenha alterações não consolidadas.
+- **Banco, arquivo ou ambiente**: não excluir sem confirmar a finalidade e que não guarda dados necessários.
+- **Preservar** branches permanentes (ex.: `main`, `release/*`) e tudo o que o projeto precisa para funcionar.
+- **Banco descartável dos testes** (`com-banco-teste`) é criado e apagado pelo próprio script: não conta como acúmulo.

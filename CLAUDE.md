@@ -6,7 +6,7 @@ Fonte de verdade arquitetural e operacional do Jaa. Em conflito com código anti
 
 Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, não um marketplace com chat anexado. Prioridade: confiabilidade da comunicação primeiro, evolução sem reescrita depois.
 
-- Implementados: Fase 1 (mensageria) e, da Fase 2, empresas/identidade empresarial, catálogo, conversa Pessoa↔Empresa, carrinho e Pedido Jaa, operação do pedido, endereços, entregadores, saídas, base/fila, zonas/despacho, motor de rotas (Mapbox), rastreamento na saída, programação semanal das opções, horário de funcionamento, Motor Profissional (Blocos 1–3), Agenda, push, visitante e as Fases A–F: tipos e capacidades de empresa, retirada, vínculo profissional ↔ empresa (Agenda da Equipe), gestão de atendimentos, comissões/financeiro e Busca Unificada.
+- Implementados: Fase 1 (mensageria) e a Fase 2 até a Busca Unificada (lista em `docs/produto-e-roadmap.md`, "Estado atual").
 - **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, pagamento dentro do Jaa (pagamento é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional, avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
 - Uma etapa só é implementada quando explicitamente iniciada. Não criar código, tabelas ou abstrações "para o futuro".
 
@@ -88,6 +88,7 @@ Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, nã
 - Commit, push, merge, rebase ou troca de branch só quando fizer parte da tarefa ou for autorizado. Branch própria se estiver na principal.
 - Deploy, update OTA ou build de **production**, alterações no Neon/Railway/Vercel e publicação do APK só com pedido explícito (os scripts de production exigem digitar `PRODUCTION` / `PUBLICAR`).
 - Não rodar formatador automático em massa (não há config de prettier). Não usar `rm` com variável que possa estar vazia.
+- Não acumular: branch/worktree nova só com necessidade técnica (padrão: diretório principal). Após validar, remover o temporário sem forçar (`git branch -d`), com tudo já no destino. Detalhe: `docs/engenharia.md`.
 
 ## 11. Trabalho da IA
 
@@ -103,7 +104,7 @@ Além do já dito: domínio duplicado; arquitetura futura antecipada; microsserv
 
 ## 13. Documentação sob demanda (`docs/`)
 
-`produto-e-roadmap.md` · `engenharia.md` (texto completo das regras gerais) · `mobile-ambientes-e-distribuicao.md` · `api-realtime-banco.md` · `autenticacao.md` · `empresas-catalogo-pedidos.md` (tipos, capacidades, retirada) · `mensageria.md` · `logistica.md` · `profissionais-e-agenda.md` · `equipe-atendimentos-financeiro.md` · `busca-unificada.md` · `interfaces-web-e-mobile.md` · `midia-e-uploads.md`. Índice, mapa das seções e contradições: `docs/README.md`.
+`produto-e-roadmap.md` · `engenharia.md` · `mobile-ambientes-e-distribuicao.md` · `api-realtime-banco.md` · `autenticacao.md` · `empresas-catalogo-pedidos.md` · `mensageria.md` · `logistica.md` · `profissionais-e-agenda.md` · `equipe-atendimentos-financeiro.md` · `busca-unificada.md` · `interfaces-web-e-mobile.md` · `midia-e-uploads.md`. Índice, mapa das seções e contradições: `docs/README.md`.
 
 ## 14. Atualização deste arquivo
 
