@@ -1,7 +1,7 @@
 import type { CobrancaPix } from "@jaa/contratos";
 
 /*
- * FRONTEIRA COM O PIX DIRETO (módulo próprio, tratado em tarefa separada — ainda NÃO integrado).
+ * FRONTEIRA COM O PIX DIRETO (implementação: `features/pix/lib/pix-direto-banco.ts`).
  *
  * A Compra Rápida não gera BR Code, não guarda chave Pix nem decide TxId: tudo isso é do módulo de Pix
  * direto (Pix estático do Banco Central, valor do pedido, TxId individual ligado ao número do pedido,
@@ -19,18 +19,8 @@ export interface PixDireto {
   cobranca(pedido: { empresaId: string; pedidoId: string; numero: number; totalCentavos: number }): Promise<CobrancaPix | null>;
 }
 
-// Padrão (e PRODUÇÃO hoje): sem o módulo de Pix direto, a Compra Rápida fica indisponível ao público.
+// Padrão (e PRODUÇÃO até a liberação aprovada): Pix direto desligado = Compra Rápida fechada ao público.
 export const pixDiretoIndisponivel: PixDireto = {
   empresaRecebe: async () => false,
-  cobranca: async () => null,
-};
-
-/*
- * PRÉVIA LOCAL (`COMPRA_RAPIDA_PIX=previa-local`, recusada em produção pelo `ambiente.ts`): a Compra
- * Rápida abre para teste no ambiente local SEM cobrança Pix nenhuma — a tela mostra que o QR Code ainda
- * não está disponível, nunca um código inventado. Serve para validar o fluxo até o Pix direto chegar.
- */
-export const pixDiretoPreviaLocal: PixDireto = {
-  empresaRecebe: async () => true,
   cobranca: async () => null,
 };

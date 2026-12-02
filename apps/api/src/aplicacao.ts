@@ -40,6 +40,7 @@ import { registrarRotasPedidos } from "./features/pedidos/rotas/rotas-pedidos.js
 import { registrarRotasPedidosEmpresa } from "./features/pedidos/rotas/rotas-pedidos-empresa.js";
 import { registrarRotasCompraRapida } from "./features/pedidos/rotas/rotas-compra-rapida.js";
 import { pixDiretoIndisponivel, type PixDireto } from "./features/pedidos/lib/pix-direto.js";
+import { registrarRotasRecebimentoPix } from "./features/pix/rotas/rotas-recebimento-pix.js";
 import { registrarRotasCategorias } from "./features/produtos/rotas/rotas-categorias.js";
 import { registrarRotasPersonalizacao } from "./features/produtos/rotas/rotas-personalizacao.js";
 import { registrarRotasVisitantes } from "./features/visitantes/rotas/rotas-visitantes.js";
@@ -237,6 +238,7 @@ export async function criarAplicacao({
     eventosEntregas,
   });
   registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto, armazenamento });
+  registrarRotasRecebimentoPix(servidor, { banco, autenticacao });
   registrarRotasEntregas(servidor, {
     banco,
     autenticacao,

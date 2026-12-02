@@ -85,3 +85,6 @@ export * from "./tabelas/financeiro/financeiro.js";
 export * from "./tabelas/notificacoes/notificacoes.js";
 export * from "./tabelas/notificacoes/dispositivos-push.js";
 export * from "./tabelas/notificacoes/preferencias-push.js";
+
+// Pix direto (0083): recebimento da empresa e cobrança congelada por pedido.
+export * from "./tabelas/pix/pix.js";

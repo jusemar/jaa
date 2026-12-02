@@ -16,6 +16,7 @@ import { Aviso, Botao, Carregando, CampoSelecao, CampoTexto, Cartao, Interruptor
 import { alterarCapacidadeEmpresa, definirTipoEmpresa, listarTiposEmpresa, obterEmpresa } from "../lib/api-empresas";
 import { erroDaDescricao } from "../lib/criacao-empresa";
 import { QrCodeDoEstabelecimento } from "@/features/compra-rapida/components/qr-code-do-estabelecimento";
+import { RecebimentoPixDaEmpresa } from "@/features/pix/components/recebimento-pix";
 
 /*
  * RECURSOS DA EMPRESA (Perfil → Recursos): o TIPO principal e o que a empresa usa. Ligar traz o que o
@@ -154,7 +155,13 @@ export function RecursosDaEmpresa({ empresaId, aoMudar, aoAbrirArea }: { empresa
         )}
       </Secao>
 
-      {/* Compra Rápida: o QR Code PERMANENTE do balcão (o link público). O QR Code Pix é outro, por pedido. */}
+      {/* Compra Rápida: a chave Pix da empresa (sem ela a compra rápida não abre) e o QR Code PERMANENTE do
+          balcão (o link público). O QR Code Pix é outro: um por pedido, gerado no servidor. */}
+      {empresa.capacidades.includes("compra_rapida") && (
+        <Secao titulo="Recebimento por Pix" descricao="A chave Pix da sua empresa. Cada pedido da compra rápida recebe um QR Code Pix com o valor exato.">
+          <RecebimentoPixDaEmpresa empresaId={empresa.id} />
+        </Secao>
+      )}
       {empresa.capacidades.includes("compra_rapida") && (
         <Secao titulo="QR Code do balcão" descricao="Abre a compra rápida da sua empresa. Escolha no cadastro de cada produto o que aparece nela.">
           <QrCodeDoEstabelecimento nome={empresa.nome} nomeUsuario={empresa.nomeUsuario} />
