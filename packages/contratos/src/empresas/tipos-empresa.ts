@@ -10,8 +10,8 @@ import * as z from "zod";
  * navegação, nos clientes.
  */
 
-// Mantido em sincronia com o enum `capacidade_empresa` (migrations 0070 e 0071).
-export const CAPACIDADES_EMPRESA = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"] as const;
+// Mantido em sincronia com o enum `capacidade_empresa` (migrations 0070, 0071 e 0082).
+export const CAPACIDADES_EMPRESA = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "compra_rapida", "agenda", "equipe"] as const;
 
 export const capacidadeEmpresaSchema = z.enum(CAPACIDADES_EMPRESA);
 
@@ -24,6 +24,8 @@ export type CapacidadeEmpresa = z.infer<typeof capacidadeEmpresaSchema>;
  * MODALIDADES DO PEDIDO (`entrega`, `retirada`) são independentes entre si: cada uma exige `pedidos`,
  * e `pedidos` exige AO MENOS UMA delas (pedido sem modalidade não teria como chegar ao cliente).
  * Quando só se pede `pedidos`, a modalidade padrão é a entrega — o comportamento de sempre.
+ *
+ * COMPRA RÁPIDA (0082) exige a `retirada`: é a venda no balcão pelo link público, sempre retirada no local.
  */
 export const DEPENDENCIAS_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, readonly CapacidadeEmpresa[]>> = {
   catalogo: [],
@@ -32,6 +34,7 @@ export const DEPENDENCIAS_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, readonl
   programacao_semanal: ["opcoes_produto"],
   entrega: ["pedidos"],
   retirada: ["pedidos"],
+  compra_rapida: ["retirada"],
   agenda: [],
   equipe: ["agenda"],
 };
@@ -98,7 +101,7 @@ export function planejarDesativacao(atuais: readonly CapacidadeEmpresa[], capaci
 export const CAPACIDADES_SEM_TIPO: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"];
 
 // Capacidades que já têm tela própria. `equipe` fica só no modelo até a fase do vínculo profissional ↔ empresa.
-export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"];
+export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "compra_rapida", "agenda", "equipe"];
 
 // Linguagem de quem usa (criação e "Recursos da empresa"); nunca o nome técnico.
 export const ROTULO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
@@ -108,6 +111,7 @@ export const ROTULO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
   programacao_semanal: "Opções por dia da semana",
   entrega: "Entrega",
   retirada: "Retirada no local",
+  compra_rapida: "Compra rápida",
   agenda: "Serviços e agenda",
   equipe: "Equipe de profissionais",
 };
@@ -119,6 +123,7 @@ export const DESCRICAO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> =
   programacao_semanal: "Opções diferentes a cada dia, como o prato do dia.",
   entrega: "No endereço do cliente: entregadores, saídas e zonas.",
   retirada: "O cliente busca o pedido no seu estabelecimento.",
+  compra_rapida: "Pelo link ou QR Code: o cliente escolhe, paga com Pix e retira no balcão.",
   agenda: "Serviços com preço e duração, horários de atendimento e agendamentos dos clientes.",
   equipe: "Profissionais que atendem pela empresa, cada um com a própria agenda: convites, agenda da equipe e comissões.",
 };
@@ -265,7 +270,7 @@ export const alterarCapacidadeEntradaSchema = z.object({ ativa: z.boolean() });
 
 export const parametrosCapacidadeEmpresaSchema = z.object({ empresaId: z.uuid(), capacidade: capacidadeEmpresaSchema });
 
-/* ---------- Seed (mantido em sincronia com a migration 0070) ---------- */
+/* ---------- Seed (mantido em sincronia com as migrations 0070 e 0082) ---------- */
 
 /*
  * IDs ESTÁVEIS dos tipos semeados: a migration grava estes mesmos ids, e testes/fixtures podem se
@@ -281,6 +286,8 @@ export const ID_TIPO_EMPRESA = {
   "doces-e-bolos": "019a7e00-0000-7000-8000-000000000107",
   padaria: "019a7e00-0000-7000-8000-000000000108",
   "distribuidora-de-bebidas": "019a7e00-0000-7000-8000-000000000109",
+  // 0082: venda no balcão (capacidade `compra_rapida`), um por segmento de vendas.
+  "compra-rapida-alimentacao": "019a7e00-0000-7000-8000-000000000110",
   "outro-alimentacao": "019a7e00-0000-7000-8000-000000000199",
   roupas: "019a7e00-0000-7000-8000-000000000201",
   agropecuaria: "019a7e00-0000-7000-8000-000000000202",
@@ -288,6 +295,7 @@ export const ID_TIPO_EMPRESA = {
   eletronicos: "019a7e00-0000-7000-8000-000000000204",
   "material-de-construcao": "019a7e00-0000-7000-8000-000000000205",
   mercado: "019a7e00-0000-7000-8000-000000000206",
+  "compra-rapida-comercio": "019a7e00-0000-7000-8000-000000000207",
   "outro-comercio": "019a7e00-0000-7000-8000-000000000299",
   "salao-de-beleza": "019a7e00-0000-7000-8000-000000000301",
   barbearia: "019a7e00-0000-7000-8000-000000000302",

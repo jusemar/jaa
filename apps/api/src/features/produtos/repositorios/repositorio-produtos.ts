@@ -1,7 +1,7 @@
 import type { Banco } from "@jaa/banco";
-import { categoriasProduto, produtos } from "@jaa/banco/schema";
+import { categoriasProduto, gruposOpcoesProduto, produtos } from "@jaa/banco/schema";
 import type { DisponibilidadeProduto } from "@jaa/contratos";
-import { and, asc, count, desc, eq, ilike, inArray, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 
 export type ProdutoRegistro = typeof produtos.$inferSelect;
 
@@ -87,6 +87,43 @@ export async function listarProdutosDisponiveisPorIds(banco: Banco, empresaId: s
     .select()
     .from(produtos)
     .where(and(eq(produtos.empresaId, empresaId), eq(produtos.disponibilidade, "disponivel"), inArray(produtos.id, produtoIds)));
+}
+
+/*
+ * COMPRA RÁPIDA: comprar é só escolher a quantidade. Entra o produto que a empresa marcou, que está à
+ * venda e que NÃO exige escolher opções (grupo com mínimo ≥ 1). Opções opcionais não impedem: o produto
+ * sai como cadastrado, sem adicionais. A mesma regra vale na página e na criação do pedido.
+ */
+const semEscolhaObrigatoria = sql`not exists (select 1 from ${gruposOpcoesProduto} where ${gruposOpcoesProduto.produtoId} = ${produtos.id} and ${gruposOpcoesProduto.minimoEscolhas} > 0)`;
+
+const vendavelNaCompraRapida = (empresaId: string) =>
+  and(eq(produtos.empresaId, empresaId), eq(produtos.compraRapida, true), eq(produtos.disponibilidade, "disponivel"), semEscolhaObrigatoria);
+
+export async function listarProdutosCompraRapida(banco: Banco, empresaId: string): Promise<ProdutoRegistro[]> {
+  return banco.select().from(produtos).where(vendavelNaCompraRapida(empresaId)).orderBy(asc(produtos.criadoEm), asc(produtos.id));
+}
+
+// Base do recálculo do pedido: só o que AINDA é vendável na Compra Rápida entre os ids pedidos.
+export async function listarProdutosCompraRapidaPorIds(banco: Banco, empresaId: string, produtoIds: string[]): Promise<ProdutoRegistro[]> {
+  if (produtoIds.length === 0) return [];
+  return banco.select().from(produtos).where(and(vendavelNaCompraRapida(empresaId), inArray(produtos.id, produtoIds)));
+}
+
+export async function produtoExigeEscolhas(banco: Banco, empresaId: string, produtoId: string): Promise<boolean> {
+  const [linha] = await banco
+    .select({ total: count() })
+    .from(gruposOpcoesProduto)
+    .where(and(eq(gruposOpcoesProduto.empresaId, empresaId), eq(gruposOpcoesProduto.produtoId, produtoId), sql`${gruposOpcoesProduto.minimoEscolhas} > 0`));
+  return (linha?.total ?? 0) > 0;
+}
+
+export async function definirCompraRapidaDoProduto(banco: Banco, empresaId: string, produtoId: string, ativa: boolean): Promise<ProdutoRegistro | null> {
+  const [produto] = await banco
+    .update(produtos)
+    .set({ compraRapida: ativa, atualizadoEm: new Date() })
+    .where(and(eq(produtos.empresaId, empresaId), eq(produtos.id, produtoId)))
+    .returning();
+  return produto ?? null;
 }
 
 /*

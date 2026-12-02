@@ -85,6 +85,12 @@ export const codigoErroApiSchema = z.enum([
   "ATRIBUICAO_CONFLITANTE",
   "ITENS_INVALIDOS",
   "PAGAMENTO_INVALIDO",
+  // Compra Rápida (0082): entregar antes de confirmar o pagamento; link sem a modalidade disponível agora;
+  // produto que exige escolha de opções; pedidos em aberto demais para a mesma identidade.
+  "PAGAMENTO_NAO_CONFIRMADO",
+  "COMPRA_RAPIDA_INDISPONIVEL",
+  "PRODUTO_EXIGE_ESCOLHAS",
+  "LIMITE_DE_PEDIDOS_ATINGIDO",
   "CONVERSA_CONSIGO_MESMO",
   "CONVERSA_NAO_ENCONTRADA",
   "ID_CLIENTE_REUTILIZADO",

@@ -1,6 +1,9 @@
 "use client";
 
 import {
+  ROTULO_SITUACAO_COMPRA_RAPIDA,
+  formatarNumeroCompraRapida,
+  situacaoCompraRapida,
   ROTULO_FILTRO_PEDIDOS,
   ROTULO_MODALIDADE_PEDIDO,
   rotuloPagamento,
@@ -169,6 +172,9 @@ export function ListaPedidosEmpresa({
         // Retirada não tem entrega: nada de faixa nem resumo logístico ("aguardando entregador").
         const retirada = pedido.modalidade === "retirada";
         const apresentacaoEntrega = retirada ? null : apresentacaoEntregaDoPedido(pedido.status, saida);
+        // Compra Rápida: número falado no balcão e a situação que importa (pagamento, depois retirada).
+        const compraRapida = pedido.origem === "compra_rapida";
+        const situacao = compraRapida ? situacaoCompraRapida(pedido) : null;
         return (
           <li
             key={pedido.id}
@@ -179,7 +185,7 @@ export function ListaPedidosEmpresa({
             {/* Tocar nos dados do pedido também abre; o botão "Abrir" ao lado faz o mesmo. */}
             <button type="button" data-abrir-pedido onClick={() => aoAbrir(pedido)} className="flex min-w-0 flex-col rounded-jaa-compacto text-left">
               <span className="truncate font-medium">
-                Pedido #{pedido.numero} · {pedido.cliente.nomeExibicao}
+                {compraRapida ? `Pedido ${formatarNumeroCompraRapida(pedido.numero)} · Compra rápida` : `Pedido #${pedido.numero} · ${pedido.cliente.nomeExibicao}`}
               </span>
               <span className="text-xs text-conteudo-suave">
                 Criado às {formatarHorarioMensagem(pedido.criadoEm)} ·{" "}
@@ -188,11 +194,22 @@ export function ListaPedidosEmpresa({
                 {formatarPrecoCentavos(pedido.totalCentavos)} ·{" "}
                 {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
               </span>
-              <span data-status-pedido={pedido.status} className="text-xs">
-                Pedido: {retirada ? rotuloStatusPedido(pedido.status, "retirada") : ROTULO_STATUS_PEDIDO_NA_LISTA[pedido.status]}
-              </span>
+              {situacao ? (
+                <span data-situacao-compra-rapida={situacao} className={`text-xs ${situacao === "aguardando_pagamento" ? "font-semibold text-aviso" : situacao === "cancelado" ? "text-perigo" : ""}`}>
+                  {ROTULO_SITUACAO_COMPRA_RAPIDA[situacao]}
+                  {situacao === "cancelado" && pedido.pagamentoConfirmadoEm ? " · pagamento havia sido confirmado" : ""}
+                </span>
+              ) : (
+                <span data-status-pedido={pedido.status} className="text-xs">
+                  Pedido: {retirada ? rotuloStatusPedido(pedido.status, "retirada") : ROTULO_STATUS_PEDIDO_NA_LISTA[pedido.status]}
+                </span>
+              )}
             </button>
-              {retirada ? (
+              {compraRapida ? (
+                <span data-origem-pedido="compra_rapida" className="mt-1 self-start rounded-jaa-compacto bg-ouro/25 px-1.5 py-0.5 text-[11px] font-semibold text-conteudo">
+                  ⚡ Compra rápida · {ROTULO_MODALIDADE_PEDIDO.retirada}
+                </span>
+              ) : retirada ? (
                 <span data-modalidade-pedido="retirada" className="mt-1 self-start rounded-jaa-compacto bg-marca-suave px-1.5 py-0.5 text-[11px] font-semibold text-marca-suave-conteudo">
                   {ROTULO_MODALIDADE_PEDIDO.retirada}
                 </span>

@@ -19,7 +19,8 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "socket.io-client": "^4.8.3",
-    "sonner": "^2.0.8"
+    "sonner": "^2.0.8",
+    "toqr": "0.1.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

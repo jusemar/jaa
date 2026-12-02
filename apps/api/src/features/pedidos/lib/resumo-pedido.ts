@@ -7,6 +7,8 @@ export function montarResumoPedido({ pedido, itens }: PedidoComItensRegistro): R
   return {
     id: pedido.id,
     numero: pedido.numero,
+    origem: pedido.origem,
+    pagamentoConfirmadoEm: pedido.pagamentoConfirmadoEm?.toISOString() ?? null,
     status: pedido.status,
     modalidade: pedido.modalidade,
     formaPagamentoNaEntrega: pedido.formaPagamentoNaEntrega,

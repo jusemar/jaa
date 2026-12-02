@@ -8,6 +8,7 @@ import {
   identidades,
   identidadesVisitantes,
   mensagens,
+  pedidos,
   mensagensExcluidasParaIdentidade,
   participantesConversa,
   recebimentosMensagem,
@@ -71,6 +72,7 @@ export async function vincularVisitanteAConta(
     const alvo = await identidadeDestino(transacao, usuarioContaId);
     if (alvo) {
       await unirConversas(transacao, visitante.identidadeId, alvo);
+      await transferirPedidos(transacao, visitante.identidadeId, alvo);
       await transferirDecisoesSobreOVisitante(transacao, visitante.identidadeId, alvo);
       await transferirAuditoria(transacao, usuarioVisitanteId, usuarioContaId);
       await transacao.delete(identidades).where(eq(identidades.id, visitante.identidadeId));
@@ -184,6 +186,16 @@ export async function apagarConversa(transacao: Transacao, conversaId: string) {
  * visitante continua bloqueando a pessoa; quem o salvou na agenda ou fez exceção de privacidade para
  * ele mantém isso. E os bloqueios que o próprio visitante fez são decisões da mesma pessoa.
  */
+/*
+ * PEDIDOS da Compra Rápida feitos como visitante passam a ser da identidade pessoal da conta: entram no
+ * histórico dela e a identidade visitante pode sair (o banco não deixa apagar cliente de pedido). Só existe
+ * pedido SEM conversa aqui — o visitante não cria pedido pela conversa —, então nenhuma FK de participante
+ * entra em jogo. O `id_cliente` é um UUID por tentativa: não colide com os da conta.
+ */
+async function transferirPedidos(transacao: Transacao, visitanteId: string, alvoId: string) {
+  await transacao.update(pedidos).set({ clienteIdentidadeId: alvoId }).where(eq(pedidos.clienteIdentidadeId, visitanteId));
+}
+
 async function transferirDecisoesSobreOVisitante(transacao: Transacao, visitanteId: string, alvoId: string) {
   await transacao.execute(sql`
     insert into ${bloqueiosIdentidade} (bloqueador_identidade_id, bloqueado_identidade_id, criado_em)

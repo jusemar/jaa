@@ -7,7 +7,8 @@ Fonte de verdade arquitetural e operacional do Jaa. Em conflito com código anti
 Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, não um marketplace com chat anexado. Prioridade: confiabilidade da comunicação primeiro, evolução sem reescrita depois.
 
 - Implementados: Fase 1 (mensageria) e a Fase 2 até a Busca Unificada (lista em `docs/produto-e-roadmap.md`, "Estado atual").
-- **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, pagamento dentro do Jaa (pagamento é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional, avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
+- **Compra Rápida** (0082): **capacidade** `compra_rapida` (nunca tipo de empresa), desligada por padrão, produtos escolhidos pela empresa; venda pelo link `/@usuario` (QR Code), pedido de origem `compra_rapida` na retirada, Pix direto confirmado à mão. **Fechada ao público até o Pix direto ser integrado.** Detalhe: `docs/empresas-catalogo-pedidos.md`.
+- **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, pagamento dentro do Jaa (fora o Pix direto da Compra Rápida, pagamento é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional (além da Compra Rápida), avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
 - Uma etapa só é implementada quando explicitamente iniciada. Não criar código, tabelas ou abstrações "para o futuro".
 
 ## 2. Arquitetura

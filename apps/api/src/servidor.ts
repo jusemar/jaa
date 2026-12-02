@@ -15,6 +15,7 @@ import { iniciarRotinaVisitantes } from "./features/visitantes/lib/rotina-visita
 import { iniciarRotinaLembretes } from "./features/agendamentos/lib/rotina-lembretes.js";
 import { iniciarRotinaRetencaoNotificacoes } from "./features/notificacoes/lib/rotina-retencao-notificacoes.js";
 import { criarCanalEventosPedidos } from "./features/pedidos/lib/eventos-pedidos.js";
+import { pixDiretoIndisponivel, pixDiretoPreviaLocal } from "./features/pedidos/lib/pix-direto.js";
 import { NOMES_VARIAVEIS_ARMAZENAMENTO, carregarAmbiente, exigirBancoLocalForaDeProducao, situacaoArmazenamentoPrivado, situacaoArmazenamentoPublico } from "./lib/ambiente.js";
 import { criarArmazenamento, criarArmazenamentoPrivado } from "./lib/armazenamento/criar-armazenamento.js";
 import { criarRegistroAtividade } from "./lib/rotina-sob-demanda.js";
@@ -65,6 +66,8 @@ const servidor = await criarAplicacao({
   armazenamento: criarArmazenamento(ambiente),
   armazenamentoPrivado: criarArmazenamentoPrivado(ambiente),
   atividade,
+  // Sem o módulo de Pix direto, só a prévia local (recusada em produção pelo ambiente) abre a Compra Rápida.
+  pixDireto: ambiente.COMPRA_RAPIDA_PIX === "previa-local" ? pixDiretoPreviaLocal : pixDiretoIndisponivel,
   logger: true,
 });
 

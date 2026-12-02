@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Banco } from "@jaa/banco";
 import { destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
-import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IntervaloDePedidos, ModalidadePedido, ItemPedido, StatusPedido, Uf } from "@jaa/contratos";
-import { and, asc, count, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IntervaloDePedidos, ModalidadePedido, ItemPedido, OrigemPedido, StatusPedido, Uf } from "@jaa/contratos";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 export type PedidoRegistro = typeof pedidos.$inferSelect;
 
@@ -67,6 +67,8 @@ function ehViolacaoIdempotencia(erro: unknown): boolean {
 
 /**
  * Criação ATÔMICA: pedido + itens (com snapshot) + mensagem de card na conversa, tudo numa transação.
+ * COMPRA RÁPIDA (`origem: "compra_rapida"`): sem conversa e, portanto, sem card — o resto é igual
+ * (número na empresa, snapshot, histórico inicial e idempotência).
  * Falhou qualquer parte, nada existe. Preços, subtotais e total vêm de quem chama, já recalculados a
  * partir do banco; o próprio PostgreSQL ainda confere subtotal, troco por forma de pagamento e empresa
  * do item. `idCliente` é único por identidade cliente: confirmar duas vezes não cria dois pedidos.
@@ -76,7 +78,9 @@ export async function inserirPedidoComItens(
   dados: {
     empresaId: string;
     clienteIdentidadeId: string;
-    conversaId: string;
+    // Ausente = "conversa" (o pedido de sempre, que exige a conversa).
+    origem?: OrigemPedido;
+    conversaId: string | null;
     formaPagamentoNaEntrega: FormaPagamentoEntrega;
     trocoParaCentavos: number | null;
     // Valores já resolvidos pelo servidor (itens e zona lidos do banco): total = subtotal + frete final.
@@ -95,7 +99,7 @@ export async function inserirPedidoComItens(
     destino: Omit<DestinoRegistro, "pedidoId"> | null;
     operadorUsuarioId: string;
   },
-): Promise<{ pedidoId: string; mensagemId: string }> {
+): Promise<{ pedidoId: string; mensagemId: string | null }> {
   try {
     return await banco.transaction(async (transacao) => {
       /*
@@ -116,7 +120,7 @@ export async function inserirPedidoComItens(
           numero: (ultimo?.numero ?? 0) + 1,
           empresaId: dados.empresaId,
           clienteIdentidadeId: dados.clienteIdentidadeId,
-          origem: "conversa",
+          origem: dados.origem ?? "conversa",
           modalidade: dados.modalidade,
           conversaId: dados.conversaId,
           formaPagamentoNaEntrega: dados.formaPagamentoNaEntrega,
@@ -153,6 +157,9 @@ export async function inserirPedidoComItens(
 
       // Primeiro evento do histórico: o pedido nasce "recebido". Sem operador — quem criou foi o cliente.
       await transacao.insert(historicoStatusPedido).values({ pedidoId: pedido.id, status: "recebido" });
+
+      // Sem conversa (Compra Rápida) não há card: o pedido existe para o cliente pela própria página.
+      if (!dados.conversaId) return { pedidoId: pedido.id, mensagemId: null };
 
       // Card do pedido na conversa: mensagem normal (tipo "pedido") que REFERENCIA o pedido.
       const [mensagem] = await transacao
@@ -290,6 +297,8 @@ export async function buscarPedidoDaEmpresa(banco: Banco, empresaId: string, ped
 
 export interface PedidoDaEmpresaRegistro {
   modalidade: ModalidadePedido;
+  origem: OrigemPedido;
+  pagamentoConfirmadoEm: Date | null;
   id: string;
   numero: number;
   status: StatusPedido;
@@ -312,9 +321,9 @@ export interface PedidoDaEmpresaRegistro {
 export async function listarPedidosDaEmpresa(
   banco: Banco,
   empresaId: string,
-  opcoes: { status: readonly StatusPedido[]; limite: number; antesDe?: string | undefined; intervalo?: IntervaloDePedidos | undefined },
+  opcoes: { status: readonly StatusPedido[]; limite: number; antesDe?: string | undefined; intervalo?: IntervaloDePedidos | undefined; incluirCompraRapida?: boolean | undefined },
 ): Promise<PedidoDaEmpresaRegistro[]> {
-  const filtros = [eq(pedidos.empresaId, empresaId), ...filtrosDoIntervalo(opcoes.intervalo)];
+  const filtros = [eq(pedidos.empresaId, empresaId), ...filtrosDoIntervalo(opcoes.intervalo), ...filtroDaOrigem(opcoes.incluirCompraRapida)];
   if (opcoes.status.length > 0) filtros.push(inArray(pedidos.status, [...opcoes.status]));
   if (opcoes.antesDe) filtros.push(lt(pedidos.id, opcoes.antesDe));
 
@@ -324,6 +333,8 @@ export async function listarPedidosDaEmpresa(
       numero: pedidos.numero,
       status: pedidos.status,
       modalidade: pedidos.modalidade,
+      origem: pedidos.origem,
+      pagamentoConfirmadoEm: pedidos.pagamentoConfirmadoEm,
       conversaId: pedidos.conversaId,
       subtotalCentavos: pedidos.subtotalCentavos,
       freteFinalCentavos: pedidos.freteFinalCentavos,
@@ -353,6 +364,11 @@ export async function buscarFusoDaEmpresa(banco: Banco, empresaId: string): Prom
   return linha?.fusoHorario ?? null;
 }
 
+// Sem o pedido explícito do cliente, só os pedidos da conversa (o APK em uso não conhece a Compra Rápida).
+function filtroDaOrigem(incluirCompraRapida: boolean | undefined) {
+  return incluirCompraRapida ? [] : [eq(pedidos.origem, "conversa")];
+}
+
 /** Período pela CRIAÇÃO do pedido: `de ≤ criado_em < ate` (limite ausente = sem limite daquele lado). */
 function filtrosDoIntervalo(intervalo: IntervaloDePedidos | undefined) {
   return [...(intervalo?.de ? [gte(pedidos.criadoEm, intervalo.de)] : []), ...(intervalo?.ate ? [lt(pedidos.criadoEm, intervalo.ate)] : [])];
@@ -362,11 +378,16 @@ function filtrosDoIntervalo(intervalo: IntervaloDePedidos | undefined) {
  * Quantos pedidos a empresa tem em cada STATUS no período — uma consulta agrupada, independente da
  * página e do filtro de status que a tela está mostrando.
  */
-export async function contarPedidosDaEmpresaPorStatus(banco: Banco, empresaId: string, intervalo?: IntervaloDePedidos): Promise<Partial<Record<StatusPedido, number>>> {
+export async function contarPedidosDaEmpresaPorStatus(
+  banco: Banco,
+  empresaId: string,
+  intervalo?: IntervaloDePedidos,
+  incluirCompraRapida?: boolean,
+): Promise<Partial<Record<StatusPedido, number>>> {
   const linhas = await banco
     .select({ status: pedidos.status, total: sql<number>`count(*)::int` })
     .from(pedidos)
-    .where(and(eq(pedidos.empresaId, empresaId), ...filtrosDoIntervalo(intervalo)))
+    .where(and(eq(pedidos.empresaId, empresaId), ...filtrosDoIntervalo(intervalo), ...filtroDaOrigem(incluirCompraRapida)))
     .groupBy(pedidos.status);
   return Object.fromEntries(linhas.map((linha) => [linha.status, linha.total]));
 }
@@ -380,13 +401,29 @@ export type ResultadoAlteracaoStatus = { tipo: "alterado"; pedido: PedidoRegistr
  */
 export async function alterarStatusPedido(
   banco: Banco,
-  dados: { pedidoId: string; empresaId: string; statusEsperado: StatusPedido; novoStatus: StatusPedido; motivo: string | null; operadorUsuarioId: string },
+  dados: {
+    pedidoId: string;
+    empresaId: string;
+    statusEsperado: StatusPedido;
+    novoStatus: StatusPedido;
+    motivo: string | null;
+    operadorUsuarioId: string;
+    // Compra Rápida entregue: só com o pagamento JÁ confirmado no banco (sem janela entre conferir e gravar).
+    exigirPagamentoConfirmado?: boolean;
+  },
 ): Promise<ResultadoAlteracaoStatus> {
   return banco.transaction(async (transacao) => {
     const [atualizado] = await transacao
       .update(pedidos)
       .set({ status: dados.novoStatus, motivoCancelamento: dados.motivo })
-      .where(and(eq(pedidos.id, dados.pedidoId), eq(pedidos.empresaId, dados.empresaId), eq(pedidos.status, dados.statusEsperado)))
+      .where(
+        and(
+          eq(pedidos.id, dados.pedidoId),
+          eq(pedidos.empresaId, dados.empresaId),
+          eq(pedidos.status, dados.statusEsperado),
+          ...(dados.exigirPagamentoConfirmado ? [isNotNull(pedidos.pagamentoConfirmadoEm)] : []),
+        ),
+      )
       .returning();
 
     if (!atualizado) {

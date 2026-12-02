@@ -11,9 +11,19 @@ import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { ehSessaoAnonima } from "../../autenticacao/lib/sessao-anonima.js";
 import { expiracaoDoVisitante, situacaoDoVisitante } from "../lib/situacao-visitante.js";
 import { buscarVisitanteDoUsuario, inserirIdentidadeVisitante } from "../repositorios/repositorio-visitantes.js";
+import { buscarEmpresaPublicaPorIdentidade } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
+import { compraRapidaDisponivel } from "../../pedidos/casos-de-uso/compra-rapida.js";
+import type { PixDireto } from "../../pedidos/lib/pix-direto.js";
 
 // Visitantes novos por IP: cada um é uma conta temporária. O IP entra na chave só como hash.
 const LIMITE_VISITANTES_POR_IP = { janelaSegundos: 3600, maximo: 10 };
+
+/*
+ * COMPRA RÁPIDA: no balcão, muita gente compra pela MESMA rede (Wi-Fi da loja, operadora com IP
+ * compartilhado). O visitante que nasce para comprar numa empresa com a Compra Rápida disponível conta
+ * num limite próprio, por IP E empresa, mais folgado — sem afrouxar o limite geral do Link do Jaa.
+ */
+const LIMITE_VISITANTES_COMPRA_RAPIDA_POR_IP = { janelaSegundos: 3600, maximo: 120 };
 
 const respostaAnonimaSchema = z.object({ user: z.object({ id: z.string().min(1) }) });
 
@@ -29,7 +39,7 @@ function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
  * O Jaa só acrescenta a identidade visitante (pessoal, com @usuario técnico e a marca de visitante) e
  * o limite por IP. Token e ids técnicos nunca vão para o corpo da resposta.
  */
-export function registrarRotasVisitantes(servidor: FastifyInstance, { banco, autenticacao }: { banco: Banco; autenticacao: Autenticacao }) {
+export function registrarRotasVisitantes(servidor: FastifyInstance, { banco, autenticacao, pixDireto }: { banco: Banco; autenticacao: Autenticacao; pixDireto: PixDireto }) {
   servidor.post("/visitantes", async (requisicao, resposta) => {
     const entrada = criarVisitanteEntradaSchema.safeParse(requisicao.body ?? {});
     if (!entrada.success) {
@@ -55,7 +65,11 @@ export function registrarRotasVisitantes(servidor: FastifyInstance, { banco, aut
       cabecalhos.delete("cookie");
     }
 
-    const limite = await consumirLimiteDeUso(banco, `visitante-ip:${createHash("sha256").update(requisicao.ip).digest("hex")}`, LIMITE_VISITANTES_POR_IP);
+    const ip = createHash("sha256").update(requisicao.ip).digest("hex");
+    const empresaDaCompra = await empresaComCompraRapida(banco, pixDireto, entrada.data.compraRapidaEmpresaIdentidadeId);
+    const limite = empresaDaCompra
+      ? await consumirLimiteDeUso(banco, `visitante-compra-rapida:${ip}:${empresaDaCompra}`, LIMITE_VISITANTES_COMPRA_RAPIDA_POR_IP)
+      : await consumirLimiteDeUso(banco, `visitante-ip:${ip}`, LIMITE_VISITANTES_POR_IP);
     if (!limite.permitido) {
       return resposta
         .header("retry-after", String(limite.tenteNovamenteEmSegundos))
@@ -84,4 +98,11 @@ export function registrarRotasVisitantes(servidor: FastifyInstance, { banco, aut
     const criado: VisitanteAtual = { identidadeId: visitante.identidadeId, nomeExibicao: visitante.nomeExibicao, expiraEm: expiracaoDoVisitante(visitante).toISOString() };
     return resposta.code(201).send(criado);
   });
+}
+
+// Empresa (id interno) da Compra Rápida pedida, se ela estiver disponível AGORA; senão vale o limite geral.
+async function empresaComCompraRapida(banco: Banco, pixDireto: PixDireto, empresaIdentidadeId: string | undefined): Promise<string | null> {
+  if (!empresaIdentidadeId) return null;
+  const empresa = await buscarEmpresaPublicaPorIdentidade(banco, empresaIdentidadeId);
+  return empresa && (await compraRapidaDisponivel(banco, pixDireto, empresa.empresaId)) ? empresa.empresaId : null;
 }

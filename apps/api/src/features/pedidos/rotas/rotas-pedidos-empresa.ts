@@ -89,6 +89,8 @@ export function registrarRotasPedidosEmpresa(
         return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
       case "entregador-nao-atribuido":
         return responder(resposta, 409, { codigo: "ENTREGADOR_NAO_ATRIBUIDO", mensagem: "Escolha um entregador antes de iniciar a entrega." });
+      case "pagamento-nao-confirmado":
+        return responder(resposta, 409, { codigo: "PAGAMENTO_NAO_CONFIRMADO", mensagem: "Confirme o pagamento antes de entregar o pedido." });
       case "transicao-invalida":
         return responder(resposta, 409, {
           codigo: "TRANSICAO_PEDIDO_INVALIDA",

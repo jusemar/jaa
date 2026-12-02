@@ -43,7 +43,7 @@ export function AreaProdutos({
   nomeEmpresa: string;
   // Vocabulário (Alimentação diz "Cardápio") e capacidades da empresa — só apresentação; a API confere.
   segmento?: SegmentoEmpresa | null;
-  recursos?: { opcoes: boolean; programacaoSemanal: boolean };
+  recursos?: { opcoes: boolean; programacaoSemanal: boolean; compraRapida?: boolean };
 }) {
   const vitrine = rotuloDoCatalogo(segmento);
   const [tela, setTela] = useState<Tela>({ nome: "lista" });

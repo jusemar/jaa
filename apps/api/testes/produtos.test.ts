@@ -99,6 +99,8 @@ describe("proprietário administra produtos", () => {
       "atualizadoEm",
       "categoriaId",
       "categoriaNome",
+      // Oferecido na Compra Rápida (0082); falso por padrão.
+      "compraRapida",
       "criadoEm",
       "descricao",
       "disponibilidade",

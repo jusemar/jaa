@@ -38,6 +38,8 @@ import {
 } from "./features/pedidos/lib/eventos-pedidos.js";
 import { registrarRotasPedidos } from "./features/pedidos/rotas/rotas-pedidos.js";
 import { registrarRotasPedidosEmpresa } from "./features/pedidos/rotas/rotas-pedidos-empresa.js";
+import { registrarRotasCompraRapida } from "./features/pedidos/rotas/rotas-compra-rapida.js";
+import { pixDiretoIndisponivel, type PixDireto } from "./features/pedidos/lib/pix-direto.js";
 import { registrarRotasCategorias } from "./features/produtos/rotas/rotas-categorias.js";
 import { registrarRotasPersonalizacao } from "./features/produtos/rotas/rotas-personalizacao.js";
 import { registrarRotasVisitantes } from "./features/visitantes/rotas/rotas-visitantes.js";
@@ -93,6 +95,8 @@ interface DependenciasAplicacao {
   maximoEmpresasCriadasPorConta?: number;
   // Atividade HTTP que as rotinas periódicas usam para deixar o banco dormir quando ninguém usa o Jaaa.
   atividade?: RegistroAtividade;
+  // Fronteira com o Pix direto (Compra Rápida). Padrão: indisponível — a Compra Rápida fica fechada.
+  pixDireto?: PixDireto;
   logger: FastifyServerOptions["logger"];
 }
 
@@ -110,6 +114,7 @@ export async function criarAplicacao({
   armazenamentoPrivado = armazenamentoPrivadoIndisponivel,
   maximoEmpresasCriadasPorConta = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
   atividade,
+  pixDireto = pixDiretoIndisponivel,
   logger,
 }: DependenciasAplicacao) {
   // Fotos OFICIAIS do Jaaa (ex.: avatar do Suporte) vêm com o projeto e são servidas por esta API.
@@ -189,7 +194,7 @@ export async function criarAplicacao({
   });
   registrarRotaTesteProtegido(servidor, autenticacao);
   registrarRotasUsuarios(servidor, { banco, autenticacao, armazenamento });
-  registrarRotasVisitantes(servidor, { banco, autenticacao });
+  registrarRotasVisitantes(servidor, { banco, autenticacao, pixDireto });
   registrarRotasIdentidades(servidor, { banco, autenticacao, armazenamento });
   registrarRotasEmpresas(servidor, { banco, autenticacao, maximoEmpresasCriadasPorConta });
   registrarRotasFuncionamento(servidor, { banco, autenticacao });
@@ -231,6 +236,7 @@ export async function criarAplicacao({
     eventosPedidos,
     eventosEntregas,
   });
+  registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto, armazenamento });
   registrarRotasEntregas(servidor, {
     banco,
     autenticacao,

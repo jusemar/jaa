@@ -1,6 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import {
   alterarDisponibilidadeProdutoEntradaSchema,
+  alterarCompraRapidaProdutoEntradaSchema,
   atualizarProdutoEntradaSchema,
   consultaProdutosSchema,
   criarProdutoEntradaSchema,
@@ -22,6 +23,7 @@ import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import {
   alterarDisponibilidadeProduto,
+  alterarCompraRapidaProduto,
   atualizarProduto,
   autorizarImagemProduto,
   criarProduto,
@@ -112,6 +114,23 @@ export function registrarRotasProdutosAdministracao(
 
     const { empresaId, produtoId } = parametros.data;
     const resultado = await atualizarProduto(banco, usuarioId, empresaId, produtoId, entrada.data);
+    if (resultado.tipo !== "atualizado") return responderNaoEncontrado(resposta, resultado.tipo);
+    return serializarProduto(resultado.produto, urlPublica);
+  });
+
+  servidor.put("/empresas/:empresaId/produtos/:produtoId/compra-rapida", { preHandler }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosProdutoSchema.safeParse(requisicao.params);
+    const entrada = alterarCompraRapidaProdutoEntradaSchema.safeParse(requisicao.body);
+    if (!parametros.success) return responderDadosInvalidos(resposta, "Produto inválido.");
+    if (!entrada.success) return responderDadosInvalidos(resposta, entrada.error.issues[0]?.message);
+
+    const { empresaId, produtoId } = parametros.data;
+    const resultado = await alterarCompraRapidaProduto(banco, usuarioId, empresaId, produtoId, entrada.data.ativa);
+    if (resultado.tipo === "produto-exige-escolhas") {
+      const erro: ErroApi = { codigo: "PRODUTO_EXIGE_ESCOLHAS", mensagem: "Este produto exige escolher opções e não pode entrar na compra rápida." };
+      return resposta.code(409).send(erro);
+    }
     if (resultado.tipo !== "atualizado") return responderNaoEncontrado(resposta, resultado.tipo);
     return serializarProduto(resultado.produto, urlPublica);
   });

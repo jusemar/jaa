@@ -1,6 +1,6 @@
 "use client";
 
-import { EVENTO_PEDIDO_NOVO, EVENTO_PEDIDO_STATUS_ATUALIZADO, EVENTO_SAIDA_ATUALIZADA, entregadorPodeReceberAtribuicao, eventoSaidaAtualizadaSchema, type EntregaDoPedido, type EntregadorDaEmpresa, type ListaPedidosEmpresa as PaginaDaLista, type Pedido, type SaidaEntrega } from "@jaa/contratos";
+import { EVENTO_PEDIDO_NOVO, EVENTO_PEDIDO_STATUS_ATUALIZADO, EVENTO_SAIDA_ATUALIZADA, entregadorPodeReceberAtribuicao, eventoSaidaAtualizadaSchema, formatarNumeroCompraRapida, type EntregaDoPedido, type EntregadorDaEmpresa, type ListaPedidosEmpresa as PaginaDaLista, type Pedido, type SaidaEntrega } from "@jaa/contratos";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { Carregando } from "@/components/ui/primitivos";
@@ -10,7 +10,7 @@ import { atribuirEntrega, listarEntregadores, listarSaidasDaEmpresa, obterEntreg
 import { obterClienteRealtime } from "@/lib/realtime/cliente-realtime";
 import type { ResultadoApi } from "@/lib/api";
 import { useStatusPedido } from "../hooks/use-status-pedido";
-import { avancarStatusPedido, cancelarPedido, listarPedidosDaEmpresa, obterPedidoDaEmpresa } from "../lib/api-pedidos";
+import { avancarStatusPedido, cancelarPedido, confirmarPagamentoPedido, listarPedidosDaEmpresa, obterPedidoDaEmpresa } from "../lib/api-pedidos";
 import { criarSincroniaDaEntrega } from "../lib/sincronia-entrega";
 import { CONSULTA_INICIAL, PEDIDOS_POR_PAGINA, cursorDaPagina, dataDeHojeNoCampo, irParaAnterior, irParaProxima, paginaAtual, paginaFicouVazia, parametrosDoPeriodo, problemaDoPeriodo, resumoDaPagina, trocarFiltro, trocarPeriodo, type ConsultaPedidos } from "../lib/paginacao-pedidos";
 import { AcoesPedidoEmpresa } from "./acoes-pedido-empresa";
@@ -154,7 +154,16 @@ export function AreaPedidosEmpresa({
   useStatusPedido(
     useCallback(
       (evento) => {
-        setLista((atual) => (atual ? { ...atual, pedidos: atual.pedidos.map((pedido) => (pedido.id === evento.pedido.id ? { ...pedido, status: evento.pedido.status } : pedido)) } : atual));
+        setLista((atual) =>
+          atual
+            ? {
+                ...atual,
+                pedidos: atual.pedidos.map((pedido) =>
+                  pedido.id === evento.pedido.id ? { ...pedido, status: evento.pedido.status, pagamentoConfirmadoEm: evento.pedido.pagamentoConfirmadoEm ?? pedido.pagamentoConfirmadoEm ?? null } : pedido,
+                ),
+              }
+            : atual,
+        );
         // O detalhe (incluindo a timeline) é relido do servidor, nunca remendado pelo evento.
         if (abertoId === evento.pedido.id) {
           void obterPedidoDaEmpresa(empresaId, evento.pedido.id).then((resultado) => {
@@ -283,7 +292,8 @@ export function AreaPedidosEmpresa({
             <IconeVoltar className="h-4 w-4" />
             Voltar para pedidos
           </button>
-          {aoAbrirConversa && (
+          {/* Compra Rápida não nasce de conversa (e o cliente pode ser visitante): nada de "Conversar". */}
+          {aoAbrirConversa && aberto.origem !== "compra_rapida" && (
             <button
               type="button"
               data-conversar-com-cliente={aberto.cliente.nomeUsuario}
@@ -297,7 +307,7 @@ export function AreaPedidosEmpresa({
           </div>
           <DetalhePedido
             pedido={aberto}
-            titulo={`Pedido #${aberto.numero} — ${aberto.cliente.nomeExibicao}`}
+            titulo={aberto.origem === "compra_rapida" ? `Pedido ${formatarNumeroCompraRapida(aberto.numero)} — Compra rápida` : `Pedido #${aberto.numero} — ${aberto.cliente.nomeExibicao}`}
             acoes={
               <>
                 {/* Retirada: o cliente vem buscar — não há entregador para atribuir. */}
@@ -317,6 +327,7 @@ export function AreaPedidosEmpresa({
                   ocupado={ocupado}
                   aoAvancar={() => void operar(() => avancarStatusPedido(empresaId, aberto.id, aberto.status))}
                   aoCancelar={(motivo) => void operar(() => cancelarPedido(empresaId, aberto.id, aberto.status, motivo))}
+                  aoConfirmarPagamento={() => void operar(() => confirmarPagamentoPedido(empresaId, aberto.id))}
                 />
               </>
             }

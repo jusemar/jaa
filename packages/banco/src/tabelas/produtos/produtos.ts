@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { empresas } from "../empresas/empresas.js";
 import { categoriasProduto } from "./categorias-produto.js";
 
@@ -33,6 +33,12 @@ export const produtos = pgTable(
     // CHAVE do objeto no armazenamento de arquivos (nunca uma URL completa): o endereço público é
     // montado pela API, então trocar de provedor não invalida o que já está gravado.
     imagemChave: text(),
+    /*
+     * Oferecido na COMPRA RÁPIDA (0082)? Escolha da empresa, produto a produto, sobre o MESMO cadastro
+     * (sem cópia de preço, imagem ou categoria). Só vale com o produto disponível e sem escolha
+     * obrigatória de opções — conferido na leitura e de novo na criação do pedido.
+     */
+    compraRapida: boolean().notNull().default(false),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp({ withTimezone: true })
       .notNull()
@@ -60,6 +66,8 @@ export const produtos = pgTable(
     index("produtos_descricao_busca_trgm").using("gin", sql`jaa_normalizar(${tabela.descricao}) gin_trgm_ops`).where(sql`${tabela.disponibilidade} = 'disponivel' and ${tabela.descricao} is not null`),
     // Produtos de uma categoria encontrada pelo nome.
     index("produtos_categoria_disponiveis_idx").on(tabela.empresaId, tabela.categoriaId).where(sql`${tabela.disponibilidade} = 'disponivel' and ${tabela.categoriaId} is not null`),
+    // Lista pública da Compra Rápida: só o que está marcado E à venda (índice parcial, pequeno).
+    index("produtos_compra_rapida_idx").on(tabela.empresaId, tabela.criadoEm).where(sql`${tabela.compraRapida} and ${tabela.disponibilidade} = 'disponivel'`),
     // Alvo da FK composta dos itens de pedido: o produto do item é da mesma empresa do pedido.
     uniqueIndex("produtos_empresa_id_id_unico").on(tabela.empresaId, tabela.id),
     // Mantidos em sincronia com os schemas de @jaa/contratos (produtos/produto.ts).

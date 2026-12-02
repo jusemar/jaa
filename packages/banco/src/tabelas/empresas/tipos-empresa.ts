@@ -3,7 +3,7 @@ import { boolean, check, index, pgEnum, pgTable, primaryKey, smallint, text, tim
 
 // Mantidos em sincronia com SEGMENTOS_EMPRESA e CAPACIDADES_EMPRESA em @jaa/contratos.
 export const segmentoEmpresa = pgEnum("segmento_empresa", ["alimentacao", "comercio", "servicos"]);
-export const capacidadeEmpresa = pgEnum("capacidade_empresa", ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"]);
+export const capacidadeEmpresa = pgEnum("capacidade_empresa", ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "compra_rapida", "agenda", "equipe"]);
 
 /**
  * TIPO DE EMPRESA (Pizzaria, Salão de beleza…): DADO de produto semeado pela migration 0070, com ids

@@ -144,6 +144,9 @@ describe("lista de pedidos da empresa", () => {
       "id",
       "modalidade",
       "numero",
+      // Compra Rápida (0082): origem e o fato do pagamento confirmado (null fora dela).
+      "origem",
+      "pagamentoConfirmadoEm",
       "quantidadeItens",
       "status",
       "subtotalCentavos",

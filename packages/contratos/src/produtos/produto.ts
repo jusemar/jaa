@@ -88,6 +88,11 @@ export const alterarDisponibilidadeProdutoEntradaSchema = z.object({
 
 export type AlterarDisponibilidadeProdutoEntrada = z.input<typeof alterarDisponibilidadeProdutoEntradaSchema>;
 
+// Oferecer (ou não) o produto na COMPRA RÁPIDA: operação própria, só com a capacidade `compra_rapida`.
+export const alterarCompraRapidaProdutoEntradaSchema = z.object({ ativa: z.boolean() }).strict();
+
+export type AlterarCompraRapidaProdutoEntrada = z.input<typeof alterarCompraRapidaProdutoEntradaSchema>;
+
 // Visão ADMINISTRATIVA (membros autorizados da empresa). A futura visão pública terá contrato próprio.
 export const produtoSchema = z.object({
   id: z.uuid(),
@@ -100,6 +105,8 @@ export const produtoSchema = z.object({
   categoriaNome: z.string().nullable(),
   // Endereço público montado pela API a partir da chave gravada; null = produto sem imagem.
   imagemUrl: z.url().nullable(),
+  // Oferecido na Compra Rápida (0082). Opcional: campo novo, ignorado por clientes antigos.
+  compraRapida: z.boolean().optional(),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });

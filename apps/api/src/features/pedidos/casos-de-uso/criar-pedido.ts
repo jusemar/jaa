@@ -205,11 +205,8 @@ export async function criarPedido(
      * - EMPRESA: "pedido novo", que alimenta a área de Pedidos, o contador dela e o som de pedido.
      */
     eventosPedidos.publicar({ tipo: "pedido-criado", empresaIdentidadeId: empresa.identidadeId, pedidoId });
-    const card = await buscarMensagemNaConversa(
-      banco,
-      entrada.conversaId,
-      mensagemId,
-    );
+    // O pedido da conversa sempre tem card (a inserção o cria na mesma transação).
+    const card = mensagemId ? await buscarMensagemNaConversa(banco, entrada.conversaId, mensagemId) : null;
     if (card)
       eventosMensagens.publicar({
         tipo: "mensagem-criada",

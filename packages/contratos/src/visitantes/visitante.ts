@@ -29,6 +29,12 @@ export const NOME_PADRAO_VISITANTE = "Visitante";
 export const criarVisitanteEntradaSchema = z.strictObject({
   // Opcional: só para quem recebe saber com quem fala. Não é cadastro.
   nomeExibicao: nomeExibicaoSchema.optional(),
+  /*
+   * COMPRA RÁPIDA: a sessão nasce para comprar NESTA empresa (identidade pública). Só muda a conta do
+   * limite por IP — no balcão muita gente compra pela mesma rede —, e só vale se a empresa tiver a Compra
+   * Rápida disponível; não dá permissão nenhuma além da compra.
+   */
+  compraRapidaEmpresaIdentidadeId: z.uuid().optional(),
 });
 
 export type CriarVisitanteEntrada = z.input<typeof criarVisitanteEntradaSchema>;

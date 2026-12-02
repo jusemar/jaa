@@ -1,28 +1,46 @@
 "use client";
 
-import { MOTIVOS_CANCELAMENTO_SUGERIDOS, MOTIVO_CANCELAMENTO_TAMANHO_MAXIMO, podeCancelarPedido, rotuloAcaoAvancar, type Pedido } from "@jaa/contratos";
+import {
+  MOTIVOS_CANCELAMENTO_COMPRA_RAPIDA,
+  MOTIVOS_CANCELAMENTO_SUGERIDOS,
+  MOTIVO_CANCELAMENTO_TAMANHO_MAXIMO,
+  podeCancelarPedido,
+  rotuloAcaoAvancar,
+  situacaoCompraRapida,
+  type Pedido,
+} from "@jaa/contratos";
 import { useState } from "react";
 
 /**
  * Ações operacionais do pedido: só a PRÓXIMA ação válida (nunca sete botões de status) e, enquanto
  * fizer sentido, o cancelamento — que exige confirmação explícita e um motivo curto.
+ *
+ * COMPRA RÁPIDA: primeiro "Confirmar pagamento" (só depois de ver o Pix na conta, com confirmação
+ * explícita), depois "Entregar pedido". Entregar sem o pagamento confirmado nem aparece.
  */
 export function AcoesPedidoEmpresa({
   pedido,
   ocupado,
   aoAvancar,
   aoCancelar,
+  aoConfirmarPagamento,
 }: {
   pedido: Pedido;
   ocupado: boolean;
   aoAvancar: () => void;
   aoCancelar: (motivo: string) => void;
+  aoConfirmarPagamento?: (() => void) | undefined;
 }) {
+  const compraRapida = pedido.origem === "compra_rapida";
+  const motivos: readonly string[] = compraRapida ? MOTIVOS_CANCELAMENTO_COMPRA_RAPIDA : MOTIVOS_CANCELAMENTO_SUGERIDOS;
   const [cancelando, setCancelando] = useState(false);
-  const [motivo, setMotivo] = useState<string>(MOTIVOS_CANCELAMENTO_SUGERIDOS[0]);
+  const [confirmandoPagamento, setConfirmandoPagamento] = useState(false);
+  const [motivo, setMotivo] = useState<string>(motivos[0] ?? "");
   const [outroMotivo, setOutroMotivo] = useState("");
+  const aguardandoPagamento = compraRapida && situacaoCompraRapida(pedido) === "aguardando_pagamento";
   // Na retirada a própria empresa marca "retirado"; na entrega, "pronto" segue pelo entregador.
-  const rotuloAvancar = rotuloAcaoAvancar(pedido.status, pedido.modalidade);
+  // Na Compra Rápida, entregar só existe depois do pagamento confirmado.
+  const rotuloAvancar = aguardandoPagamento ? null : rotuloAcaoAvancar(pedido.status, pedido.modalidade, pedido.origem);
   const motivoEscolhido = (motivo === "Outro motivo" ? outroMotivo : motivo).trim();
 
   if (!rotuloAvancar && !podeCancelarPedido(pedido.status)) {
@@ -36,6 +54,11 @@ export function AcoesPedidoEmpresa({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
+        {aguardandoPagamento && aoConfirmarPagamento && !confirmandoPagamento && (
+          <button type="button" data-confirmar-pagamento disabled={ocupado} onClick={() => setConfirmandoPagamento(true)} className="rounded bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50">
+            Confirmar pagamento
+          </button>
+        )}
         {rotuloAvancar && (
           <button type="button" data-avancar-pedido disabled={ocupado} onClick={aoAvancar} className="rounded bg-marca px-3 py-1.5 text-sm text-white disabled:opacity-50">
             {rotuloAvancar}
@@ -48,6 +71,30 @@ export function AcoesPedidoEmpresa({
         )}
       </div>
 
+      {/* Confirmar o pagamento é um FATO que não se desfaz: pede a conferência no banco antes. */}
+      {confirmandoPagamento && aoConfirmarPagamento && (
+        <div role="group" aria-label="Confirmar pagamento" className="flex flex-col gap-2 rounded-jaa border border-marca/40 bg-marca-suave/40 p-2 text-sm">
+          <p>Você já viu este Pix na conta do estabelecimento? A confirmação não pode ser desfeita.</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              data-confirmar-pagamento-definitivo
+              disabled={ocupado}
+              onClick={() => {
+                aoConfirmarPagamento();
+                setConfirmandoPagamento(false);
+              }}
+              className="rounded-jaa-compacto bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50"
+            >
+              Sim, o pagamento entrou
+            </button>
+            <button type="button" onClick={() => setConfirmandoPagamento(false)} className="rounded-jaa border px-3 py-1.5 text-sm">
+              Ainda não
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Cancelar não acontece por um clique: exige motivo e confirmação. */}
       {cancelando && (
         <div role="group" aria-label="Cancelar pedido" className="flex flex-col gap-2 rounded-jaa border border-perigo/40 bg-perigo/5 p-2 text-sm">
@@ -55,7 +102,7 @@ export function AcoesPedidoEmpresa({
           <label className="flex flex-col gap-1 text-xs">
             Motivo
             <select name="motivoCancelamento" value={motivo} onChange={(evento) => setMotivo(evento.target.value)} className="rounded-jaa border border-borda px-2 py-1 text-sm">
-              {[...MOTIVOS_CANCELAMENTO_SUGERIDOS, "Outro motivo"].map((opcao) => (
+              {[...motivos, "Outro motivo"].map((opcao) => (
                 <option key={opcao} value={opcao}>
                   {opcao}
                 </option>
