@@ -9,13 +9,12 @@ import {
 import { fluxoStatusPedido, montarTimelinePedido, proximoStatusPedido, rotuloAcaoAvancar } from "./status-pedido.ts";
 
 describe("Compra Rápida: capacidade", () => {
-  it("exige retirada (e, por ela, pedidos e catálogo); não traz entrega", () => {
-    assert.deepEqual(comDependencias(["compra_rapida"]), ["catalogo", "pedidos", "retirada", "compra_rapida"]);
+  it("independe da retirada: traz só pedidos e catálogo, sem entrega nem retirada", () => {
+    assert.deepEqual(comDependencias(["compra_rapida"]), ["catalogo", "pedidos", "compra_rapida"]);
   });
 
-  it("desligar a retirada com a Compra Rápida ligada fica bloqueado por ela", () => {
-    const plano = planejarDesativacao(["catalogo", "pedidos", "retirada", "compra_rapida"], "retirada");
-    assert.deepEqual(plano.bloqueadaPor, ["compra_rapida"]);
+  it("desligar a retirada com a Compra Rápida ligada é livre: os pedidos seguem por ela", () => {
+    assert.deepEqual(planejarDesativacao(["catalogo", "pedidos", "retirada", "compra_rapida"], "retirada"), { saem: ["retirada"], bloqueadaPor: [] });
   });
 });
 

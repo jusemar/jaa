@@ -15,6 +15,9 @@ describe("recursos da empresa para o cliente", () => {
   it("catálogo só de vitrine (sem pedidos): sem carrinho; pedidos sem catálogo não vira carrinho", () => {
     assert.equal(recursosDaEmpresaParaCliente(["catalogo"], "comercio").pedidos, false);
     assert.equal(recursosDaEmpresaParaCliente(["pedidos"], "comercio").pedidos, false);
+    // Só Compra Rápida: a conversa mostra o catálogo, mas sem carrinho (o pedido é só pelo balcão).
+    assert.deepEqual(recursosDaEmpresaParaCliente(["catalogo", "pedidos", "compra_rapida"], "alimentacao"), { segmento: "alimentacao", catalogo: true, pedidos: false, apresentacao: "cardapio" });
+    assert.equal(recursosDaEmpresaParaCliente(["catalogo", "pedidos", "retirada", "compra_rapida"], "alimentacao").pedidos, true);
   });
   it("empresa antiga sem tipo continua com o cardápio; comércio usa produtos; o contrato é estrito", () => {
     assert.equal(recursosDaEmpresaParaCliente(["catalogo"], null).apresentacao, "cardapio");

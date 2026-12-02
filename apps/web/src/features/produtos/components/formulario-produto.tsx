@@ -233,7 +233,7 @@ export function FormularioProduto({
               empresaId={empresaId}
               produto={produto}
               // Escolha obrigatória de opções impede a Compra Rápida (lá comprar é só a quantidade).
-              exigeEscolhas={grupos.some(grupoObrigatorio)}
+              temMontagem={grupos.length > 0}
             />
           )}
 
@@ -294,9 +294,9 @@ export function FormularioProduto({
 
 /*
  * COMPRA RÁPIDA do produto: a empresa escolhe o que oferece no balcão pelo link. Grava na hora, como a
- * imagem — não depende de "Salvar produto". O servidor confere de novo a regra das opções obrigatórias.
+ * imagem — não depende de "Salvar produto". O servidor confere de novo a regra: produto com montagem não entra.
  */
-function CompraRapidaDoProduto({ empresaId, produto, exigeEscolhas }: { empresaId: string; produto: Produto; exigeEscolhas: boolean }) {
+function CompraRapidaDoProduto({ empresaId, produto, temMontagem }: { empresaId: string; produto: Produto; temMontagem: boolean }) {
   const [ativa, setAtiva] = useState(produto.compraRapida ?? false);
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -317,13 +317,13 @@ function CompraRapidaDoProduto({ empresaId, produto, exigeEscolhas }: { empresaI
           rotulo="Oferecer na compra rápida"
           somenteControle
           ligado={ativa}
-          disabled={ocupado || (!ativa && exigeEscolhas)}
+          disabled={ocupado || (!ativa && temMontagem)}
           aoMudar={(nova) => void alternar(nova)}
         />
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-conteudo-suave">
-        {exigeEscolhas
-          ? "Este produto exige escolher opções e por isso não entra na compra rápida."
+        {temMontagem
+          ? "Este produto tem opções ou montagem e por isso não entra na compra rápida."
           : ativa
             ? "Aparece no link e no QR Code do balcão: o cliente escolhe a quantidade, paga com Pix e retira."
             : "Fora da compra rápida. Ligue para oferecer no link e no QR Code do balcão."}

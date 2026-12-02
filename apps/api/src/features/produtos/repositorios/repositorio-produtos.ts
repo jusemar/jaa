@@ -91,13 +91,14 @@ export async function listarProdutosDisponiveisPorIds(banco: Banco, empresaId: s
 
 /*
  * COMPRA RÁPIDA: comprar é só escolher a quantidade. Entra o produto que a empresa marcou, que está à
- * venda e que NÃO exige escolher opções (grupo com mínimo ≥ 1). Opções opcionais não impedem: o produto
- * sai como cadastrado, sem adicionais. A mesma regra vale na página e na criação do pedido.
+ * venda e que NÃO tem montagem — nenhum grupo de opções, obrigatório ou não (tamanho, sabor, adicionais,
+ * "monte o seu"). A mesma regra vale na marcação, na página e na criação do pedido: produto que ganhar um
+ * grupo depois de marcado simplesmente deixa de aparecer.
  */
-const semEscolhaObrigatoria = sql`not exists (select 1 from ${gruposOpcoesProduto} where ${gruposOpcoesProduto.produtoId} = ${produtos.id} and ${gruposOpcoesProduto.minimoEscolhas} > 0)`;
+const semMontagem = sql`not exists (select 1 from ${gruposOpcoesProduto} where ${gruposOpcoesProduto.produtoId} = ${produtos.id})`;
 
 const vendavelNaCompraRapida = (empresaId: string) =>
-  and(eq(produtos.empresaId, empresaId), eq(produtos.compraRapida, true), eq(produtos.disponibilidade, "disponivel"), semEscolhaObrigatoria);
+  and(eq(produtos.empresaId, empresaId), eq(produtos.compraRapida, true), eq(produtos.disponibilidade, "disponivel"), semMontagem);
 
 export async function listarProdutosCompraRapida(banco: Banco, empresaId: string): Promise<ProdutoRegistro[]> {
   return banco.select().from(produtos).where(vendavelNaCompraRapida(empresaId)).orderBy(asc(produtos.criadoEm), asc(produtos.id));
@@ -109,11 +110,11 @@ export async function listarProdutosCompraRapidaPorIds(banco: Banco, empresaId: 
   return banco.select().from(produtos).where(and(vendavelNaCompraRapida(empresaId), inArray(produtos.id, produtoIds)));
 }
 
-export async function produtoExigeEscolhas(banco: Banco, empresaId: string, produtoId: string): Promise<boolean> {
+export async function produtoTemMontagem(banco: Banco, empresaId: string, produtoId: string): Promise<boolean> {
   const [linha] = await banco
     .select({ total: count() })
     .from(gruposOpcoesProduto)
-    .where(and(eq(gruposOpcoesProduto.empresaId, empresaId), eq(gruposOpcoesProduto.produtoId, produtoId), sql`${gruposOpcoesProduto.minimoEscolhas} > 0`));
+    .where(and(eq(gruposOpcoesProduto.empresaId, empresaId), eq(gruposOpcoesProduto.produtoId, produtoId)));
   return (linha?.total ?? 0) > 0;
 }
 

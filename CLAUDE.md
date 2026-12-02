@@ -7,8 +7,8 @@ Fonte de verdade arquitetural e operacional do Jaa. Em conflito com código anti
 Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, não um marketplace com chat anexado. Prioridade: confiabilidade da comunicação primeiro, evolução sem reescrita depois.
 
 - Implementados: Fase 1 (mensageria) e a Fase 2 até a Busca Unificada (lista em `docs/produto-e-roadmap.md`, "Estado atual").
-- **Compra Rápida** (0082): **capacidade** `compra_rapida` (nunca tipo de empresa), desligada por padrão, produtos escolhidos pela empresa; venda pelo link `/@usuario` (QR Code), pedido de origem `compra_rapida` na retirada, Pix direto confirmado à mão. **Fechada ao público até o Pix direto ser integrado.** Detalhe: `docs/empresas-catalogo-pedidos.md`.
-- **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, pagamento dentro do Jaa (fora o Pix direto da Compra Rápida, pagamento é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional (além da Compra Rápida), avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
+- **Compra Rápida** (0082): capacidade `compra_rapida` (nunca tipo de empresa), desligada por padrão; pedido `compra_rapida` na retirada, Pix direto confirmado à mão. **Fechada ao público até o Pix direto ser integrado.**
+- **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, pagamento dentro do Jaa (fora o Pix direto da Compra Rápida, pagamento é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional, avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
 - Uma etapa só é implementada quando explicitamente iniciada. Não criar código, tabelas ou abstrações "para o futuro".
 
 ## 2. Arquitetura
@@ -86,10 +86,10 @@ Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, nã
 ## 10. Git, publicação e trabalho existente
 
 - Verificar o estado do Git antes de alterar; preservar alterações não relacionadas; nunca `git reset --hard`, limpeza destrutiva, `git add .` ou `git add -A`.
-- Commit, push, merge, rebase ou troca de branch só quando fizer parte da tarefa ou for autorizado. Branch própria se estiver na principal.
+- Commit, push, merge, rebase ou troca de branch só quando fizer parte da tarefa ou for autorizado.
 - Deploy, update OTA ou build de **production**, alterações no Neon/Railway/Vercel e publicação do APK só com pedido explícito (os scripts de production exigem digitar `PRODUCTION` / `PUBLICAR`).
 - Não rodar formatador automático em massa (não há config de prettier). Não usar `rm` com variável que possa estar vazia.
-- Não acumular: branch/worktree nova só com necessidade técnica (padrão: diretório principal). Após validar, remover o temporário sem forçar (`git branch -d`), com tudo já no destino. Detalhe: `docs/engenharia.md`.
+- **Diretório único**: desenvolver só em `/home/junior/jaa`. Sem pasta paralela, clone, worktree ou branch temporária sem autorização expressa do proprietário (sessões diferentes do Claude Code podem). Se autorizado, remover após validar (`git branch -d`). Detalhe: `docs/engenharia.md`.
 
 ## 11. Trabalho da IA
 

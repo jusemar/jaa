@@ -20,7 +20,8 @@ import { aguardarAte, coletar, criarAmbienteIntegracao, type Pessoa } from "./ap
 
 /*
  * COMPRA RÁPIDA — RETIRADA NO LOCAL, pela API de verdade (banco descartável, Pix direto FAKE).
- * Dona tem a "Pastelaria" (tipo Compra rápida) e a "Pizzaria" (sem a capacidade). Visitantes compram sem
+ * Dona tem a "Pastelaria" (Lanchonete que LIGOU a capacidade e desligou a entrega: vende só pelo balcão) e a
+ * "Pizzaria" (sem a capacidade). Visitantes compram sem
  * conta; a empresa confirma o pagamento e entrega. O pedido da conversa continua exigindo conta.
  */
 const PREFIXO = `cr${randomUUID().slice(0, 4)}`;
@@ -38,7 +39,8 @@ let dona: Pessoa;
 let contaExistente: Pessoa;
 let pastelaria: Empresa;
 let pizzaria: Empresa;
-const produto: Record<"carne" | "queijo" | "caldo" | "montado" | "fora", string> = {} as never;
+const produto: Record<"carne" | "queijo" | "caldo" | "montado" | "adicionais" | "fora", string> = {} as never;
+let capacidadesNaCriacao: string[] = [];
 const usuariosVisitantes = new Set<string>();
 let ipVisitante = 10;
 
@@ -68,9 +70,16 @@ before(async () => {
   dona = await ctx.criarPessoa(0, `${PREFIXO}_dona`, "Dona");
   contaExistente = await ctx.criarPessoa(1, `${PREFIXO}_cliente`, "Cliente com conta");
 
-  const criada = await ctx.api(dona, "POST", "/empresas", { nome: "Pastelaria", nomeUsuario: `${PREFIXO}_pastel`, slug: `${PREFIXO}-pastel`, tipoEmpresaId: ID_TIPO_EMPRESA["compra-rapida-alimentacao"] });
+  const criada = await ctx.api(dona, "POST", "/empresas", { nome: "Pastelaria", nomeUsuario: `${PREFIXO}_pastel`, slug: `${PREFIXO}-pastel`, tipoEmpresaId: ID_TIPO_EMPRESA.lanchonete });
   assert.equal(criada.statusCode, 201, criada.body);
   pastelaria = empresaSchema.parse(criada.json());
+  capacidadesNaCriacao = [...pastelaria.capacidades];
+  // Recurso desligado por padrão: a empresa liga em Perfil → Recursos e pode deixar só ela.
+  const ligada = await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/capacidades/compra_rapida`, { ativa: true });
+  assert.equal(ligada.statusCode, 200, ligada.body);
+  const semEntrega = await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/capacidades/entrega`, { ativa: false });
+  assert.equal(semEntrega.statusCode, 200, semEntrega.body);
+  pastelaria = empresaSchema.parse(semEntrega.json());
   const outra = await ctx.api(dona, "POST", "/empresas", { nome: "Pizzaria", nomeUsuario: `${PREFIXO}_pizza`, slug: `${PREFIXO}-pizza`, tipoEmpresaId: ID_TIPO_EMPRESA.pizzaria });
   assert.equal(outra.statusCode, 201, outra.body);
   pizzaria = empresaSchema.parse(outra.json());
@@ -84,9 +93,12 @@ before(async () => {
   produto.queijo = await novo(pastelaria, "Pastel de queijo", 1000);
   produto.caldo = await novo(pastelaria, "Caldo de cana", 500);
   produto.montado = await novo(pastelaria, "Pastel montado", 1500);
+  produto.adicionais = await novo(pastelaria, "Pastel com adicionais", 1300);
   produto.fora = await novo(pastelaria, "Pastel do dia", 1200);
   // "Monte o seu": escolha OBRIGATÓRIA de opções — não cabe na Compra Rápida.
   await ctx.banco.insert(gruposOpcoesProduto).values({ empresaId: pastelaria.id, produtoId: produto.montado, nome: "Recheio", minimoEscolhas: 1, maximoEscolhas: 1 });
+  // Montagem OPCIONAL (adicionais) também não cabe: na Compra Rápida comprar é só a quantidade.
+  await ctx.banco.insert(gruposOpcoesProduto).values({ empresaId: pastelaria.id, produtoId: produto.adicionais, nome: "Adicionais", minimoEscolhas: 0, maximoEscolhas: 3 });
 });
 
 after(async () => {
@@ -102,32 +114,56 @@ after(async () => {
   await ctx.encerrar();
 });
 
-describe("tipo e capacidade", () => {
-  it("o tipo Compra rápida traz catálogo, pedidos, retirada e compra_rapida (sem entrega)", () => {
-    assert.deepEqual(pastelaria.capacidades, ["catalogo", "pedidos", "retirada", "compra_rapida"]);
+describe("capacidade (nunca tipo de empresa)", () => {
+  it("nasce desligada; ligada, a empresa pode vender SÓ por ela, sem entrega nem retirada tradicional", () => {
+    assert.ok(!capacidadesNaCriacao.includes("compra_rapida"));
+    assert.ok(pastelaria.capacidades.includes("compra_rapida") && pastelaria.capacidades.includes("pedidos"));
+    assert.ok(!pastelaria.capacidades.includes("retirada") && !pastelaria.capacidades.includes("entrega"));
   });
 
-  it("desligar a retirada com a Compra Rápida ligada é recusado; o banco também recusa a incoerência", async () => {
-    const resposta = await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/capacidades/retirada`, { ativa: false });
-    assert.equal(resposta.statusCode, 409, resposta.body);
-    assert.equal(resposta.json().codigo, "CAPACIDADE_COM_DEPENDENTES");
+  it("a conversa não oferece carrinho a quem vende só pelo balcão", async () => {
+    const recursos = await ctx.api(contaExistente, "GET", `/publico/empresas/${pastelaria.identidadeId}/recursos`);
+    assert.equal(recursos.statusCode, 200, recursos.body);
+    assert.equal(recursos.json().pedidos, false);
+  });
+
+  it("combina com retirada e entrega; desligar a retirada não esbarra na Compra Rápida", async () => {
+    const pizzariaRetirada = await ctx.api(dona, "PUT", `/empresas/${pizzaria.id}/capacidades/retirada`, { ativa: true });
+    assert.equal(pizzariaRetirada.statusCode, 200, pizzariaRetirada.body);
+    const comCompra = await ctx.api(dona, "PUT", `/empresas/${pizzaria.id}/capacidades/compra_rapida`, { ativa: true });
+    assert.equal(comCompra.statusCode, 200, comCompra.body);
+    assert.ok(["entrega", "retirada", "compra_rapida"].every((canal) => empresaSchema.parse(comCompra.json()).capacidades.includes(canal as never)));
+    const semRetirada = await ctx.api(dona, "PUT", `/empresas/${pizzaria.id}/capacidades/retirada`, { ativa: false });
+    assert.equal(semRetirada.statusCode, 200, semRetirada.body);
+    const desfeita = await ctx.api(dona, "PUT", `/empresas/${pizzaria.id}/capacidades/compra_rapida`, { ativa: false });
+    assert.equal(desfeita.statusCode, 200, desfeita.body);
+    pizzaria = empresaSchema.parse(desfeita.json());
+    assert.ok(!pizzaria.capacidades.includes("compra_rapida") && pizzaria.capacidades.includes("entrega"));
+  });
+
+  it("o banco recusa pedidos sem canal: a Compra Rápida é o único canal da Pastelaria", async () => {
     await assert.rejects(
-      ctx.banco.delete(capacidadesEmpresa).where(and(eq(capacidadesEmpresa.empresaId, pastelaria.id), eq(capacidadesEmpresa.capacidade, "retirada"))),
+      ctx.banco.delete(capacidadesEmpresa).where(and(eq(capacidadesEmpresa.empresaId, pastelaria.id), eq(capacidadesEmpresa.capacidade, "compra_rapida"))),
       porConstraint("capacidades_empresa_dependencias"),
     );
   });
 });
 
 describe("produtos da Compra Rápida (escolha da empresa)", () => {
-  it("a empresa marca os produtos; produto com escolha obrigatória é recusado", async () => {
+  it("nenhum produto entra sozinho; a empresa marca; produto com montagem (obrigatória ou não) é recusado", async () => {
+    const lista = await ctx.api(dona, "GET", `/empresas/${pastelaria.id}/produtos?limite=50`);
+    assert.equal(lista.statusCode, 200, lista.body);
+    assert.ok((lista.json().produtos as Array<{ compraRapida?: boolean }>).every((item) => item.compraRapida === false));
     for (const id of [produto.carne, produto.queijo, produto.caldo, produto.fora]) {
       const resposta = await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/produtos/${id}/compra-rapida`, { ativa: true });
       assert.equal(resposta.statusCode, 200, resposta.body);
       assert.equal(resposta.json().compraRapida, true);
     }
-    const montado = await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/produtos/${produto.montado}/compra-rapida`, { ativa: true });
-    assert.equal(montado.statusCode, 409, montado.body);
-    assert.equal(montado.json().codigo, "PRODUTO_EXIGE_ESCOLHAS");
+    for (const id of [produto.montado, produto.adicionais]) {
+      const recusado = await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/produtos/${id}/compra-rapida`, { ativa: true });
+      assert.equal(recusado.statusCode, 409, recusado.body);
+      assert.equal(recusado.json().codigo, "PRODUTO_COM_MONTAGEM");
+    }
     // Fora do balcão: marcado e depois desmarcado.
     assert.equal((await ctx.api(dona, "PUT", `/empresas/${pastelaria.id}/produtos/${produto.fora}/compra-rapida`, { ativa: false })).json().compraRapida, false);
   });
@@ -160,7 +196,7 @@ describe("compra como visitante", () => {
     outroVisitante = await criarVisitante();
   });
 
-  it("a página pública mostra só os produtos marcados, à venda e sem escolha obrigatória", async () => {
+  it("a página pública mostra só os produtos marcados, à venda e sem montagem", async () => {
     const resposta = await ctx.api(null, "GET", `/publico/empresas/${pastelaria.identidadeId}/compra-rapida`);
     assert.equal(resposta.statusCode, 200, resposta.body);
     const publica = compraRapidaPublicaSchema.parse(resposta.json());
@@ -193,7 +229,7 @@ describe("compra como visitante", () => {
     assert.equal(outra.json().codigo, "ID_CLIENTE_REUTILIZADO");
   });
 
-  it("recusa produto não marcado, com escolha obrigatória, de outra empresa ou repetido", async () => {
+  it("recusa produto não marcado, com montagem, de outra empresa ou repetido", async () => {
     for (const itens of [[{ produtoId: produto.fora, quantidade: 1 }], [{ produtoId: produto.montado, quantidade: 1 }]]) {
       const resposta = await comprar(visitante, itens);
       assert.equal(resposta.statusCode, 409, resposta.body);

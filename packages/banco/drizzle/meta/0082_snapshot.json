@@ -1,6 +1,6 @@
 {
-  "id": "1ade1268-aed8-435f-98a8-9b6f0c66796d",
-  "prevId": "eb0a9e2b-d9cb-4914-87cc-97481379a07f",
+  "id": "841cadb2-e71a-4b1f-b98b-e7bf78fb39b6",
+  "prevId": "903fa033-9cc3-4db9-ae39-e2bc2e0d9e5a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10615,7 +10615,19 @@
           "name": "cliente_identidade_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "cliente_externo_nome": {
+          "name": "cliente_externo_nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cliente_externo_telefone": {
+          "name": "cliente_externo_telefone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "inicio": {
           "name": "inicio",
@@ -10841,6 +10853,28 @@
           "method": "btree",
           "with": {}
         },
+        "agendamentos_id_cliente_externo_unico": {
+          "name": "agendamentos_id_cliente_externo_unico",
+          "columns": [
+            {
+              "expression": "agenda_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id_cliente",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"agendamentos\".\"cliente_identidade_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "agendamentos_perfil_inicio_ativos_idx": {
           "name": "agendamentos_perfil_inicio_ativos_idx",
           "columns": [
@@ -11055,6 +11089,14 @@
         "agendamentos_origem_do_servico": {
           "name": "agendamentos_origem_do_servico",
           "value": "(\"agendamentos\".\"servico_vinculo_id\" is null) = (\"agendamentos\".\"vinculo_id\" is null) and (\"agendamentos\".\"servico_oferecido_id\" is null) <> (\"agendamentos\".\"servico_vinculo_id\" is null)"
+        },
+        "agendamentos_cliente_unico": {
+          "name": "agendamentos_cliente_unico",
+          "value": "(\"agendamentos\".\"cliente_identidade_id\" is null) = (\"agendamentos\".\"cliente_externo_nome\" is not null) and (\"agendamentos\".\"cliente_externo_telefone\" is null or \"agendamentos\".\"cliente_externo_nome\" is not null)"
+        },
+        "agendamentos_cliente_externo_valido": {
+          "name": "agendamentos_cliente_externo_valido",
+          "value": "(\"agendamentos\".\"cliente_externo_nome\" is null or (char_length(\"agendamentos\".\"cliente_externo_nome\") between 1 and 80 and \"agendamentos\".\"cliente_externo_nome\" = btrim(\"agendamentos\".\"cliente_externo_nome\"))) and (\"agendamentos\".\"cliente_externo_telefone\" is null or \"agendamentos\".\"cliente_externo_telefone\" ~ '^\\+55[0-9]{10,11}$')"
         },
         "agendamentos_fim_depois_do_inicio": {
           "name": "agendamentos_fim_depois_do_inicio",
@@ -12493,6 +12535,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "ajuste_remuneracao_centavos": {
+          "name": "ajuste_remuneracao_centavos",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "referencia": {
           "name": "referencia",
           "type": "date",
@@ -12751,7 +12800,11 @@
       "checkConstraints": {
         "lancamentos_financeiros_campos_do_tipo": {
           "name": "lancamentos_financeiros_campos_do_tipo",
-          "value": "case \"lancamentos_financeiros\".\"tipo\"::text\n        when 'atendimento' then \"lancamentos_financeiros\".\"snapshot_id\" is not null and \"lancamentos_financeiros\".\"original_id\" is null and \"lancamentos_financeiros\".\"id_cliente\" is null and \"lancamentos_financeiros\".\"motivo\" is null and \"lancamentos_financeiros\".\"forma\" is null and \"lancamentos_financeiros\".\"pagador\" is null\n        when 'acerto' then \"lancamentos_financeiros\".\"snapshot_id\" is null and \"lancamentos_financeiros\".\"original_id\" is null and \"lancamentos_financeiros\".\"id_cliente\" is not null and \"lancamentos_financeiros\".\"forma\" is not null and \"lancamentos_financeiros\".\"pagador\" is not null and \"lancamentos_financeiros\".\"motivo\" is null and \"lancamentos_financeiros\".\"efeito_centavos\" <> 0\n          and ((\"lancamentos_financeiros\".\"pagador\"::text = 'empresa') = (\"lancamentos_financeiros\".\"efeito_centavos\" < 0))\n        when 'ajuste' then \"lancamentos_financeiros\".\"snapshot_id\" is null and \"lancamentos_financeiros\".\"original_id\" is null and \"lancamentos_financeiros\".\"id_cliente\" is not null and \"lancamentos_financeiros\".\"motivo\" is not null and \"lancamentos_financeiros\".\"forma\" is null and \"lancamentos_financeiros\".\"pagador\" is null and \"lancamentos_financeiros\".\"efeito_centavos\" <> 0\n        else \"lancamentos_financeiros\".\"snapshot_id\" is null and \"lancamentos_financeiros\".\"original_id\" is not null and \"lancamentos_financeiros\".\"id_cliente\" is not null and \"lancamentos_financeiros\".\"motivo\" is not null and \"lancamentos_financeiros\".\"forma\" is null and \"lancamentos_financeiros\".\"pagador\" is null and \"lancamentos_financeiros\".\"efeito_centavos\" <> 0\n      end"
+          "value": "case \"lancamentos_financeiros\".\"tipo\"::text\n        when 'atendimento' then \"lancamentos_financeiros\".\"snapshot_id\" is not null and \"lancamentos_financeiros\".\"original_id\" is null and \"lancamentos_financeiros\".\"id_cliente\" is null and \"lancamentos_financeiros\".\"motivo\" is null and \"lancamentos_financeiros\".\"forma\" is null and \"lancamentos_financeiros\".\"pagador\" is null\n        when 'acerto' then \"lancamentos_financeiros\".\"snapshot_id\" is null and \"lancamentos_financeiros\".\"original_id\" is null and \"lancamentos_financeiros\".\"id_cliente\" is not null and \"lancamentos_financeiros\".\"forma\" is not null and \"lancamentos_financeiros\".\"pagador\" is not null and \"lancamentos_financeiros\".\"motivo\" is null and \"lancamentos_financeiros\".\"efeito_centavos\" <> 0\n          and ((\"lancamentos_financeiros\".\"pagador\"::text = 'empresa') = (\"lancamentos_financeiros\".\"efeito_centavos\" < 0))\n        when 'ajuste' then \"lancamentos_financeiros\".\"snapshot_id\" is null and \"lancamentos_financeiros\".\"id_cliente\" is not null and \"lancamentos_financeiros\".\"motivo\" is not null and \"lancamentos_financeiros\".\"forma\" is null and \"lancamentos_financeiros\".\"pagador\" is null\n          and ((\"lancamentos_financeiros\".\"efeito_centavos\" <> 0 and \"lancamentos_financeiros\".\"ajuste_remuneracao_centavos\" = 0) or (\"lancamentos_financeiros\".\"efeito_centavos\" = 0 and \"lancamentos_financeiros\".\"ajuste_remuneracao_centavos\" <> 0))\n        else \"lancamentos_financeiros\".\"snapshot_id\" is null and \"lancamentos_financeiros\".\"original_id\" is not null and \"lancamentos_financeiros\".\"id_cliente\" is not null and \"lancamentos_financeiros\".\"motivo\" is not null and \"lancamentos_financeiros\".\"forma\" is null and \"lancamentos_financeiros\".\"pagador\" is null and \"lancamentos_financeiros\".\"efeito_centavos\" <> 0\n      end"
+        },
+        "lancamentos_financeiros_remuneracao_so_no_ajuste": {
+          "name": "lancamentos_financeiros_remuneracao_so_no_ajuste",
+          "value": "\"lancamentos_financeiros\".\"tipo\"::text = 'ajuste' or \"lancamentos_financeiros\".\"ajuste_remuneracao_centavos\" = 0"
         },
         "lancamentos_financeiros_motivo_valido": {
           "name": "lancamentos_financeiros_motivo_valido",
@@ -13066,7 +13119,7 @@
         },
         "pedidos_correcao_original_do_tipo": {
           "name": "pedidos_correcao_original_do_tipo",
-          "value": "(\"pedidos_correcao_financeira\".\"tipo\"::text = 'estorno') = (\"pedidos_correcao_financeira\".\"original_id\" is not null)"
+          "value": "\"pedidos_correcao_financeira\".\"tipo\"::text <> 'estorno' or \"pedidos_correcao_financeira\".\"original_id\" is not null"
         },
         "pedidos_correcao_resposta_coerente": {
           "name": "pedidos_correcao_resposta_coerente",
@@ -13120,7 +13173,7 @@
           "name": "cliente_identidade_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "cliente_nome": {
           "name": "cliente_nome",

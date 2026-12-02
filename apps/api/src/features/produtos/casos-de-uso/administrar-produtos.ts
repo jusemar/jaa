@@ -5,7 +5,7 @@ import { buscarCategoria } from "../repositorios/repositorio-categorias.js";
 import {
   atualizarProdutoDaEmpresa,
   definirCompraRapidaDoProduto,
-  produtoExigeEscolhas,
+  produtoTemMontagem,
   buscarProdutoComCategoria,
   buscarProdutoDaEmpresa,
   definirImagemDoProduto,
@@ -108,8 +108,8 @@ export async function alterarDisponibilidadeProduto(
 
 /**
  * COMPRA RÁPIDA: a empresa escolhe, produto a produto, o que oferece no balcão pelo link. Exige a
- * capacidade `compra_rapida` (sem ela = 404, como toda área sem o recurso). Produto que obriga a escolher
- * opções não entra: na Compra Rápida comprar é só a quantidade. Desligar é sempre aceito.
+ * capacidade `compra_rapida` (sem ela = 404, como toda área sem o recurso). Produto com montagem (grupos
+ * de opções) não entra: na Compra Rápida comprar é só a quantidade. Desligar é sempre aceito.
  */
 export async function alterarCompraRapidaProduto(
   banco: Banco,
@@ -117,10 +117,10 @@ export async function alterarCompraRapidaProduto(
   empresaId: string,
   produtoId: string,
   ativa: boolean,
-): Promise<{ tipo: "atualizado"; produto: ProdutoRegistro } | SemAcesso | ProdutoAusente | { tipo: "produto-exige-escolhas" }> {
+): Promise<{ tipo: "atualizado"; produto: ProdutoRegistro } | SemAcesso | ProdutoAusente | { tipo: "produto-com-montagem" }> {
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-produtos", "compra_rapida"))) return { tipo: "empresa-nao-encontrada" };
-  if (ativa && (await buscarProdutoDaEmpresa(banco, empresaId, produtoId)) && (await produtoExigeEscolhas(banco, empresaId, produtoId))) {
-    return { tipo: "produto-exige-escolhas" };
+  if (ativa && (await buscarProdutoDaEmpresa(banco, empresaId, produtoId)) && (await produtoTemMontagem(banco, empresaId, produtoId))) {
+    return { tipo: "produto-com-montagem" };
   }
   const produto = await definirCompraRapidaDoProduto(banco, empresaId, produtoId, ativa);
   return produto ? { tipo: "atualizado", produto } : { tipo: "produto-nao-encontrado" };

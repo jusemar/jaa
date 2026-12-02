@@ -1,10 +1,11 @@
 import * as z from "zod";
-import { segmentoEmpresaSchema, type CapacidadeEmpresa, type SegmentoEmpresa } from "./tipos-empresa.ts";
+import { modalidadesDaEmpresa, segmentoEmpresaSchema, type CapacidadeEmpresa, type SegmentoEmpresa } from "./tipos-empresa.ts";
 
 /*
  * RECURSOS DA EMPRESA PARA O CLIENTE — a regra ÚNICA do que a conversa com uma empresa oferece (Web, app e
  * servidor leem daqui). O tipo de empresa sugere; a CAPACIDADE decide:
- * - catálogo só com `catalogo`; carrinho e pedido só com `pedidos` (que já exige o catálogo);
+ * - catálogo só com `catalogo`; carrinho e pedido só com `pedidos` (que já exige o catálogo) E uma modalidade
+ *   da conversa (entrega ou retirada) — empresa que vende SÓ pela Compra Rápida não recebe pedido pela conversa;
  * - a APRESENTAÇÃO do catálogo vem do segmento: "cardapio" (ícone de cardápio) só na Alimentação; nos outros
  *   segmentos, um catálogo genérico de produtos. Empresa ANTIGA, sem tipo (anterior aos tipos, que nasceram para
  *   restaurantes), continua com o cardápio de sempre — não muda nada para quem já vendia comida;
@@ -31,7 +32,7 @@ export const apresentacaoDoCatalogo = (segmento: SegmentoEmpresa | null | undefi
 /** O que o cliente pode usar na conversa com a empresa, pelas capacidades EFETIVAS e o segmento dela. */
 export function recursosDaEmpresaParaCliente(capacidades: readonly CapacidadeEmpresa[], segmento: SegmentoEmpresa | null): RecursosPublicosEmpresa {
   const catalogo = capacidades.includes("catalogo");
-  return { segmento, catalogo, pedidos: catalogo && capacidades.includes("pedidos"), apresentacao: apresentacaoDoCatalogo(segmento) };
+  return { segmento, catalogo, pedidos: catalogo && modalidadesDaEmpresa(capacidades).length > 0, apresentacao: apresentacaoDoCatalogo(segmento) };
 }
 
 /** Sem resposta do servidor (ou não é empresa): nada de catálogo nem carrinho — nunca mostrar por padrão. */

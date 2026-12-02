@@ -583,11 +583,19 @@ Na fase atual:
 
 > **faça o mensageiro funcionar muito bem antes de transformá-lo em plataforma de comércio e rede social.**
 
+## Diretório único de desenvolvimento (2026-12-02)
+
+Decisão do proprietário: o **único** diretório de desenvolvimento do Jaaa é `/home/junior/jaa`.
+
+- **Proibido sem autorização expressa do proprietário**: pastas paralelas de desenvolvimento, clones, worktrees e branches temporárias. "Necessidade técnica" não basta: é preciso o pedido ou a autorização dele.
+- **Permitido**: usar sessões diferentes do Claude Code para separar assuntos e tarefas — todas trabalhando no mesmo diretório. Antes de alterar, conferir se outra sessão está mexendo nos mesmos arquivos e não fazer operações concorrentes.
+- **Origem**: a Compra Rápida foi desenvolvida numa worktree paralela (`/home/junior/jaa-compra-rapida`, branch `feature/compra-rapida`) sem aprovação; foi consolidada, integrada ao principal e removida em 2026-12-02.
+
 ## Recursos temporários: não acumular (2026-12-01)
 
-Decisão do proprietário, valendo para todas as tarefas:
+Decisão do proprietário, valendo para todas as tarefas (complementada pela seção anterior):
 
-- **Não criar** branches ou worktrees novas sem necessidade técnica comprovada. Desenvolver no diretório principal quando não houver conflito entre tarefas.
+- **Não criar** branches ou worktrees novas sem autorização expressa do proprietário (ver "Diretório único"). Desenvolver no diretório principal.
 - **Ao integrar e validar** uma tarefa, levantar o que ficou temporário (branches, worktrees, bancos, arquivos usados só em testes) e remover o que deixou de ser necessário.
 - **Branch**: só depois de comprovar que todas as alterações dela estão no destino (`git branch --merged` / `git branch -d`); nunca exclusão forçada (`-D`).
 - **Worktree**: nunca excluir uma que tenha alterações não consolidadas.

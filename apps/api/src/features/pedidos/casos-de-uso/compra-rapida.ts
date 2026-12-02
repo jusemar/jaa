@@ -32,14 +32,14 @@ import { buscarPedidoDaEmpresa, buscarPedidoPorTentativa, ErroPedidoDuplicado, i
  * COMPRA RÁPIDA — RETIRADA NO LOCAL. O MESMO domínio Pedido (origem `compra_rapida`, modalidade
  * `retirada`, forma `pix`), sem conversa, sem carrinho no servidor, sem endereço nem frete.
  *
- * Disponível ao público = a empresa tem a capacidade `compra_rapida` (que traz retirada → pedidos →
- * catálogo) E o Pix direto está pronto para ela (`PixDireto.empresaRecebe`). Enquanto o módulo de Pix
+ * Disponível ao público = a empresa tem a capacidade `compra_rapida` (que traz pedidos → catálogo; NÃO
+ * depende da retirada tradicional) E o Pix direto está pronto para ela (`PixDireto.empresaRecebe`). Enquanto o módulo de Pix
  * direto não existir, isso é sempre falso fora da prévia local — a funcionalidade fica fechada.
  */
 
 export async function compraRapidaDisponivel(banco: Banco, pixDireto: PixDireto, empresaId: string): Promise<boolean> {
   const capacidades = await capacidadesDaEmpresa(banco, empresaId);
-  if (!capacidades.includes("compra_rapida") || !capacidades.includes("retirada") || !capacidades.includes("pedidos")) return false;
+  if (!capacidades.includes("compra_rapida") || !capacidades.includes("pedidos")) return false;
   return pixDireto.empresaRecebe(empresaId);
 }
 
@@ -127,7 +127,7 @@ export async function criarCompraRapida(
     empresa.empresaId,
     entrada.itens.map((item) => item.produtoId),
   );
-  // Sem grupos: o produto da Compra Rápida sai como cadastrado (opções opcionais não entram).
+  // Sem montagem: o produto da Compra Rápida não tem grupo de opções e sai como cadastrado.
   const calculo = calcularItens(entrada.itens, produtos);
   if (calculo.tipo !== "itens") return { tipo: "itens-invalidos" };
 

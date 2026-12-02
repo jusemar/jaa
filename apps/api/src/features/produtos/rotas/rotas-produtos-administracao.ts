@@ -127,8 +127,8 @@ export function registrarRotasProdutosAdministracao(
 
     const { empresaId, produtoId } = parametros.data;
     const resultado = await alterarCompraRapidaProduto(banco, usuarioId, empresaId, produtoId, entrada.data.ativa);
-    if (resultado.tipo === "produto-exige-escolhas") {
-      const erro: ErroApi = { codigo: "PRODUTO_EXIGE_ESCOLHAS", mensagem: "Este produto exige escolher opções e não pode entrar na compra rápida." };
+    if (resultado.tipo === "produto-com-montagem") {
+      const erro: ErroApi = { codigo: "PRODUTO_COM_MONTAGEM", mensagem: "Produto com opções ou montagem não entra na compra rápida." };
       return resposta.code(409).send(erro);
     }
     if (resultado.tipo !== "atualizado") return responderNaoEncontrado(resposta, resultado.tipo);

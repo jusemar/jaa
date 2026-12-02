@@ -62,6 +62,36 @@ describe("dependências das capacidades", () => {
     assert.deepEqual(planejarDesativacao(ambas, "pedidos"), { saem: ["pedidos", "entrega", "retirada"], bloqueadaPor: [] });
   });
 
+  it("Compra Rápida é canal próprio: não depende da retirada e sustenta os pedidos sozinha", () => {
+    assert.deepEqual(DEPENDENCIAS_CAPACIDADE.compra_rapida, ["pedidos"]);
+    // Ligada sozinha: catálogo e pedidos, sem entrega nem retirada (venda só pelo balcão).
+    assert.deepEqual(comDependencias(["compra_rapida"]), ["catalogo", "pedidos", "compra_rapida"]);
+    assert.deepEqual(dependenciasFaltando(["catalogo", "pedidos", "compra_rapida"]), []);
+    // A conversa não ganha modalidade por causa dela.
+    assert.deepEqual(modalidadesDaEmpresa(["catalogo", "pedidos", "compra_rapida"]), []);
+    // Combinada: desligar a retirada ou a entrega deixa os pedidos (a Compra Rápida continua).
+    const combinada = comDependencias(["entrega", "retirada", "compra_rapida"]);
+    assert.deepEqual(planejarDesativacao(combinada, "retirada"), { saem: ["retirada"], bloqueadaPor: [] });
+    assert.deepEqual(planejarDesativacao(["catalogo", "pedidos", "retirada", "compra_rapida"], "retirada"), { saem: ["retirada"], bloqueadaPor: [] });
+    // Último canal leva os pedidos; desligar pedidos leva todos os canais.
+    assert.deepEqual(planejarDesativacao(["catalogo", "pedidos", "compra_rapida"], "compra_rapida"), { saem: ["pedidos", "compra_rapida"], bloqueadaPor: [] });
+    assert.deepEqual(planejarDesativacao(combinada, "pedidos"), { saem: ["pedidos", "entrega", "retirada", "compra_rapida"], bloqueadaPor: [] });
+  });
+
+  it("nenhum tipo de empresa traz a Compra Rápida: ela nasce desligada", () => {
+    assert.ok(!Object.keys(ID_TIPO_EMPRESA).some((codigo) => codigo.includes("compra")));
+  });
+
+  it("Compra Rápida: principal em Alimentação e Comércio; em Serviços, opcional e só com catálogo", () => {
+    assert.ok(organizarRecursos([], "alimentacao").principais.includes("compra_rapida"));
+    assert.ok(organizarRecursos([], "comercio").principais.includes("compra_rapida"));
+    const servicos = organizarRecursos(["agenda"], "servicos");
+    assert.ok(!servicos.principais.includes("compra_rapida") && !servicos.outros.includes("compra_rapida"));
+    const servicosComProdutos = organizarRecursos(["agenda", "catalogo"], "servicos");
+    assert.ok(servicosComProdutos.outros.includes("compra_rapida"));
+    assert.ok(organizarRecursos(["agenda", "catalogo", "pedidos", "compra_rapida"], "servicos").principais.includes("compra_rapida"));
+  });
+
   it("desativar não deixa órfãos", () => {
     const restaurante = comDependencias(["programacao_semanal", "pedidos"]);
     // Só os que dependem DIRETAMENTE (é o que a pessoa desliga primeiro).

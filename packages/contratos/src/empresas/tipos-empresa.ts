@@ -19,13 +19,15 @@ export type CapacidadeEmpresa = z.infer<typeof capacidadeEmpresaSchema>;
 
 /*
  * DEPENDÊNCIAS: a capacidade só existe com as que ela exige. Mantido em sincronia com a função
- * `capacidades_empresa_verificar_dependencias` (migration 0071), que confere o mesmo no COMMIT.
+ * `capacidades_empresa_verificar_dependencias` (migrations 0071 e 0082), que confere o mesmo no COMMIT.
  *
- * MODALIDADES DO PEDIDO (`entrega`, `retirada`) são independentes entre si: cada uma exige `pedidos`,
- * e `pedidos` exige AO MENOS UMA delas (pedido sem modalidade não teria como chegar ao cliente).
- * Quando só se pede `pedidos`, a modalidade padrão é a entrega — o comportamento de sempre.
+ * CANAIS DO PEDIDO (`entrega`, `retirada`, `compra_rapida`) são independentes entre si: cada um exige
+ * `pedidos`, e `pedidos` exige AO MENOS UM deles (pedido sem canal não teria como chegar ao cliente).
+ * Quando só se pede `pedidos`, o canal padrão é a entrega — o comportamento de sempre.
  *
- * COMPRA RÁPIDA (0082) exige a `retirada`: é a venda no balcão pelo link público, sempre retirada no local.
+ * COMPRA RÁPIDA (0082) é canal próprio, INDEPENDENTE da retirada tradicional: a empresa pode vender só
+ * por ela ou combiná-la com entrega e retirada. O pedido dela é sempre de modalidade `retirada` (o
+ * cliente busca no balcão), mas isso é atributo do pedido, não a capacidade `retirada`.
  */
 export const DEPENDENCIAS_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, readonly CapacidadeEmpresa[]>> = {
   catalogo: [],
@@ -34,13 +36,18 @@ export const DEPENDENCIAS_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, readonl
   programacao_semanal: ["opcoes_produto"],
   entrega: ["pedidos"],
   retirada: ["pedidos"],
-  compra_rapida: ["retirada"],
+  compra_rapida: ["pedidos"],
   agenda: [],
   equipe: ["agenda"],
 };
 
-// Como o pedido chega ao cliente. Também é a lista das capacidades que `pedidos` exige (ao menos uma).
+// Como o pedido da CONVERSA chega ao cliente (o que o cliente escolhe no carrinho).
 export const MODALIDADES_PEDIDO = ["entrega", "retirada"] as const satisfies readonly CapacidadeEmpresa[];
+
+// Por onde a empresa recebe pedidos: as modalidades da conversa + a Compra Rápida. `pedidos` exige ao menos um.
+export const CANAIS_PEDIDO = [...MODALIDADES_PEDIDO, "compra_rapida"] as const satisfies readonly CapacidadeEmpresa[];
+
+const ehCanal = (capacidade: CapacidadeEmpresa): boolean => (CANAIS_PEDIDO as readonly CapacidadeEmpresa[]).includes(capacidade);
 
 export type ModalidadePedido = (typeof MODALIDADES_PEDIDO)[number];
 
@@ -58,7 +65,7 @@ export function ordenarCapacidades(capacidades: Iterable<CapacidadeEmpresa>): Ca
   return [...new Set(capacidades)].sort((a, b) => (ORDEM_CAPACIDADE.get(a) ?? 0) - (ORDEM_CAPACIDADE.get(b) ?? 0));
 }
 
-/** As capacidades pedidas + tudo de que elas dependem (transitivamente); `pedidos` sem modalidade ganha a entrega. */
+/** As capacidades pedidas + tudo de que elas dependem (transitivamente); `pedidos` sem canal ganha a entrega. */
 export function comDependencias(capacidades: Iterable<CapacidadeEmpresa>): CapacidadeEmpresa[] {
   const resultado = new Set<CapacidadeEmpresa>();
   const pendentes = [...capacidades];
@@ -68,27 +75,27 @@ export function comDependencias(capacidades: Iterable<CapacidadeEmpresa>): Capac
     resultado.add(capacidade);
     pendentes.push(...DEPENDENCIAS_CAPACIDADE[capacidade]);
   }
-  if (resultado.has("pedidos") && !MODALIDADES_PEDIDO.some((modalidade) => resultado.has(modalidade))) resultado.add("entrega");
+  if (resultado.has("pedidos") && !CANAIS_PEDIDO.some((canal) => resultado.has(canal))) resultado.add("entrega");
   return ordenarCapacidades(resultado);
 }
 
-/** Dependências que faltam no conjunto (vazio = coerente). `pedidos` sem modalidade acusa a falta da entrega. */
+/** Dependências que faltam no conjunto (vazio = coerente). `pedidos` sem canal acusa a falta da entrega. */
 export function dependenciasFaltando(capacidades: readonly CapacidadeEmpresa[]): CapacidadeEmpresa[] {
   const tem = new Set(capacidades);
   const faltando = capacidades.flatMap((capacidade) => DEPENDENCIAS_CAPACIDADE[capacidade].filter((dependencia) => !tem.has(dependencia)));
-  if (tem.has("pedidos") && !MODALIDADES_PEDIDO.some((modalidade) => tem.has(modalidade))) faltando.push("entrega");
+  if (tem.has("pedidos") && !CANAIS_PEDIDO.some((canal) => tem.has(canal))) faltando.push("entrega");
   return ordenarCapacidades(faltando);
 }
 
 /**
- * DESATIVAR: sai a capacidade e o que perde o sentido com ela — `pedidos` leva as modalidades; a
- * ÚLTIMA modalidade leva `pedidos` (pedido sem modalidade não existe). O que sobrar não pode depender
+ * DESATIVAR: sai a capacidade e o que perde o sentido com ela — `pedidos` leva os canais; o ÚLTIMO
+ * canal leva `pedidos` (pedido sem canal não existe). O que sobrar não pode depender
  * do que saiu. Devolve as capacidades que ficariam órfãs (vazio = pode desativar) e o que sai.
  */
 export function planejarDesativacao(atuais: readonly CapacidadeEmpresa[], capacidade: CapacidadeEmpresa): { saem: CapacidadeEmpresa[]; bloqueadaPor: CapacidadeEmpresa[] } {
   const saem = new Set<CapacidadeEmpresa>(atuais.includes(capacidade) ? [capacidade] : []);
-  if (capacidade === "pedidos") for (const modalidade of MODALIDADES_PEDIDO) if (atuais.includes(modalidade)) saem.add(modalidade);
-  if (ehModalidade(capacidade) && atuais.includes("pedidos") && !MODALIDADES_PEDIDO.some((outra) => outra !== capacidade && atuais.includes(outra))) saem.add("pedidos");
+  if (capacidade === "pedidos") for (const canal of CANAIS_PEDIDO) if (atuais.includes(canal)) saem.add(canal);
+  if (ehCanal(capacidade) && atuais.includes("pedidos") && !CANAIS_PEDIDO.some((outro) => outro !== capacidade && atuais.includes(outro))) saem.add("pedidos");
   const ficam = atuais.filter((item) => !saem.has(item));
   const bloqueadaPor = ordenarCapacidades(ficam.filter((item) => DEPENDENCIAS_CAPACIDADE[item].some((dependencia) => saem.has(dependencia))));
   return { saem: ordenarCapacidades(saem), bloqueadaPor };
@@ -135,16 +142,26 @@ export const DESCRICAO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> =
  * permitindo uma barbearia vender produtos ou um restaurante ter agenda).
  */
 export const CAPACIDADES_DO_SEGMENTO: Readonly<Record<SegmentoEmpresa, readonly CapacidadeEmpresa[]>> = {
-  alimentacao: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada"],
-  comercio: ["catalogo", "pedidos", "opcoes_produto", "entrega", "retirada"],
+  alimentacao: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "compra_rapida"],
+  comercio: ["catalogo", "pedidos", "opcoes_produto", "entrega", "retirada", "compra_rapida"],
   servicos: ["agenda", "equipe"],
 };
+
+/*
+ * COMPRA RÁPIDA em Serviços: recurso OPCIONAL, oferecido só a quem já vende produtos (tem o catálogo) —
+ * empresa só de agenda não tem o que pôr no balcão. Só apresentação, como o resto desta organização.
+ */
+function oferecerNoSegmento(capacidade: CapacidadeEmpresa, ativas: readonly CapacidadeEmpresa[], segmento: SegmentoEmpresa): boolean {
+  if (capacidade === "compra_rapida" && segmento === "servicos") return ativas.includes("catalogo") || ativas.includes("compra_rapida");
+  return true;
+}
 
 export function organizarRecursos(ativas: readonly CapacidadeEmpresa[], segmento: SegmentoEmpresa | null): { principais: CapacidadeEmpresa[]; outros: CapacidadeEmpresa[] } {
   if (!segmento) return { principais: [...CAPACIDADES_COM_TELA], outros: [] };
   const doSegmento = CAPACIDADES_DO_SEGMENTO[segmento];
-  const principais = CAPACIDADES_COM_TELA.filter((capacidade) => doSegmento.includes(capacidade) || ativas.includes(capacidade));
-  return { principais, outros: CAPACIDADES_COM_TELA.filter((capacidade) => !principais.includes(capacidade)) };
+  const oferecidas = CAPACIDADES_COM_TELA.filter((capacidade) => oferecerNoSegmento(capacidade, ativas, segmento));
+  const principais = oferecidas.filter((capacidade) => doSegmento.includes(capacidade) || ativas.includes(capacidade));
+  return { principais, outros: oferecidas.filter((capacidade) => !principais.includes(capacidade)) };
 }
 
 // Fora da alimentação, nada de "cardápio", "sabores" ou "prato do dia": o mesmo recurso, nas palavras de quem usa.
@@ -270,7 +287,7 @@ export const alterarCapacidadeEntradaSchema = z.object({ ativa: z.boolean() });
 
 export const parametrosCapacidadeEmpresaSchema = z.object({ empresaId: z.uuid(), capacidade: capacidadeEmpresaSchema });
 
-/* ---------- Seed (mantido em sincronia com as migrations 0070 e 0082) ---------- */
+/* ---------- Seed (mantido em sincronia com a migration 0070) ---------- */
 
 /*
  * IDs ESTÁVEIS dos tipos semeados: a migration grava estes mesmos ids, e testes/fixtures podem se
@@ -286,8 +303,6 @@ export const ID_TIPO_EMPRESA = {
   "doces-e-bolos": "019a7e00-0000-7000-8000-000000000107",
   padaria: "019a7e00-0000-7000-8000-000000000108",
   "distribuidora-de-bebidas": "019a7e00-0000-7000-8000-000000000109",
-  // 0082: venda no balcão (capacidade `compra_rapida`), um por segmento de vendas.
-  "compra-rapida-alimentacao": "019a7e00-0000-7000-8000-000000000110",
   "outro-alimentacao": "019a7e00-0000-7000-8000-000000000199",
   roupas: "019a7e00-0000-7000-8000-000000000201",
   agropecuaria: "019a7e00-0000-7000-8000-000000000202",
@@ -295,7 +310,6 @@ export const ID_TIPO_EMPRESA = {
   eletronicos: "019a7e00-0000-7000-8000-000000000204",
   "material-de-construcao": "019a7e00-0000-7000-8000-000000000205",
   mercado: "019a7e00-0000-7000-8000-000000000206",
-  "compra-rapida-comercio": "019a7e00-0000-7000-8000-000000000207",
   "outro-comercio": "019a7e00-0000-7000-8000-000000000299",
   "salao-de-beleza": "019a7e00-0000-7000-8000-000000000301",
   barbearia: "019a7e00-0000-7000-8000-000000000302",
