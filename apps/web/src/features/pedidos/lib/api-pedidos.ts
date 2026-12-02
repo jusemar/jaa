@@ -38,6 +38,8 @@ export function listarPedidosDaEmpresa(
     // Período pela criação do pedido; ausente = todo o período. Quem calcula os limites é o servidor.
     ...(opcoes.periodo && opcoes.periodo !== "todos" ? { periodo: opcoes.periodo } : {}),
     ...(opcoes.periodo === "personalizado" && opcoes.dataInicial && opcoes.dataFinal ? { dataInicial: opcoes.dataInicial, dataFinal: opcoes.dataFinal } : {}),
+    // A Web conhece a Compra Rápida (origem e Pix): pede os pedidos dela junto com os da conversa.
+    compraRapida: "sim",
   });
   return requisitarApi(`${caminhoEmpresa(empresaId)}?${consulta.toString()}`, listaPedidosEmpresaSchema, {});
 }
@@ -48,6 +50,11 @@ export function obterPedidoDaEmpresa(empresaId: string, pedidoId: string): Promi
 
 export function avancarStatusPedido(empresaId: string, pedidoId: string, statusAtual: StatusPedido): Promise<ResultadoApi<Pedido>> {
   return requisitarApi(caminhoEmpresa(empresaId, `/${encodeURIComponent(pedidoId)}/avancar`), pedidoSchema, { method: "POST", body: JSON.stringify({ statusAtual }) });
+}
+
+// Compra Rápida: a empresa confirma que o Pix chegou na conta dela (o Jaa não vê o extrato).
+export function confirmarPagamentoPedido(empresaId: string, pedidoId: string): Promise<ResultadoApi<Pedido>> {
+  return requisitarApi(caminhoEmpresa(empresaId, `/${encodeURIComponent(pedidoId)}/confirmar-pagamento`), pedidoSchema, { method: "POST" });
 }
 
 export function cancelarPedido(empresaId: string, pedidoId: string, statusAtual: StatusPedido, motivo: string): Promise<ResultadoApi<Pedido>> {

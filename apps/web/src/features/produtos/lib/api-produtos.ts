@@ -51,6 +51,11 @@ export function alterarDisponibilidade(empresaId: string, produtoId: string, dis
   });
 }
 
+// Oferecer (ou não) o produto na Compra Rápida: operação própria, gravada na hora (não espera "Salvar").
+export function alterarCompraRapidaProduto(empresaId: string, produtoId: string, ativa: boolean): Promise<ResultadoApi<Produto>> {
+  return requisitarApi(`${rotaProdutos(empresaId)}/${encodeURIComponent(produtoId)}/compra-rapida`, produtoSchema, { method: "PUT", body: JSON.stringify({ ativa }) });
+}
+
 export function enviarImagemProduto(empresaId: string, produtoId: string, arquivo: File): Promise<ResultadoApi<ArquivoEnviado>> {
   return enviarArquivo(`${rotaProdutos(empresaId)}/${encodeURIComponent(produtoId)}/imagem`, arquivo);
 }

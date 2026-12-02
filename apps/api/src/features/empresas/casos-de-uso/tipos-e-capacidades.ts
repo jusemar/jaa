@@ -183,6 +183,10 @@ async function usoDaCapacidade(banco: Executor, empresaId: string, capacidade: C
        * entrar. Quando ela é a ÚLTIMA modalidade, `pedidos` sai junto e é ele que confere o que está em uso.
        */
       return null;
+    case "compra_rapida":
+      // Como a retirada: os pedidos da Compra Rápida já feitos seguem em Pedidos (confirmar pagamento e
+      // entregar são ações de Pedidos); desligar só fecha a página de compra para pedidos novos.
+      return null;
     case "opcoes_produto":
       return (await existe(banco.select({ id: gruposOpcoesProduto.id }).from(gruposOpcoesProduto).where(eq(gruposOpcoesProduto.empresaId, empresaId)).limit(1)))
         ? "Há produtos com grupos de opções. Remova os grupos antes de desligar."

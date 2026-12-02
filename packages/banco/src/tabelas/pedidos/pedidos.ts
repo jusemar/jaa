@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { users } from "../autenticacao/better-auth.js";
 import { conversas } from "../conversas/conversas.js";
 import { participantesConversa } from "../conversas/participantes-conversa.js";
 import { empresas } from "../empresas/empresas.js";
@@ -19,8 +20,12 @@ export const statusPedido = pgEnum("status_pedido", [
   "cancelado",
 ]);
 
-// Canal de origem do MESMO domínio Pedido (loja pública e app entram como novos valores).
-export const origemPedido = pgEnum("origem_pedido", ["conversa"]);
+/*
+ * Canal de origem do MESMO domínio Pedido (loja pública e app entram como novos valores).
+ * COMPRA RÁPIDA (0082): o cliente compra pelo link público da empresa, sem conversa, sempre na RETIRADA,
+ * com Pix direto e pagamento confirmado à mão pelo estabelecimento.
+ */
+export const origemPedido = pgEnum("origem_pedido", ["conversa", "compra_rapida"]);
 
 /*
  * MODALIDADE: como o pedido chega ao cliente. ENTREGA = destino (`destinos_pedido`), zona, frete e
@@ -30,8 +35,12 @@ export const origemPedido = pgEnum("origem_pedido", ["conversa"]);
  */
 export const modalidadePedido = pgEnum("modalidade_pedido", ["entrega", "retirada"]);
 
-// O Jaa NÃO processa pagamento: o cliente informa como pretende pagar NA ENTREGA.
-export const formaPagamentoEntrega = pgEnum("forma_pagamento_entrega", ["dinheiro", "cartao"]);
+/*
+ * O Jaa NÃO processa pagamento: o pedido guarda só a FORMA combinada. Dinheiro e cartão são pagos na
+ * entrega/retirada; `pix` (0082) só existe na Compra Rápida: Pix direto para a conta da empresa, sem
+ * gateway e sem o dinheiro passar pelo Jaa.
+ */
+export const formaPagamentoEntrega = pgEnum("forma_pagamento_entrega", ["dinheiro", "cartao", "pix"]);
 
 /**
  * PEDIDO JAA: domínio único, independentemente de onde nasce (hoje, a conversa com a empresa).
@@ -85,6 +94,14 @@ export const pedidos = pgTable(
      * entregador se referem ao pedido. O id (UUIDv7) continua sendo a chave técnica.
      */
     numero: integer().notNull(),
+    /*
+     * PAGAMENTO CONFIRMADO pela empresa (Compra Rápida). Situação FINANCEIRA, separada do status
+     * operacional: nulo = aguardando a empresa conferir o recebimento no banco dela. Gravado uma vez e
+     * nunca desfeito (trigger `pedidos_pagamento_confirmado_imutavel`). Quem confirmou é AUDITORIA
+     * interna, como `operador_usuario_id` do histórico: nunca é serializado para o cliente.
+     */
+    pagamentoConfirmadoEm: timestamp({ withTimezone: true }),
+    pagamentoConfirmadoPorUsuarioId: text().references(() => users.id, { onDelete: "set null" }),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp({ withTimezone: true })
       .notNull()
@@ -113,10 +130,10 @@ export const pedidos = pgTable(
       "pedidos_valores_entrega_validos",
       sql`${tabela.subtotalCentavos} between 1 and 999999999 and ${tabela.freteOriginalCentavos} between 0 and 999999999 and ${tabela.descontoFreteCentavos} between 0 and ${tabela.freteOriginalCentavos} and ${tabela.freteFinalCentavos} = ${tabela.freteOriginalCentavos} - ${tabela.descontoFreteCentavos} and ${tabela.totalCentavos} = ${tabela.subtotalCentavos} + ${tabela.freteFinalCentavos}`,
     ),
-    // Cartão nunca tem troco; dinheiro com troco exige valor MAIOR que o total (igual = sem troco).
+    // Cartão e Pix nunca têm troco; dinheiro com troco exige valor MAIOR que o total (igual = sem troco).
     check(
       "pedidos_troco_por_forma",
-      sql`(${tabela.formaPagamentoNaEntrega} = 'cartao' and ${tabela.trocoParaCentavos} is null) or (${tabela.formaPagamentoNaEntrega} = 'dinheiro' and (${tabela.trocoParaCentavos} is null or ${tabela.trocoParaCentavos} > ${tabela.totalCentavos}))`,
+      sql`(${tabela.formaPagamentoNaEntrega}::text in ('cartao', 'pix') and ${tabela.trocoParaCentavos} is null) or (${tabela.formaPagamentoNaEntrega} = 'dinheiro' and (${tabela.trocoParaCentavos} is null or ${tabela.trocoParaCentavos} > ${tabela.totalCentavos}))`,
     ),
     // Motivo ⇔ cancelado: nem cancelamento sem motivo, nem motivo em pedido que segue vivo.
     check(
@@ -129,5 +146,19 @@ export const pedidos = pgTable(
       sql`${tabela.modalidade}::text <> 'retirada' or (${tabela.freteOriginalCentavos} = 0 and ${tabela.descontoFreteCentavos} = 0 and ${tabela.freteFinalCentavos} = 0 and ${tabela.zonaEntregaId} is null and ${tabela.zonaEntregaNome} is null)`,
     ),
     check("pedidos_conversa_por_origem", sql`${tabela.origem}::text <> 'conversa' or ${tabela.conversaId} is not null`),
+    // Compra Rápida: sem conversa, sempre retirada e sempre Pix direto (sem troco).
+    check(
+      "pedidos_compra_rapida_coerente",
+      sql`${tabela.origem}::text <> 'compra_rapida' or (${tabela.conversaId} is null and ${tabela.modalidade}::text = 'retirada' and ${tabela.formaPagamentoNaEntrega}::text = 'pix')`,
+    ),
+    // Pix só na Compra Rápida: o pedido da conversa continua só com dinheiro ou cartão.
+    check("pedidos_pix_so_compra_rapida", sql`${tabela.formaPagamentoNaEntrega}::text <> 'pix' or ${tabela.origem}::text = 'compra_rapida'`),
+    // Confirmação de pagamento é fato da Compra Rápida; quem confirmou só existe com o quando.
+    check(
+      "pedidos_pagamento_confirmado_valido",
+      sql`(${tabela.pagamentoConfirmadoEm} is null or ${tabela.origem}::text = 'compra_rapida') and (${tabela.pagamentoConfirmadoPorUsuarioId} is null or ${tabela.pagamentoConfirmadoEm} is not null)`,
+    ),
+    // Entregar a Compra Rápida exige o pagamento confirmado: pedido pago e não pago nunca se confundem.
+    check("pedidos_compra_rapida_entregue_pago", sql`${tabela.origem}::text <> 'compra_rapida' or ${tabela.status}::text <> 'entregue' or ${tabela.pagamentoConfirmadoEm} is not null`),
   ],
 );

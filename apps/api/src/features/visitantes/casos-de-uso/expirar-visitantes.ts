@@ -8,6 +8,7 @@ import {
   identidadesVisitantes,
   mensagens,
   participantesConversa,
+  pedidos,
   preferenciasIdentidade,
   sessions,
   users,
@@ -102,7 +103,10 @@ async function expirarUm(banco: Banco, identidadeId: string) {
       .where(eq(participantesConversa.identidadeId, identidadeId))
       .limit(1);
 
-    if (!restante) {
+    // Pedidos (Compra Rápida) também são histórico — da EMPRESA que vendeu: a identidade fica como cliente deles.
+    const [pedido] = await transacao.select({ id: pedidos.id }).from(pedidos).where(eq(pedidos.clienteIdentidadeId, identidadeId)).limit(1);
+
+    if (!restante && !pedido) {
       // Sem histórico com ninguém: a identidade (e o que pendia dela, em cascata) e a conta anônima somem.
       await transacao.delete(identidades).where(eq(identidades.id, identidadeId));
       const sessoesConta = await apagarContaTemporaria(transacao, usuarioId);

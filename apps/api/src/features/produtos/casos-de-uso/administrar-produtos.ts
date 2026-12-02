@@ -4,6 +4,8 @@ import { autorizarEmpresa, type PermissaoEmpresa } from "../../empresas/lib/auto
 import { buscarCategoria } from "../repositorios/repositorio-categorias.js";
 import {
   atualizarProdutoDaEmpresa,
+  definirCompraRapidaDoProduto,
+  produtoExigeEscolhas,
   buscarProdutoComCategoria,
   buscarProdutoDaEmpresa,
   definirImagemDoProduto,
@@ -101,6 +103,26 @@ export async function alterarDisponibilidadeProduto(
 ): Promise<{ tipo: "atualizado"; produto: ProdutoRegistro } | SemAcesso | ProdutoAusente> {
   if (!(await temPermissao(banco, usuarioId, empresaId, "alterar-disponibilidade-produto"))) return { tipo: "empresa-nao-encontrada" };
   const produto = await atualizarProdutoDaEmpresa(banco, empresaId, produtoId, { disponibilidade });
+  return produto ? { tipo: "atualizado", produto } : { tipo: "produto-nao-encontrado" };
+}
+
+/**
+ * COMPRA RÁPIDA: a empresa escolhe, produto a produto, o que oferece no balcão pelo link. Exige a
+ * capacidade `compra_rapida` (sem ela = 404, como toda área sem o recurso). Produto que obriga a escolher
+ * opções não entra: na Compra Rápida comprar é só a quantidade. Desligar é sempre aceito.
+ */
+export async function alterarCompraRapidaProduto(
+  banco: Banco,
+  usuarioId: string,
+  empresaId: string,
+  produtoId: string,
+  ativa: boolean,
+): Promise<{ tipo: "atualizado"; produto: ProdutoRegistro } | SemAcesso | ProdutoAusente | { tipo: "produto-exige-escolhas" }> {
+  if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-produtos", "compra_rapida"))) return { tipo: "empresa-nao-encontrada" };
+  if (ativa && (await buscarProdutoDaEmpresa(banco, empresaId, produtoId)) && (await produtoExigeEscolhas(banco, empresaId, produtoId))) {
+    return { tipo: "produto-exige-escolhas" };
+  }
+  const produto = await definirCompraRapidaDoProduto(banco, empresaId, produtoId, ativa);
   return produto ? { tipo: "atualizado", produto } : { tipo: "produto-nao-encontrado" };
 }
 

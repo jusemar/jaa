@@ -497,7 +497,9 @@ describe("lista → página/filtros → Abrir → tela exclusiva do pedido → V
 
   it("a tela do pedido mantém TODAS as ações (entrega, transferência, avançar, cancelar) e o título com o cliente", async () => {
     const fonte = await lerFonte("./area-pedidos-empresa.tsx");
-    for (const parte of ["<EntregaDoPedidoEmpresa", "<ConfirmarTransferencia", "<AcoesPedidoEmpresa", "avancarStatusPedido(empresaId", "cancelarPedido(empresaId", "titulo={`Pedido #${aberto.numero} — ${aberto.cliente.nomeExibicao}`}"]) assert.ok(fonte.includes(parte), parte);
+    for (const parte of ["<EntregaDoPedidoEmpresa", "<ConfirmarTransferencia", "<AcoesPedidoEmpresa", "avancarStatusPedido(empresaId", "cancelarPedido(empresaId", "`Pedido #${aberto.numero} — ${aberto.cliente.nomeExibicao}`"]) assert.ok(fonte.includes(parte), parte);
+    // Compra Rápida: o número falado no balcão e a confirmação do pagamento (o pedido da conversa não muda).
+    for (const parte of ["`Pedido ${formatarNumeroCompraRapida(aberto.numero)} — Compra rápida`", "confirmarPagamentoPedido(empresaId"]) assert.ok(fonte.includes(parte), parte);
   });
 
   it("abrir e voltar NÃO mexem na consulta (filtro + página): quem volta cai na mesma lista", async () => {

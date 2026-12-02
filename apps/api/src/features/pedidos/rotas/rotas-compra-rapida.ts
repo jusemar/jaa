@@ -1,0 +1,166 @@
+import type { Banco } from "@jaa/banco";
+import { criarCompraRapidaEntradaSchema, type CompraRapidaPublica, type ErroApi, type ListaPedidosCompraRapida } from "@jaa/contratos";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import * as z from "zod";
+import { consumirLimiteDeUso } from "../../../lib/limite-de-uso.js";
+import type { ArmazenamentoDeArquivos } from "../../../lib/armazenamento/armazenamento-arquivos.js";
+import type { Autenticacao } from "../../autenticacao/autenticacao.js";
+import { exigirIdentidadeAtuante, exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
+import { serializarEmpresaPublica } from "../../catalogo/lib/serializar-catalogo.js";
+import {
+  confirmarPagamentoAutorizado,
+  consultarCompraRapidaPublica,
+  criarCompraRapida,
+  listarComprasRapidasDoClienteNaEmpresa,
+  obterCompraRapidaDoCliente,
+} from "../casos-de-uso/compra-rapida.js";
+import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
+import type { PixDireto } from "../lib/pix-direto.js";
+import { serializarCompraRapida, serializarPedido } from "../lib/serializar-pedido.js";
+
+const parametrosEmpresaPublicaSchema = z.object({ identidadeId: z.uuid() });
+const parametrosPedidoSchema = z.object({ pedidoId: z.uuid() });
+const parametrosPedidoEmpresaSchema = z.object({ empresaId: z.uuid(), pedidoId: z.uuid() });
+const consultaListaSchema = z.object({ empresaIdentidadeId: z.uuid() });
+
+/*
+ * Criações por identidade numa hora. Folgado para quem compra de verdade (algumas vezes por dia), curto
+ * para quem tenta encher o painel da empresa; o limite de pedidos AGUARDANDO pagamento vem antes disso.
+ */
+const LIMITE_CRIACOES_POR_IDENTIDADE = { janelaSegundos: 3600, maximo: 20 };
+
+const INDISPONIVEL: ErroApi = { codigo: "COMPRA_RAPIDA_INDISPONIVEL", mensagem: "A compra rápida deste estabelecimento não está disponível agora." };
+const PEDIDO_NAO_ENCONTRADO: ErroApi = { codigo: "PEDIDO_NAO_ENCONTRADO", mensagem: "Pedido não encontrado." };
+
+function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
+  return resposta.code(status).send(erro);
+}
+
+/**
+ * COMPRA RÁPIDA — RETIRADA NO LOCAL.
+ *
+ * - `GET /publico/empresas/:identidadeId/compra-rapida`: sem sessão; o que o link público precisa para
+ *   abrir direto na compra. 404 quando a empresa não oferece a modalidade agora (inclusive sem Pix direto).
+ * - `POST /pedidos/compra-rapida` e as leituras do cliente: a ÚNICA exceção que deixa o VISITANTE criar
+ *   pedido. O pedido da conversa (`POST /pedidos`) continua exigindo conta.
+ * - `POST /empresas/:empresaId/pedidos/:pedidoId/confirmar-pagamento`: a empresa confirma o Pix recebido.
+ */
+export function registrarRotasCompraRapida(
+  servidor: FastifyInstance,
+  dependencias: { banco: Banco; autenticacao: Autenticacao; eventosPedidos: CanalEventosPedidos; pixDireto: PixDireto; armazenamento: ArmazenamentoDeArquivos },
+) {
+  const { banco, pixDireto, armazenamento } = dependencias;
+  const urlPublica = (chave: string) => armazenamento.urlPublica(chave);
+  // Visitante aceito SÓ nestas rotas; o resto do Jaa continua respondendo CONTA_NECESSARIA a ele.
+  const preHandlerCliente = exigirIdentidadeAtuante(dependencias, { permitirVisitante: true });
+
+  servidor.get("/publico/empresas/:identidadeId/compra-rapida", async (requisicao, resposta) => {
+    const parametros = parametrosEmpresaPublicaSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Dados inválidos." });
+
+    const resultado = await consultarCompraRapidaPublica({ banco, pixDireto }, parametros.data.identidadeId);
+    if (resultado.tipo !== "compra-rapida") return responder(resposta, 404, INDISPONIVEL);
+    const publica: CompraRapidaPublica = {
+      empresa: {
+        identidadeId: resultado.empresa.identidadeId,
+        nome: resultado.empresa.nome,
+        nomeUsuario: resultado.empresa.nomeUsuario,
+        fotoUrl: resultado.fotoChave ? urlPublica(resultado.fotoChave) : null,
+      },
+      funcionamento: resultado.funcionamento,
+      produtos: resultado.produtos.map((produto) => ({
+        id: produto.id,
+        nome: produto.nome,
+        descricao: produto.descricao,
+        precoCentavos: produto.precoCentavos,
+        imagemUrl: produto.imagemChave ? urlPublica(produto.imagemChave) : null,
+      })),
+    };
+    return publica;
+  });
+
+  servidor.post("/pedidos/compra-rapida", { preHandler: preHandlerCliente }, async (requisicao, resposta) => {
+    const { identidadeId, tipoIdentidade, usuarioId } = obterIdentidadeExigida(requisicao);
+    // Quem compra é a PESSOA (ou o visitante); agindo como empresa não se compra de ninguém.
+    if (tipoIdentidade !== "pessoal") return responder(resposta, 403, { codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: "A compra é feita pela sua identidade pessoal." });
+
+    const entrada = criarCompraRapidaEntradaSchema.safeParse(requisicao.body);
+    if (!entrada.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: entrada.error.issues[0]?.message ?? "Dados inválidos." });
+
+    const limite = await consumirLimiteDeUso(banco, `compra-rapida-identidade:${identidadeId}`, LIMITE_CRIACOES_POR_IDENTIDADE);
+    if (!limite.permitido) {
+      return resposta
+        .header("retry-after", String(limite.tenteNovamenteEmSegundos))
+        .code(429)
+        .send({ codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitos pedidos em pouco tempo. Aguarde um pouco." } satisfies ErroApi);
+    }
+
+    const resultado = await criarCompraRapida(dependencias, identidadeId, usuarioId, entrada.data);
+    switch (resultado.tipo) {
+      case "indisponivel":
+        return responder(resposta, 409, INDISPONIVEL);
+      case "empresa-fechada":
+        return responder(resposta, 409, { codigo: "EMPRESA_FECHADA", mensagem: resultado.mensagem });
+      case "limite-aguardando":
+        return responder(resposta, 409, {
+          codigo: "LIMITE_DE_PEDIDOS_ATINGIDO",
+          mensagem: "Você já tem pedidos aguardando pagamento. Pague ou fale com o balcão antes de fazer outro.",
+        });
+      case "itens-invalidos":
+        return responder(resposta, 409, { codigo: "ITENS_INVALIDOS", mensagem: "Algum produto mudou ou não está mais disponível. Atualize a página e escolha de novo." });
+      case "id-cliente-reutilizado":
+        return responder(resposta, 409, { codigo: "ID_CLIENTE_REUTILIZADO", mensagem: "Este identificador de pedido já foi usado para outro pedido." });
+      case "criado":
+      case "ja-existente": {
+        const { pedido } = resultado.registro;
+        // O Pix só existe enquanto o pedido aguarda pagamento (a repetição de um já pago não cobra de novo).
+        const aguardando = pedido.status === "recebido" && !pedido.pagamentoConfirmadoEm;
+        const cobrancaPix = aguardando
+          ? await pixDireto.cobranca({ empresaId: pedido.empresaId, pedidoId: pedido.id, numero: pedido.numero, totalCentavos: pedido.totalCentavos })
+          : null;
+        const corpo = serializarCompraRapida({ registro: resultado.registro, empresa: resultado.empresa, cobrancaPix });
+        return resposta.code(resultado.tipo === "criado" ? 201 : 200).send(corpo);
+      }
+    }
+  });
+
+  servidor.get("/pedidos/compra-rapida", { preHandler: preHandlerCliente }, async (requisicao, resposta) => {
+    const { identidadeId } = obterIdentidadeExigida(requisicao);
+    const consulta = consultaListaSchema.safeParse(requisicao.query);
+    if (!consulta.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Estabelecimento inválido." });
+
+    const pedidos = await listarComprasRapidasDoClienteNaEmpresa({ banco, pixDireto }, identidadeId, consulta.data.empresaIdentidadeId);
+    if (!pedidos) return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
+    const lista: ListaPedidosCompraRapida = { pedidos: pedidos.map(serializarCompraRapida) };
+    return lista;
+  });
+
+  // Só o CLIENTE dono vê o pedido aqui (outra pessoa, outro visitante ou outra origem = 404).
+  servidor.get("/pedidos/compra-rapida/:pedidoId", { preHandler: preHandlerCliente }, async (requisicao, resposta) => {
+    const { identidadeId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosPedidoSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Pedido inválido." });
+
+    const pedido = await obterCompraRapidaDoCliente({ banco, pixDireto }, identidadeId, parametros.data.pedidoId);
+    if (!pedido) return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
+    return serializarCompraRapida(pedido);
+  });
+
+  servidor.post("/empresas/:empresaId/pedidos/:pedidoId/confirmar-pagamento", { preHandler: exigirIdentidadeAutenticada(dependencias) }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosPedidoEmpresaSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Pedido inválido." });
+
+    const resultado = await confirmarPagamentoAutorizado(dependencias, usuarioId, parametros.data.empresaId, parametros.data.pedidoId);
+    switch (resultado.tipo) {
+      case "empresa-nao-encontrada":
+        return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
+      case "pedido-nao-encontrado":
+        return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
+      case "nao-confirmavel":
+        return responder(resposta, 409, { codigo: "TRANSICAO_PEDIDO_INVALIDA", mensagem: "Este pedido não aceita confirmação de pagamento. Recarregue para ver a situação atual." });
+      case "confirmado":
+        return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa));
+    }
+  });
+}

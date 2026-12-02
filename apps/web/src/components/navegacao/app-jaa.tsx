@@ -531,7 +531,7 @@ export function AppJaa({
                     empresaId={ativa.empresa.id}
                     nomeEmpresa={ativa.nomeExibicao}
                     segmento={segmentoDaEmpresaOperavel(ativa.empresa)}
-                    recursos={{ opcoes: capacidadesDaEmpresaAtiva.includes("opcoes_produto"), programacaoSemanal: capacidadesDaEmpresaAtiva.includes("programacao_semanal") }}
+                    recursos={{ opcoes: capacidadesDaEmpresaAtiva.includes("opcoes_produto"), programacaoSemanal: capacidadesDaEmpresaAtiva.includes("programacao_semanal"), compraRapida: capacidadesDaEmpresaAtiva.includes("compra_rapida") }}
                   />
                 )}
 

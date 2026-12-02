@@ -11,6 +11,7 @@ import {
   trocoEsperadoCentavos,
   type DestinoPedido,
   type ModalidadePedido,
+  type OrigemPedido,
   type Pedido,
   type ResumoPedido,
   type StatusPedido,
@@ -22,12 +23,19 @@ import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 // Interface TÉCNICA do Pedido Jaa: card na conversa e detalhe. O Jaa não processa pagamento; só mostra
 // como o cliente pretende pagar NA ENTREGA. Troco aparece SOMENTE no dinheiro com troco.
 
-function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade"> }) {
+function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade" | "pagamentoConfirmadoEm"> }) {
   const troco = trocoEsperadoCentavos(pedido);
   return (
     <>
       <p data-pagamento={pedido.formaPagamentoNaEntrega} className="text-xs">
         Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
+        {/* Pix direto (Compra Rápida): o que vale é a CONFIRMAÇÃO da empresa, nunca o envio do cliente. */}
+        {pedido.formaPagamentoNaEntrega === "pix" &&
+          (pedido.pagamentoConfirmadoEm ? (
+            <span data-pagamento-confirmado className="font-semibold text-marca"> — confirmado às {formatarHorarioMensagem(pedido.pagamentoConfirmadoEm)}</span>
+          ) : (
+            <span data-pagamento-aguardando className="font-semibold text-aviso"> — aguardando confirmação no extrato</span>
+          ))}
       </p>
       {pedido.trocoParaCentavos !== null && (
         <p data-troco className="text-xs">
@@ -69,9 +77,17 @@ function ValoresPedido({ pedido }: { pedido: Pick<ResumoPedido, "subtotalCentavo
  * Acompanhamento: etapas concluídas (com o horário real), a atual e as futuras. As futuras são
  * derivadas da máquina de estados só para exibir — não existem no histórico até acontecerem.
  */
-export function TimelinePedido({ pedido, visaoCliente = false }: { pedido: Pick<Pedido, "status" | "historico"> & { modalidade?: ModalidadePedido }; visaoCliente?: boolean }) {
+export function TimelinePedido({
+  pedido,
+  visaoCliente = false,
+}: {
+  pedido: Pick<Pedido, "status" | "historico"> & { modalidade?: ModalidadePedido; origem?: OrigemPedido };
+  visaoCliente?: boolean;
+}) {
   const modalidade = pedido.modalidade ?? "entrega";
-  const etapas = visaoCliente ? montarTimelineAcompanhamento(pedido.status, pedido.historico, modalidade) : montarTimelinePedido(pedido.status, pedido.historico, modalidade);
+  // Compra Rápida: recebido → entregue (o pagamento aparece à parte, não como etapa).
+  const origem = pedido.origem ?? "conversa";
+  const etapas = visaoCliente ? montarTimelineAcompanhamento(pedido.status, pedido.historico, modalidade, origem) : montarTimelinePedido(pedido.status, pedido.historico, modalidade, origem);
   // Os mesmos status; na retirada "pronto" e "entregue" se leem como "Pronto para retirada" e "Retirado".
   const rotulos = Object.fromEntries(statusPedidoSchema.options.map((status) => [status, visaoCliente ? rotuloStatusPedidoCliente(status, modalidade) : rotuloStatusPedido(status, modalidade)])) as Record<StatusPedido, string>;
 
@@ -245,7 +261,11 @@ export function DetalhePedido({
       <p data-total-pedido className="fonte-display text-base font-bold">
         Total: {formatarPrecoCentavos(pedido.totalCentavos)}
       </p>
-      {pedido.modalidade === "retirada" ? (
+      {pedido.origem === "compra_rapida" ? (
+        <p data-origem-pedido="compra_rapida" className="text-xs font-semibold text-marca">
+          ⚡ Compra rápida · {ROTULO_MODALIDADE_PEDIDO.retirada}: o cliente informa o número no balcão.
+        </p>
+      ) : pedido.modalidade === "retirada" ? (
         <p data-modalidade-pedido="retirada" className="text-xs font-semibold text-marca">
           {ROTULO_MODALIDADE_PEDIDO.retirada}: o cliente vem buscar no estabelecimento.
         </p>

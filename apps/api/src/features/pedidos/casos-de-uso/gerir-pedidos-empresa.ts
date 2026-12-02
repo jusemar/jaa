@@ -50,7 +50,7 @@ export async function listarPedidosDaEmpresaAutorizado(
   banco: Banco,
   usuarioId: string,
   empresaId: string,
-  consulta: Pick<ConsultaPedidosEmpresa, "filtro" | "limite" | "antesDe"> & Partial<Pick<ConsultaPedidosEmpresa, "periodo" | "dataInicial" | "dataFinal">>,
+  consulta: Pick<ConsultaPedidosEmpresa, "filtro" | "limite" | "antesDe"> & Partial<Pick<ConsultaPedidosEmpresa, "periodo" | "dataInicial" | "dataFinal" | "compraRapida">>,
   // Relógio do SERVIDOR: é ele (no fuso da empresa) que diz que dia é hoje. Injetável para os testes.
   agora: () => Date = () => new Date(),
 ): Promise<{ tipo: "lista"; pedidos: PedidoDaEmpresaRegistro[]; total: number; contagens: ContagensPedidosEmpresa } | SemAcesso> {
@@ -65,9 +65,11 @@ export async function listarPedidosDaEmpresaAutorizado(
   const intervalo = fuso ? intervaloDoPeriodo(periodo, { agora: agora(), fuso, dataInicial: consulta.dataInicial, dataFinal: consulta.dataFinal }) : SEM_INTERVALO;
 
   // O PERÍODO vale para a lista e para as contagens; o filtro de status e a página, só para a lista.
+  // A Compra Rápida só entra para quem a pede (clientes que conhecem a origem e a forma `pix`).
+  const incluirCompraRapida = consulta.compraRapida === "sim";
   const [pedidos, porStatus] = await Promise.all([
-    listarPedidosDaEmpresa(banco, empresaId, { status, limite, antesDe: consulta.antesDe, intervalo }),
-    contarPedidosDaEmpresaPorStatus(banco, empresaId, intervalo),
+    listarPedidosDaEmpresa(banco, empresaId, { status, limite, antesDe: consulta.antesDe, intervalo, incluirCompraRapida }),
+    contarPedidosDaEmpresaPorStatus(banco, empresaId, intervalo, incluirCompraRapida),
   ]);
   const contagens = contagensPorFiltro(porStatus);
   // O total do filtro marcado é a própria contagem dele: lista e chips nunca discordam.
@@ -100,7 +102,9 @@ type ResultadoAlterar =
   // Transição impossível pela máquina de estados (salto, regressão, terminal) ou estado já mudou.
   | { tipo: "transicao-invalida"; statusAtual: StatusPedido | null }
   // "Saiu para entrega" sem entregador atribuído e ativo.
-  | { tipo: "entregador-nao-atribuido" };
+  | { tipo: "entregador-nao-atribuido" }
+  // Compra Rápida: entregar antes de a empresa confirmar o pagamento.
+  | { tipo: "pagamento-nao-confirmado" };
 
 /**
  * Avança um passo ou cancela, sempre em UMA transação (status atual + histórico). O `statusAtual`
@@ -144,8 +148,10 @@ export async function executarAlteracaoStatusPedido(
   const atual = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
   if (!atual) return { tipo: "pedido-nao-encontrado" };
 
-  // O próximo passo depende da MODALIDADE (retirada: pronto → entregue, sem as etapas de rua).
-  const novoStatus = intencao.tipo === "cancelar" ? ("cancelado" as const) : proximoStatusPedido(intencao.statusAtual, atual.pedido.modalidade);
+  // O próximo passo depende da MODALIDADE (retirada: pronto → entregue, sem as etapas de rua) e da
+  // ORIGEM (Compra Rápida: recebido → entregue, sem preparação).
+  const novoStatus =
+    intencao.tipo === "cancelar" ? ("cancelado" as const) : proximoStatusPedido(intencao.statusAtual, atual.pedido.modalidade, atual.pedido.origem);
   // Terminal não avança nem cancela; e a intenção precisa partir do estado realmente atual.
   if (!novoStatus || statusPedidoTerminal(intencao.statusAtual) || intencao.statusAtual !== atual.pedido.status) {
     return { tipo: "transicao-invalida", statusAtual: atual.pedido.status };
@@ -160,6 +166,13 @@ export async function executarAlteracaoStatusPedido(
     if (!atribuicao || !entregadorPodeOperar(atribuicao.status)) return { tipo: "entregador-nao-atribuido" };
   }
 
+  /*
+   * COMPRA RÁPIDA: o produto só é entregue com o pagamento confirmado pela empresa — pago e não pago
+   * nunca se confundem. Conferido aqui (mensagem clara) e no próprio UPDATE (sem janela de corrida).
+   */
+  const exigirPagamentoConfirmado = atual.pedido.origem === "compra_rapida" && novoStatus === "entregue";
+  if (exigirPagamentoConfirmado && !atual.pedido.pagamentoConfirmadoEm) return { tipo: "pagamento-nao-confirmado" };
+
   const alteracao = await alterarStatusPedido(banco, {
     pedidoId,
     empresaId,
@@ -167,6 +180,7 @@ export async function executarAlteracaoStatusPedido(
     novoStatus,
     motivo: intencao.tipo === "cancelar" ? intencao.motivo : null,
     operadorUsuarioId: usuarioId,
+    exigirPagamentoConfirmado,
   });
   if (alteracao.tipo !== "alterado") return { tipo: "transicao-invalida", statusAtual: alteracao.statusAtual };
 

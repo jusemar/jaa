@@ -20,7 +20,8 @@ import { fechamentoDoPedido, tituloDoPagamento, OPCOES_MODALIDADE, perguntarModa
  */
 export type ConfirmacaoPedido = { forma: FormaPagamentoEntrega; trocoParaCentavos: number | null };
 
-const ICONE_PAGAMENTO: Record<FormaPagamentoEntrega, NomeIcone> = { dinheiro: "dinheiro", cartao: "cartao" };
+// O pedido da conversa só aceita pagamento PRESENCIAL; o Pix direto existe apenas na Compra Rápida (Web).
+const ICONE_PAGAMENTO: Record<Exclude<FormaPagamentoEntrega, "pix">, NomeIcone> = { dinheiro: "dinheiro", cartao: "cartao" };
 
 export function CabecalhoPedido({ acessorio, aoFechar }: { acessorio?: string; aoFechar: () => void }) {
   const { top } = useSafeAreaInsets();

@@ -1,4 +1,5 @@
-import type { EmpresaPublica, Pedido, PedidoDaEmpresa } from "@jaa/contratos";
+import type { EmpresaPublica, Pedido, PedidoCompraRapida, PedidoDaEmpresa } from "@jaa/contratos";
+import type { CompraRapidaDoCliente } from "../casos-de-uso/compra-rapida.js";
 import type { PedidoComItensRegistro, PedidoDaEmpresaRegistro } from "../repositorios/repositorio-pedidos.js";
 
 // Campos escolhidos um a um: nada de conta, membros, permissões, empresaId interno — e nenhum dado de
@@ -16,6 +17,7 @@ export function serializarPedido(registro: PedidoComItensRegistro, empresa: Empr
     modalidade: pedido.modalidade,
     motivoCancelamento: pedido.motivoCancelamento,
     historico,
+    pagamentoConfirmadoEm: pedido.pagamentoConfirmadoEm?.toISOString() ?? null,
     formaPagamentoNaEntrega: pedido.formaPagamentoNaEntrega,
     trocoParaCentavos: pedido.trocoParaCentavos,
     totalCentavos: pedido.totalCentavos,
@@ -48,6 +50,30 @@ export function serializarPedidoDaEmpresa(registro: PedidoDaEmpresaRegistro): Pe
     totalCentavos: registro.totalCentavos,
     formaPagamentoNaEntrega: registro.formaPagamentoNaEntrega,
     trocoParaCentavos: registro.trocoParaCentavos,
+    origem: registro.origem,
+    pagamentoConfirmadoEm: registro.pagamentoConfirmadoEm?.toISOString() ?? null,
     criadoEm: registro.criadoEm.toISOString(),
+  };
+}
+
+// Pedido da Compra Rápida na visão do CLIENTE: número, situação, valores e itens. Nunca quem confirmou.
+export function serializarCompraRapida({ registro, empresa, cobrancaPix }: CompraRapidaDoCliente): PedidoCompraRapida {
+  const { pedido, itens } = registro;
+  return {
+    id: pedido.id,
+    numero: pedido.numero,
+    status: pedido.status,
+    pagamentoConfirmadoEm: pedido.pagamentoConfirmadoEm?.toISOString() ?? null,
+    motivoCancelamento: pedido.motivoCancelamento,
+    totalCentavos: pedido.totalCentavos,
+    itens: itens.map((item) => ({
+      nomeProduto: item.nomeProduto,
+      quantidade: item.quantidade,
+      precoUnitarioCentavos: item.precoUnitarioCentavos,
+      subtotalCentavos: item.subtotalCentavos,
+    })),
+    empresa: { identidadeId: empresa.identidadeId, nome: empresa.nome, nomeUsuario: empresa.nomeUsuario },
+    cobrancaPix,
+    criadoEm: pedido.criadoEm.toISOString(),
   };
 }

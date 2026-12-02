@@ -17,20 +17,29 @@ export const QUANTIDADE_MAXIMA_POR_ITEM = 99;
 export const MAXIMO_ITENS_POR_PEDIDO = 30;
 export const TOTAL_MAXIMO_PEDIDO_CENTAVOS = 999_999_999;
 
-export const origemPedidoSchema = z.enum(["conversa"]);
+// COMPRA RÁPIDA (0082): pelo link público, sem conversa, sempre retirada e Pix direto.
+export const origemPedidoSchema = z.enum(["conversa", "compra_rapida"]);
 
-// Pagamento PRESENCIAL, na entrega. Nunca há dados de cartão no Jaa.
-export const formaPagamentoEntregaSchema = z.enum(["dinheiro", "cartao"]);
+export type OrigemPedido = z.infer<typeof origemPedidoSchema>;
+
+/*
+ * Forma de pagamento combinada. Dinheiro e cartão: PRESENCIAIS, na entrega/retirada. Pix: só na Compra
+ * Rápida — Pix direto para a conta da empresa, que confirma o recebimento à mão. O Jaa nunca recebe,
+ * guarda nem repassa dinheiro, e nunca há dados de cartão.
+ */
+export const formaPagamentoEntregaSchema = z.enum(["dinheiro", "cartao", "pix"]);
 
 export type FormaPagamentoEntrega = z.infer<typeof formaPagamentoEntregaSchema>;
 
 export const ROTULO_PAGAMENTO_ENTREGA: Record<FormaPagamentoEntrega, string> = {
   dinheiro: "Dinheiro na entrega",
   cartao: "Cartão na entrega",
+  pix: "Pix direto",
 };
 
 // O pagamento é presencial nas duas modalidades: na entrega, ou no balcão quando o cliente retira.
 export function rotuloPagamento(forma: FormaPagamentoEntrega, modalidade: ModalidadePedido = "entrega"): string {
+  if (forma === "pix") return ROTULO_PAGAMENTO_ENTREGA.pix;
   if (modalidade === "retirada") return forma === "dinheiro" ? "Dinheiro na retirada" : "Cartão na retirada";
   return ROTULO_PAGAMENTO_ENTREGA[forma];
 }
@@ -207,6 +216,11 @@ export const pedidoSchema = z.object({
   destino: destinoPedidoSchema.nullable(),
   // Append-only, em ordem cronológica: só o que REALMENTE aconteceu (começa em "recebido").
   historico: z.array(eventoStatusPedidoSchema).min(1),
+  /*
+   * Compra Rápida: quando a EMPRESA confirmou ter recebido o Pix (null = aguardando). Situação
+   * financeira, separada do status. Opcional: campo novo, ignorado por clientes antigos.
+   */
+  pagamentoConfirmadoEm: z.iso.datetime().nullable().optional(),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });
@@ -217,6 +231,10 @@ export type Pedido = z.infer<typeof pedidoSchema>;
 export const resumoPedidoSchema = z.object({
   id: z.uuid(),
   numero: z.number().int().positive(),
+  // Campos novos e opcionais (clientes antigos os ignoram): a Compra Rápida atualiza a tela do cliente
+  // quando a empresa confirma o pagamento, pelo mesmo evento de status.
+  origem: origemPedidoSchema.optional(),
+  pagamentoConfirmadoEm: z.iso.datetime().nullable().optional(),
   status: statusPedidoSchema,
   modalidade: modalidadePedidoSchema,
   formaPagamentoNaEntrega: formaPagamentoEntregaSchema,

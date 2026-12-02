@@ -49,6 +49,7 @@ import { criarAvisoSessoesEncerradas } from "../../src/features/autenticacao/lib
 import { criarCanalEventosMensagens } from "../../src/features/mensagens/lib/eventos-mensagens.js";
 import { criarCanalEventosEntregas } from "../../src/features/entregas/lib/eventos-entregas.js";
 import { criarCanalEventosPedidos } from "../../src/features/pedidos/lib/eventos-pedidos.js";
+import type { PixDireto } from "../../src/features/pedidos/lib/pix-direto.js";
 import { carregarAmbiente } from "../../src/lib/ambiente.js";
 import { configurarRealtime } from "../../src/realtime/configurar-realtime.js";
 
@@ -88,8 +89,11 @@ export function criarAmbienteIntegracao({
    * é exercitada em `limite-de-empresas.test.ts`, que usa o valor real.
    */
   maximoEmpresasCriadasPorConta = Number.POSITIVE_INFINITY,
+  // Pix direto FAKE (Compra Rápida): nenhum teste fala com banco ou provedor de Pix.
+  pixDireto,
 }: {
   maximoEmpresasCriadasPorConta?: number;
+  pixDireto?: PixDireto | undefined;
   telefones: string[];
   prefixoIp: string;
   motorRotas?: MotorDeRotas | undefined;
@@ -365,6 +369,7 @@ export function criarAmbienteIntegracao({
         ...(armazenamento ? { armazenamento } : {}),
         ...(armazenamentoPrivado ? { armazenamentoPrivado } : {}),
         maximoEmpresasCriadasPorConta,
+        ...(pixDireto ? { pixDireto } : {}),
         logger: false,
       });
       configurarRealtime(app, {

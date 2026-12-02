@@ -2,8 +2,9 @@
 
 import { DESCRICAO_PRODUTO_TAMANHO_MAXIMO, DIAS_SEMANA, NOME_PRODUTO_TAMANHO_MAXIMO, ROTULO_DIA_SEMANA, grupoObrigatorio, type CategoriaProduto, type DisponibilidadeProduto, type GrupoOpcoesProduto, type Produto } from "@jaa/contratos";
 import { useRef, useState, type FormEvent } from "react";
+import { alterarCompraRapidaProduto } from "../lib/api-produtos";
 import { IconeCalendario, IconeCheck, IconeDocumento, IconeImagem, IconeOlho, IconeVoltar } from "@/components/ui/icones";
-import { Aviso, Botao, CampoSelecao, CampoTexto, CampoTextoLongo } from "@/components/ui/primitivos";
+import { Aviso, Botao, CampoSelecao, CampoTexto, CampoTextoLongo, Interruptor } from "@/components/ui/primitivos";
 import { centavosParaCampo, formatarPrecoCentavos, interpretarPrecoDigitado } from "../lib/precos";
 import { CabecalhoDaPagina } from "./cabecalho-pagina";
 import { GerenciadorPersonalizacao } from "./gerenciador-personalizacao";
@@ -55,7 +56,7 @@ export function FormularioProduto({
   aoEnviarImagem?: (arquivo: File) => Promise<void>;
   aoRemoverImagem?: () => Promise<void>;
   // Capacidades da empresa (navegação): sem `opcoes_produto` não há grupos; sem `programacao_semanal`, nada por dia.
-  recursos?: { opcoes: boolean; programacaoSemanal: boolean };
+  recursos?: { opcoes: boolean; programacaoSemanal: boolean; compraRapida?: boolean };
   // "Cardápio" (Alimentação) ou "Produtos": só a palavra da trilha.
   vitrine?: string;
 }) {
@@ -227,6 +228,15 @@ export function FormularioProduto({
             </div>
           </article>
 
+          {produto && empresaId && recursos.compraRapida && (
+            <CompraRapidaDoProduto
+              empresaId={empresaId}
+              produto={produto}
+              // Escolha obrigatória de opções impede a Compra Rápida (lá comprar é só a quantidade).
+              exigeEscolhas={grupos.some(grupoObrigatorio)}
+            />
+          )}
+
           {produto && recursos.programacaoSemanal && (
             <section data-um-produto-varios-dias className="mt-5 border-t border-borda py-4">
               <h3 className="flex items-center gap-2 text-sm font-medium lg:text-xs">
@@ -279,6 +289,52 @@ export function FormularioProduto({
         />
       )}
     </div>
+  );
+}
+
+/*
+ * COMPRA RÁPIDA do produto: a empresa escolhe o que oferece no balcão pelo link. Grava na hora, como a
+ * imagem — não depende de "Salvar produto". O servidor confere de novo a regra das opções obrigatórias.
+ */
+function CompraRapidaDoProduto({ empresaId, produto, exigeEscolhas }: { empresaId: string; produto: Produto; exigeEscolhas: boolean }) {
+  const [ativa, setAtiva] = useState(produto.compraRapida ?? false);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  async function alternar(nova: boolean) {
+    setOcupado(true);
+    setErro(null);
+    const resultado = await alterarCompraRapidaProduto(empresaId, produto.id, nova);
+    setOcupado(false);
+    if (resultado.ok) setAtiva(resultado.dados.compraRapida ?? nova);
+    else setErro(resultado.mensagem);
+  }
+  return (
+    <section data-compra-rapida-do-produto className="mt-5 border-t border-borda py-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-medium lg:text-xs">⚡ Compra rápida</h3>
+        <Interruptor
+          id={`compra-rapida-${produto.id}`}
+          rotulo="Oferecer na compra rápida"
+          somenteControle
+          ligado={ativa}
+          disabled={ocupado || (!ativa && exigeEscolhas)}
+          aoMudar={(nova) => void alternar(nova)}
+        />
+      </div>
+      <p className="mt-1.5 text-xs leading-relaxed text-conteudo-suave">
+        {exigeEscolhas
+          ? "Este produto exige escolher opções e por isso não entra na compra rápida."
+          : ativa
+            ? "Aparece no link e no QR Code do balcão: o cliente escolhe a quantidade, paga com Pix e retira."
+            : "Fora da compra rápida. Ligue para oferecer no link e no QR Code do balcão."}
+      </p>
+      {produto.disponibilidade !== "disponivel" && ativa && <p className="mt-1 text-xs text-aviso">Indisponível agora: só aparece quando voltar a ficar disponível.</p>}
+      {erro && (
+        <p role="alert" className="mt-1 text-xs text-perigo">
+          {erro}
+        </p>
+      )}
+    </section>
   );
 }
 

@@ -67,7 +67,20 @@ export const ROTULO_ACAO_AVANCAR: Record<StatusPedido, string | null> = {
  */
 export const FLUXO_STATUS_RETIRADA = ["recebido", "em_preparacao", "pronto", "entregue"] as const satisfies readonly StatusPedido[];
 
-export function fluxoStatusPedido(modalidade: ModalidadePedido = "entrega"): readonly StatusPedido[] {
+/*
+ * COMPRA RÁPIDA (origem `compra_rapida`, sempre retirada): recebido → entregue, sem preparação nem
+ * "pronto". O PAGAMENTO é situação separada (`pagamentoConfirmadoEm`), não status: "Aguardando
+ * pagamento" e "Pagamento confirmado" são o mesmo status `recebido`. Entregar exige o pagamento
+ * confirmado — o servidor confere, e o banco também (CHECK `pedidos_compra_rapida_entregue_pago`).
+ * O fluxo dos pedidos da conversa (restaurantes, delivery, retirada comum) não muda.
+ */
+export const FLUXO_STATUS_COMPRA_RAPIDA = ["recebido", "entregue"] as const satisfies readonly StatusPedido[];
+
+// Origem do pedido como a máquina de estados a enxerga (o enum completo vive em pedido.ts).
+export type OrigemDoFluxo = "conversa" | "compra_rapida";
+
+export function fluxoStatusPedido(modalidade: ModalidadePedido = "entrega", origem: OrigemDoFluxo = "conversa"): readonly StatusPedido[] {
+  if (origem === "compra_rapida") return FLUXO_STATUS_COMPRA_RAPIDA;
   return modalidade === "retirada" ? FLUXO_STATUS_RETIRADA : FLUXO_STATUS_PEDIDO;
 }
 
@@ -79,12 +92,14 @@ const PROXIMO_STATUS_RETIRADA: Record<StatusPedido, StatusPedido | null> = {
   em_rota: null,
 };
 
-export function proximoStatusPedido(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): StatusPedido | null {
+export function proximoStatusPedido(status: StatusPedido, modalidade: ModalidadePedido = "entrega", origem: OrigemDoFluxo = "conversa"): StatusPedido | null {
+  if (origem === "compra_rapida") return status === "recebido" ? "entregue" : null;
   return (modalidade === "retirada" ? PROXIMO_STATUS_RETIRADA : PROXIMO_STATUS)[status];
 }
 
 // A ação de avanço de cada estado, conforme a modalidade (na retirada, a EMPRESA marca a retirada).
-export function rotuloAcaoAvancar(status: StatusPedido, modalidade: ModalidadePedido = "entrega"): string | null {
+export function rotuloAcaoAvancar(status: StatusPedido, modalidade: ModalidadePedido = "entrega", origem: OrigemDoFluxo = "conversa"): string | null {
+  if (origem === "compra_rapida") return status === "recebido" ? "Entregar pedido" : null;
   if (modalidade === "retirada") return status === "pronto" ? "Marcar como retirado" : status === "saiu_para_entrega" || status === "em_rota" ? null : ROTULO_ACAO_AVANCAR[status];
   return ROTULO_ACAO_AVANCAR[status];
 }
@@ -154,6 +169,9 @@ export const MOTIVOS_CANCELAMENTO_SUGERIDOS = [
   "Pedido duplicado",
 ] as const;
 
+// Compra Rápida: o caso comum é o pedido ABANDONADO (o Pix não chegou). Cancelar preserva o histórico.
+export const MOTIVOS_CANCELAMENTO_COMPRA_RAPIDA = ["Pagamento não identificado", "Cliente desistiu", "Produto indisponível", "Pedido duplicado"] as const;
+
 export const motivoCancelamentoSchema = z.string().trim().min(3, "Informe o motivo do cancelamento.").max(MOTIVO_CANCELAMENTO_TAMANHO_MAXIMO);
 
 // Um evento REAL do pedido: só entra no histórico quando acontece (nunca eventos futuros).
@@ -174,8 +192,13 @@ export type EtapaTimelinePedido = { status: StatusPedido; situacao: "concluida" 
  * (derivadas da máquina de estados só para visualização — não existem como registro).
  * Pedido cancelado não segue desenhando o fluxo: mostra o que aconteceu e encerra em "Pedido cancelado".
  */
-export function montarTimelinePedido(status: StatusPedido, historico: EventoStatusPedido[], modalidade: ModalidadePedido = "entrega"): EtapaTimelinePedido[] {
-  const fluxo = fluxoStatusPedido(modalidade);
+export function montarTimelinePedido(
+  status: StatusPedido,
+  historico: EventoStatusPedido[],
+  modalidade: ModalidadePedido = "entrega",
+  origem: OrigemDoFluxo = "conversa",
+): EtapaTimelinePedido[] {
+  const fluxo = fluxoStatusPedido(modalidade, origem);
   const statusVisual = status === "confirmado" ? "recebido" : status === "em_rota" ? "saiu_para_entrega" : status;
   const ocorridoPorStatus = new Map<StatusPedido, string>();
   for (const evento of historico) {
@@ -201,9 +224,14 @@ export function montarTimelinePedido(status: StatusPedido, historico: EventoStat
  * enquanto o histórico ainda não chegou (o resumo do pedido já diz o status, o detalhe ainda está
  * sendo lido): as etapas são derivadas do status atual, SEM horário — nenhum horário é inventado.
  */
-export function montarTimelineAcompanhamento(status: StatusPedido, historico: EventoStatusPedido[], modalidade: ModalidadePedido = "entrega"): EtapaTimelinePedido[] {
-  const fluxo = fluxoStatusPedido(modalidade);
-  const etapas = montarTimelinePedido(status, historico, modalidade);
+export function montarTimelineAcompanhamento(
+  status: StatusPedido,
+  historico: EventoStatusPedido[],
+  modalidade: ModalidadePedido = "entrega",
+  origem: OrigemDoFluxo = "conversa",
+): EtapaTimelinePedido[] {
+  const fluxo = fluxoStatusPedido(modalidade, origem);
+  const etapas = montarTimelinePedido(status, historico, modalidade, origem);
   if (status === "cancelado" || etapas.some((etapa) => etapa.situacao === "atual")) return etapas;
   const statusVisual = status === "confirmado" ? "recebido" : status === "em_rota" ? "saiu_para_entrega" : status;
   const posicaoAtual = fluxo.indexOf(statusVisual);

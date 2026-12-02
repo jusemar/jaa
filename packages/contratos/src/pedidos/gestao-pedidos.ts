@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { participanteConversaSchema } from "../conversas/conversa.ts";
-import { formaPagamentoEntregaSchema } from "./pedido.ts";
+import { formaPagamentoEntregaSchema, origemPedidoSchema } from "./pedido.ts";
 import { entregadorAtribuidoSchema, eventoAtribuicaoSchema } from "../entregas/entregador.ts";
 import { dataLocalSchema, periodoPedidosSchema, problemaDoPeriodoPersonalizado } from "./periodo-pedidos.ts";
 import type { SaidaEntrega } from "../entregas/saida.ts";
@@ -54,6 +54,12 @@ export const consultaPedidosEmpresaSchema = z
     periodo: periodoPedidosSchema.default("todos"),
     dataInicial: dataLocalSchema.optional(),
     dataFinal: dataLocalSchema.optional(),
+    /*
+     * Lista com os pedidos da COMPRA RÁPIDA? Só quem pede ("sim") os recebe: o APK em uso não conhece a
+     * origem nem a forma `pix` e recusaria a página inteira. Sem o parâmetro, lista e contagens ficam
+     * como sempre foram (só pedidos da conversa).
+     */
+    compraRapida: z.enum(["sim"]).optional(),
   })
   .superRefine((consulta, contexto) => {
     if (consulta.periodo !== "personalizado") return;
@@ -107,6 +113,9 @@ export const pedidoDaEmpresaSchema = z.object({
   totalCentavos: z.number().int(),
   formaPagamentoNaEntrega: formaPagamentoEntregaSchema,
   trocoParaCentavos: z.number().int().nullable(),
+  // Compra Rápida: origem e situação do pagamento (campos novos, opcionais para clientes antigos).
+  origem: origemPedidoSchema.optional(),
+  pagamentoConfirmadoEm: z.iso.datetime().nullable().optional(),
   criadoEm: z.iso.datetime(),
 });
 

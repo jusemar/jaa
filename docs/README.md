@@ -54,4 +54,4 @@ O texto dos documentos foi mantido como estava; estas são as leituras válidas:
 
 ## Migrations ainda não aplicadas em produção
 
-Segundo os próprios documentos: `0070`–`0076` (Fases A–F) e `0077` (endereço principal) não estão no Neon; aplicar só com ensaio prévio e autorização (`api-realtime-banco.md`).
+Segundo os próprios documentos: `0070`–`0076` (Fases A–F) e `0077` (endereço principal) não estão no Neon; aplicar só com ensaio prévio e autorização (`api-realtime-banco.md`). `0082` (Compra Rápida) também não.

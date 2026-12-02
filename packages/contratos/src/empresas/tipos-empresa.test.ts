@@ -36,7 +36,7 @@ describe("dependências das capacidades", () => {
   });
 
   it("nenhuma capacidade futura (estoque, comissão) existe ainda; retirada passou a existir", () => {
-    assert.deepEqual([...CAPACIDADES_EMPRESA], ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"]);
+    assert.deepEqual([...CAPACIDADES_EMPRESA], ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "compra_rapida", "agenda", "equipe"]);
     assert.ok(Object.values(DEPENDENCIAS_CAPACIDADE).flat().every((dependencia) => CAPACIDADES_EMPRESA.includes(dependencia)));
   });
 

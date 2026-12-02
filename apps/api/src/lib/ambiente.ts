@@ -43,6 +43,12 @@ const ambienteSchema = z
      * - "expo": envia pelo Expo Push Service.
      */
     PUSH_ENTREGA: z.enum(["desativado", "expo"]).default("desativado"),
+    /*
+     * PIX DIRETO da Compra Rápida (o módulo de Pix direto ainda NÃO está integrado):
+     * - "indisponivel" (padrão): a Compra Rápida fica fechada ao público;
+     * - "previa-local": abre a Compra Rápida SEM cobrança Pix, só para testar o fluxo no PC. Proibida em produção.
+     */
+    COMPRA_RAPIDA_PIX: z.enum(["indisponivel", "previa-local"]).default("indisponivel"),
     // Token de acesso do Expo: só exigido se o projeto ligar "Enhanced Push Security". OPCIONAL; SEGREDO DE SERVIDOR.
     EXPO_ACCESS_TOKEN: opcional(z.string().min(1)),
     // Chave da API da Comtele (Painel Novo). SEGREDO DE SERVIDOR: nunca vai ao Web, ao Mobile nem a log.
@@ -129,6 +135,11 @@ const ambienteSchema = z
         path: ["OTP_ENTREGA"],
         message: "OTP_ENTREGA=desenvolvimento é proibido com NODE_ENV=production.",
       });
+    }
+
+    // A prévia abre a Compra Rápida sem Pix nenhum: nunca pode chegar ao público.
+    if (ambiente.COMPRA_RAPIDA_PIX === "previa-local" && ambiente.NODE_ENV === "production") {
+      contexto.addIssue({ code: "custom", path: ["COMPRA_RAPIDA_PIX"], message: "COMPRA_RAPIDA_PIX=previa-local é proibido com NODE_ENV=production." });
     }
 
     if (ambiente.OTP_EMAIL_ENTREGA === "desenvolvimento" && ambiente.NODE_ENV === "production") {
