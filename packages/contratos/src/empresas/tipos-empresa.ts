@@ -98,7 +98,7 @@ export function planejarDesativacao(atuais: readonly CapacidadeEmpresa[], capaci
 export const CAPACIDADES_SEM_TIPO: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"];
 
 // Capacidades que já têm tela própria. `equipe` fica só no modelo até a fase do vínculo profissional ↔ empresa.
-export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda"];
+export const CAPACIDADES_COM_TELA: readonly CapacidadeEmpresa[] = ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada", "agenda", "equipe"];
 
 // Linguagem de quem usa (criação e "Recursos da empresa"); nunca o nome técnico.
 export const ROTULO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> = {
@@ -119,9 +119,47 @@ export const DESCRICAO_CAPACIDADE: Readonly<Record<CapacidadeEmpresa, string>> =
   programacao_semanal: "Opções diferentes a cada dia, como o prato do dia.",
   entrega: "No endereço do cliente: entregadores, saídas e zonas.",
   retirada: "O cliente busca o pedido no seu estabelecimento.",
-  agenda: "Horários marcados para os seus serviços.",
-  equipe: "Profissionais da equipe com agenda própria (em breve).",
+  agenda: "Serviços com preço e duração, horários de atendimento e agendamentos dos clientes.",
+  equipe: "Profissionais que atendem pela empresa, cada um com a própria agenda: convites, agenda da equipe e comissões.",
 };
+
+/*
+ * RECURSOS POR SEGMENTO: o que cada tipo de negócio costuma usar, para a tela de Recursos (e a criação)
+ * mostrar PRIMEIRO o que importa e guardar o resto em "Outros recursos". Só apresentação: nada é ligado ou
+ * desligado por isso, e recurso já ligado aparece sempre entre os principais (o super-app continua
+ * permitindo uma barbearia vender produtos ou um restaurante ter agenda).
+ */
+export const CAPACIDADES_DO_SEGMENTO: Readonly<Record<SegmentoEmpresa, readonly CapacidadeEmpresa[]>> = {
+  alimentacao: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada"],
+  comercio: ["catalogo", "pedidos", "opcoes_produto", "entrega", "retirada"],
+  servicos: ["agenda", "equipe"],
+};
+
+export function organizarRecursos(ativas: readonly CapacidadeEmpresa[], segmento: SegmentoEmpresa | null): { principais: CapacidadeEmpresa[]; outros: CapacidadeEmpresa[] } {
+  if (!segmento) return { principais: [...CAPACIDADES_COM_TELA], outros: [] };
+  const doSegmento = CAPACIDADES_DO_SEGMENTO[segmento];
+  const principais = CAPACIDADES_COM_TELA.filter((capacidade) => doSegmento.includes(capacidade) || ativas.includes(capacidade));
+  return { principais, outros: CAPACIDADES_COM_TELA.filter((capacidade) => !principais.includes(capacidade)) };
+}
+
+// Fora da alimentação, nada de "cardápio", "sabores" ou "prato do dia": o mesmo recurso, nas palavras de quem usa.
+const ROTULO_FORA_DA_ALIMENTACAO: Partial<Record<CapacidadeEmpresa, string>> = { catalogo: "Produtos à venda" };
+const DESCRICAO_FORA_DA_ALIMENTACAO: Partial<Record<CapacidadeEmpresa, string>> = {
+  catalogo: "Produtos que você vende, com preço e foto.",
+  opcoes_produto: "Variações e adicionais dos produtos, como tamanho, cor ou acabamento.",
+  programacao_semanal: "Produtos ou opções que mudam conforme o dia da semana.",
+  pedidos: "O cliente compra os produtos pela conversa.",
+  entrega: "Entrega dos produtos no endereço do cliente: entregadores, saídas e zonas.",
+  retirada: "O cliente busca o produto no seu estabelecimento.",
+};
+
+export function rotuloCapacidade(capacidade: CapacidadeEmpresa, segmento: SegmentoEmpresa | null): string {
+  return (segmento && segmento !== "alimentacao" && ROTULO_FORA_DA_ALIMENTACAO[capacidade]) || ROTULO_CAPACIDADE[capacidade];
+}
+
+export function descricaoCapacidade(capacidade: CapacidadeEmpresa, segmento: SegmentoEmpresa | null): string {
+  return (segmento && segmento !== "alimentacao" && DESCRICAO_FORA_DA_ALIMENTACAO[capacidade]) || DESCRICAO_CAPACIDADE[capacidade];
+}
 
 /* ---------- Segmentos e tipos ---------- */
 

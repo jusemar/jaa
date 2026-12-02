@@ -138,13 +138,101 @@ export function erroDaGrade(periodos: readonly PeriodoAtendimento[]): string | n
   return periodosSeSobrepoem([...periodos]) ? "Há horários sobrepostos no mesmo dia." : null;
 }
 
-/** "Ter 09:00–12:00, 14:00–18:00 · Qua 09:00–18:00"; vazia = sem horários combinados. */
+/** Os períodos de UM dia em texto ("09:00–12:00, 14:00–18:00"); null = não atende. */
+function horariosDoDia(periodos: readonly PeriodoAtendimento[], dia: number): string | null {
+  const doDia = ordenar(periodos.filter((periodo) => periodo.diaSemana === dia));
+  return doDia.length > 0 ? doDia.map((periodo) => `${periodo.inicio}–${periodo.fim}`).join(", ") : null;
+}
+
+/**
+ * A grade COMPACTA: dias SEGUIDOS com exatamente os mesmos períodos ficam juntos ("Seg–Sex" · "09:00–18:00").
+ * Dias com períodos diferentes (ou separados por um dia de folga) nunca se juntam; vários períodos no dia seguem
+ * todos na linha.
+ */
+export function linhasDaGrade(periodos: readonly PeriodoAtendimento[]): { dias: string; horarios: string }[] {
+  const linhas: { de: number; ate: number; horarios: string }[] = [];
+  for (let dia = 1; dia <= 7; dia += 1) {
+    const horarios = horariosDoDia(periodos, dia);
+    if (!horarios) continue;
+    const ultima = linhas[linhas.length - 1];
+    if (ultima && ultima.ate === dia - 1 && ultima.horarios === horarios) ultima.ate = dia;
+    else linhas.push({ de: dia, ate: dia, horarios });
+  }
+  return linhas.map((linha) => ({ dias: linha.de === linha.ate ? (NOME_DIA_CURTO[linha.de] ?? "") : `${NOME_DIA_CURTO[linha.de] ?? ""}–${NOME_DIA_CURTO[linha.ate] ?? ""}`, horarios: linha.horarios }));
+}
+
+/** "Seg–Sex 09:00–18:00 · Sáb–Dom 04:00–23:59"; vazia = sem horários combinados. */
 export function textoDaGrade(periodos: readonly PeriodoAtendimento[]): string {
   if (periodos.length === 0) return "Sem horários combinados";
-  const dias = [...new Set(ordenar([...periodos]).map((periodo) => periodo.diaSemana))];
-  return dias
-    .map((dia) => `${NOME_DIA_CURTO[dia]} ${periodos.filter((periodo) => periodo.diaSemana === dia).map((periodo) => `${periodo.inicio}–${periodo.fim}`).join(", ")}`)
+  return linhasDaGrade(periodos)
+    .map((linha) => `${linha.dias} ${linha.horarios}`)
     .join(" · ");
+}
+
+const NOME_DIA_LONGO: Record<number, string> = { 1: "Segunda", 2: "Terça", 3: "Quarta", 4: "Quinta", 5: "Sexta", 6: "Sábado", 7: "Domingo" };
+
+/*
+ * ALTERAÇÕES PROPOSTAS: o que muda da versão EM VIGOR para a proposta, para ninguém comparar duas propostas
+ * inteiras de cabeça. Horários dia a dia ("Antes: Não atende · Depois: 04:00–23:59"); serviços, preços e
+ * comissão por item; e o resto, quando igual, numa frase só. Proposta sem condições financeiras HERDA as em vigor
+ * (regra do servidor), então não conta como mudança de dinheiro.
+ */
+export interface AlteracoesDaProposta {
+  dias: { dia: string; antes: string; depois: string }[];
+  servicos: string[];
+  financeiroMudou: boolean;
+  modeloMudou: boolean;
+}
+
+export function alteracoesDaProposta(vigente: PropostaVinculo, proposta: PropostaVinculo, formatar: (centavos: number) => string): AlteracoesDaProposta {
+  const dias: AlteracoesDaProposta["dias"] = [];
+  for (let dia = 1; dia <= 7; dia += 1) {
+    const antes = horariosDoDia(vigente.periodos, dia);
+    const depois = horariosDoDia(proposta.periodos, dia);
+    if (antes !== depois) dias.push({ dia: NOME_DIA_LONGO[dia] ?? "", antes: antes ?? "Não atende", depois: depois ?? "Não atende" });
+  }
+  const servicos: string[] = [];
+  const regra = (comissao: PropostaVinculo["servicos"][number]["comissao"]) => JSON.stringify(comissao ?? null);
+  for (const novo of proposta.servicos) {
+    const antigo = vigente.servicos.find((item) => item.servicoId === novo.servicoId);
+    if (!antigo) servicos.push(`Novo serviço: ${novo.nome} (${formatar(novo.precoCentavos)})`);
+    else {
+      if (antigo.precoCentavos !== novo.precoCentavos) servicos.push(`${novo.nome}: ${formatar(antigo.precoCentavos)} → ${formatar(novo.precoCentavos)}`);
+      if (antigo.duracaoMinutos !== novo.duracaoMinutos) servicos.push(`${novo.nome}: ${antigo.duracaoMinutos} min → ${novo.duracaoMinutos} min`);
+      if (regra(antigo.comissao) !== regra(novo.comissao)) servicos.push(`${novo.nome}: comissão própria do serviço mudou`);
+    }
+  }
+  for (const antigo of vigente.servicos) if (!proposta.servicos.some((item) => item.servicoId === antigo.servicoId)) servicos.push(`Sai do vínculo: ${antigo.nome}`);
+  const financeiroMudou = proposta.financeiro !== null && JSON.stringify(proposta.financeiro) !== JSON.stringify(vigente.financeiro);
+  return { dias, servicos, financeiroMudou, modeloMudou: proposta.modelo !== vigente.modelo };
+}
+
+/**
+ * O AVISO depois de enviar uma proposta, DERIVADO do estado real dela (nunca um texto que fica para trás): enquanto
+ * pendente, "aguardando"; aceita, recusada ou respondida com contraproposta, a confirmação correspondente (`final`:
+ * pode sumir depois de alguns segundos). Vale para as respostas que chegam pelo realtime, sem F5.
+ */
+export function avisoDaMinhaProposta(detalhe: { vinculo: Pick<VinculoProfissional, "pendente" | "lado">; propostas: readonly Pick<PropostaVinculo, "id" | "status">[] }, propostaId: string): { texto: string; final: boolean } | null {
+  const { pendente } = detalhe.vinculo;
+  if (pendente?.id === propostaId) return { texto: "Proposta enviada. Aguardando resposta.", final: false };
+  const proposta = detalhe.propostas.find((item) => item.id === propostaId);
+  if (!proposta) return null;
+  if (proposta.status === "aceita") return { texto: "Proposta aceita. As novas condições já estão em vigor.", final: true };
+  if (proposta.status === "recusada") return { texto: "Proposta recusada. As condições em vigor continuam valendo.", final: true };
+  if (proposta.status === "substituida" && pendente && pendente.autor !== detalhe.vinculo.lado) return { texto: "Você recebeu uma contraproposta.", final: true };
+  return null;
+}
+
+/**
+ * "Propor novos horários": a MESMA proposta em vigor (modelo, serviços, preços, durações e exceções de comissão),
+ * só com a grade nova. Sem `financeiro`: o servidor herda as condições financeiras vigentes, intactas.
+ */
+export function propostaSoDeHorarios(vigente: PropostaVinculo, periodos: readonly PeriodoAtendimento[]): Omit<ProporCondicoesEntrada, "emRespostaA"> {
+  return {
+    modelo: vigente.modelo,
+    servicos: vigente.servicos.map((servico) => ({ servicoId: servico.servicoId, precoCentavos: servico.precoCentavos, duracaoMinutos: servico.duracaoMinutos, ...(servico.comissao ? { comissao: servico.comissao } : {}) })),
+    periodos: ordenar([...periodos]),
+  };
 }
 
 /* ---------- Vínculo em palavras ---------- */

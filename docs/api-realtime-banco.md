@@ -12,7 +12,7 @@
 
 A API é compartilhada por mobile e web.
 
-Execução: `npm run dev -w @jaa/api` (watch, local) e `npm start -w @jaa/api` (processo persistente para hospedagem, sem watch; TypeScript executado por `tsx`, sem etapa de build, porque os pacotes do monorepo são consumidos como código-fonte). Porta em `PORT` (padrão 3333). Healthcheck: `GET /health` → `{ "status": "ok" }`. Migrations nunca rodam na subida da API: são aplicadas explicitamente (`npm run banco:migrar` com a `DATABASE_URL` do alvo).
+Execução: `npm run dev -w @jaa/api` (watch, local) e `npm start -w @jaa/api` (processo persistente para hospedagem, sem watch; TypeScript executado por `tsx`, sem etapa de build, porque os pacotes do monorepo são consumidos como código-fonte). Porta em `PORT` (padrão 3333). Healthcheck: `GET /health` → `{ "status": "ok" }`. Migrations nunca rodam na subida da API: são aplicadas explicitamente (`npm run banco:migrar` com a `DATABASE_URL` do alvo; alvo remoto exige também `JAA_CONFIRMAR_BANCO_REMOTO=PRODUCTION`).
 
 DEVELOPMENT é LOCAL: API e PostgreSQL rodam no PC de desenvolvimento e o celular acessa pela mesma rede Wi-Fi (Metro na 8081 e API na 3333, pelo IP do PC na rede). Rotina: `npm run mobile:iniciar` / `mobile:parar` (`apps/mobile/scripts/ambiente-local.sh`; atalhos locais `jaa-mobile` e `jaa-mobile-stop`) detecta os IPs do Windows e do WSL, corrige o encaminhamento de portas só quando mudou (UAC), sobe a API e o Metro sem URL fixa (a API é o host de onde o Metro serviu o app) e grava os registros em `~/.cache/jaa`; não roda migrations, não usa USB/adb. Não existe API nem banco públicos de Development. PRODUÇÃO já está no ar (API em `https://api.jaaa.com.br`, Web em `https://jaaa.com.br`, banco no Neon), totalmente separada do ambiente local; a API aceita `PROXIES_CONFIAVEIS` (número de proxies reversos na frente dela: o Fastify lê o IP real só do trecho confiável de `X-Forwarded-For`, nunca `trustProxy: true`; local não define) e deve rodar em UMA instância enquanto presença/digitando ficarem em memória.
 
@@ -59,6 +59,33 @@ Pendências do realtime:
 - múltiplas instâncias da API exigirão adapter compartilhado do Socket.IO **e** coordenação distribuída de presença e digitando: os registros atuais são em memória de uma instância (interfaces `RegistroPresenca`/`RegistroDigitando` permitem trocar a implementação sem mudar handlers) (seção 22);
 - avaliar rate limit/proteção específica do handshake conforme a escala;
 - validar o envio da sessão no Socket.IO do React Native/Expo quando o realtime mobile for implementado.
+
+### Rotinas periódicas e o banco dormindo (Neon)
+
+O Neon (plano Free) suspende o compute depois de 5 min SEM consulta (`suspend_timeout_seconds = 0` = padrão do plano, 300 s; no Free não dá para mudar) e a cota é medida em CU-horas de compute ACORDADO (100/mês = 400 h a 0,25 CU). Até 25/11/2026 as rotinas da API consultavam o banco a cada 15 s (despacho) e 60 s (lembretes) mesmo sem ninguém usando o Jaaa: o compute nunca suspendia e a cota acabou no dia 17.
+
+Regra (`lib/rotina-sob-demanda.ts`): **nenhuma rotina periódica consulta o banco sem motivo**. Uma volta só roda se houve requisição HTTP desde o início da volta anterior (atividade registrada no `onRequest` e no `onSend`, fora `/health`, `/saude` e `OPTIONS`; `onSend` e não `onResponse`, porque com o cliente desistindo no meio — rede móvel — o handler termina e commita mas o `onResponse` não dispara; o Socket.IO não conta: presença e "digitando" vivem em memória e nenhum evento de socket cria trabalho para as rotinas) ou se chegou o próximo vencimento que a própria volta leu do banco:
+
+| Rotina | Intervalo | Sem atividade, volta quando |
+|---|---|---|
+| despacho (`rotina-despacho.ts`) | 15 s | há alguém `na_base` (presença vence pelo relógio) → 15 s; senão no menor `prazo_formacao_em` de saída `em_formacao`; senão só com novo comando |
+| lembretes (`rotina-lembretes.ts`) | 60 s | no próximo `inicio − minutos` de lembrete futuro (`proximoMomentoDeLembrete`); sem nenhum, só com novo comando |
+| visitantes (`rotina-visitantes.ts`) | 60 s | no vencimento mais próximo (24 h sem atividade, ou conta anônima órfã) |
+| retenção da central (`rotina-retencao-notificacoes.ts`) | 10 min (só confere o prazo; **não reage a atividade**, `reageAAtividade: false`) | na subida e uma vez a cada 24 h (a gravação já mantém 20 por destinatário; a lista já esconde o vencido) |
+
+A volta disparada por atividade cai no tique SEGUINTE: rotina com intervalo longo acordaria o banco de novo depois do último uso (medido: visitantes e retenção a 10 min reabriam conexões 10 min depois do último uso, com o Neon já podendo dormir após 5). Por isso toda rotina que reage a atividade tem intervalo ≤ 60 s, e a que não precisa reagir declara `reageAAtividade: false`.
+
+Falha numa volta (`ehBancoInalcancavel` em `lib/erro-seguro.ts` decide): banco INALCANÇÁVEL (rede, banco fora, Neon sem cota, conexão derrubada) → tenta no intervalo normal, porque nada roda no banco e é o que faz um lembrete vencido durante a queda sair logo que ele volta, dentro da tolerância (¼ da antecedência: 15 min no de 60); o log registra só a 1ª, 2ª, 4ª, 8ª… falha seguida. Consulta com ERRO e o banco respondendo (bug) → com atividade, intervalo normal; sem atividade, espera 1, 2, 4… intervalos (teto `ESPERA_MAXIMA_APOS_FALHA_MS`, 15 min), para um erro persistente não manter o Neon acordado. Erros de rotina e respostas 5xx vão ao log por `descreverErroSeguro` (`lib/erro-seguro.ts`): a mensagem de falha do Drizzle traz o SQL e os PARÂMETROS (telefone, nome, token de sessão), então só a causa do driver é registrada; o cliente recebe `500 "Erro interno."` (`setErrorHandler` em `aplicacao.ts`; 4xx inalterados). Com o banco fora, `/health` segue 200 (a hospedagem não reinicia a API à toa) e a API sobe mesmo sem banco.
+
+Vale porque a API roda em UMA instância e todo trabalho dessas rotinas nasce de um comando HTTP dela; com várias instâncias, rever. Toda rotina nova segue o mesmo padrão. O pool (`@jaa/banco`, `conexao.ts`) fecha conexão ociosa em 30 s, desiste de conectar em 15 s (o padrão do `pg` era esperar para sempre) e ignora erro de conexão ociosa (antes, o banco encerrando uma conexão parada derrubava o processo). Clientes: polling de tela (30 s) só com a tela à vista, Web e Mobile.
+
+Teste prolongado (fora da suíte padrão): `npm run test:prolongado -w @jaa/api` (`JAA_PROLONGADO_MINUTOS`, padrão 10) — carga de conexões/mensagens/reconexões medindo heap depois de GC, e depois inatividade exigindo o pool vazio.
+
+### Proteções contra produção no PC
+
+- A API com `NODE_ENV` diferente de `production` **não sobe** com `DATABASE_URL` em host remoto (`exigirBancoLocalForaDeProducao`); exceção consciente: `JAA_PERMITIR_BANCO_REMOTO=1` na linha de comando. Na Railway a guarda não se aplica.
+- `drizzle-kit` com comando que conecta (`migrate`, `push`, `studio`...) em host remoto exige `JAA_CONFIRMAR_BANCO_REMOTO=PRODUCTION` na linha de comando (`packages/banco/drizzle.config.ts`). `generate` e `check` não conectam e não pedem.
+- Testes: só no banco descartável (abaixo). Os scripts `test*` da API carregam o `.env` local, que pode ter SMS/e-mail/push/R2/Mapbox REAIS; `testes/apoio/isolar-provedores-externos.ts` (primeiro `--import`) remove essas chaves e põe `OTP_ENTREGA=desenvolvimento` antes de qualquer teste. Teste real consciente: `JAA_TESTE_PROVEDORES_REAIS=1` na linha de comando.
 
 ## Banco
 

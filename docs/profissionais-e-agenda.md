@@ -55,7 +55,96 @@ O resto abaixo é decisão aprovada para os próximos blocos; **não implementar
 - **avisos**: central de notificações (`notificacoes`: os 20 mais recentes por destinatário, até 30 dias — `rotina-retencao-notificacoes.ts`) e lembretes para o cliente 24 h e 1 h antes (`rotina-lembretes.ts`, uma vez por ocorrência, o momento vive no banco); os mesmos avisos seguem para o push (seção "Notificações");
 - **autorização**: cada identidade só vê e alcança a SUA agenda e os SEUS agendamentos; a da empresa exige operar a identidade empresarial; ids no corpo não escolhem o dono;
 - **interface**: área Agenda (Web e app, pela capacidade `agenda` da identidade atuante), agenda pública e "Agendar" (inclusive pelo Link do Jaa de quem tem serviço agendável), card na conversa;
+- **aba Serviços** (2026-11-25; antes "Atividades", id interno `atividades`): o SERVIÇO é o item principal (lista gerencial nome · preço · duração · situação, pesquisa a partir de 6, ordenação, "Novo serviço" num MODAL compacto na Web — tela cheia no celular — e no lugar da lista no app). Horários e agendamento de uma categoria abrem numa PÁGINA ampla dentro da Agenda (Web; tela própria no app), com rascunho e um "Salvar" que grava pelas mesmas rotas; com alteração não salva, voltar, Esc, trocar de área/identidade (`lib/saida-protegida.ts`), fechar a folha do convite e fechar a aba pedem confirmação. Os horários ficam numa seção própria, uma linha por categoria, fora da tabela de serviços). A ATIVIDADE (`servicos_perfil`) aparece como CATEGORIA — não é só agrupamento: guarda os horários semanais, o "Permitir agendamento" e, se do catálogo, a profissão do Perfil Profissional; por isso os horários aparecem UMA vez, na categoria, e mudar horário/agendamento vale para todos os serviços dela. Com uma categoria só, não há agrupamento visível. "Novo serviço" numa categoria nova (vazia = "Serviços") orquestra as rotas de sempre — criar atividade → horários (copiados de outra categoria, seg–sex 08–18 ou depois) → agendamento → serviço — e remove a atividade recém-criada se um passo falhar (`features/agenda/lib/servicos-da-agenda.ts`, cópia Web/app). Nada mudou no banco nem nos contratos;
+- **grupos de serviços** (2026-11-27): na tela o "grupo" É a atividade da agenda (sem estrutura paralela; horários e agendamento são dele). "Gerenciar grupos" (ação secundária ao lado de "Novo serviço"; modal na Web, tela própria no app) lista os grupos com a quantidade de serviços, CRIA pela rota de sempre (`POST /agenda/atividades`: nasce SEM horários e com agendamento DESLIGADO — dito na tela), RENOMEIA o livre e REMOVE só o grupo livre e VAZIO (no banco, remover a atividade levaria os serviços junto, em cascata). Grupo do Perfil Profissional: só leitura. Nome e remoção saíram da página de Horários e agendamento. **Mover serviço de grupo NÃO existe**: exigiria rota nova e, entre grupo do perfil e grupo livre, quebraria a FK `agendamentos_servico_do_perfil_fk` (serviço + perfil) — pendente de decisão;
+- **grupos recolhíveis** (2026-11-27): com mais de um grupo, cada um abre/fecha pelo cabeçalho (seta, `aria-expanded`; relógio e "+" não alternam), com "Expandir todos"/"Recolher todos" junto da pesquisa; o painel "Horários de atendimento" também recolhe. A preferência (grupos RECOLHIDOS + painel) é só de tela, no aparelho (Web `localStorage`, app `SecureStore`), por conta (identidade pessoal) + identidade atuante (`lib/preferencias-servicos.ts`, cópia Web/app); a pesquisa abre os grupos com resultado sem gravar nada e, ao limpar, volta a preferência. Sem tabela, rota ou migration;
+- **excluir serviço** em uso: além de agendamentos, proposta de vínculo (`servicos_proposta_vinculo_servico_fk`) e fila de espera também recusam (RESTRICT); antes isso virava 500, agora é 409 com os códigos já existentes (`SERVICO_COM_AGENDAMENTOS` / `ATIVIDADE_COM_AGENDAMENTOS`, compatíveis com o APK) e mensagem própria. O caminho continua sendo desativar;
 - A agenda da EMPRESA exige a capacidade `agenda` (seção 7, "Tipos de empresa e capacidades"); a equipe (profissionais vinculados) está na seção seguinte.
 
 
 **Suporte oficial** (`identidades_oficiais`, `0061`): identidade EMPRESARIAL marcada com papel oficial (`suporte`), sem comércio nem vitrine; criada só por script controlado (`apps/api/scripts/criar-identidade-suporte.ts`), nunca por migration ou rota — sem o script, nada aparece. Visitante não conversa com o Suporte (`CONTA_NECESSARIA`); o push do Suporte segue o mesmo texto fixo de qualquer mensagem.
+
+### Contratar um serviço: fluxo único do cliente na conversa (2026-11-30)
+
+- **Onde abre**: o "Agendar" da conversa (Web e app), agindo como pessoa, abre o fluxo NO CENTRO da conversa, como o catálogo.
+  - Não há mais a pergunta "Marcar horário com a empresa" × "Agendar com a equipe", nem painéis em sequência.
+  - Só se pergunta quando as intenções são diferentes: contratar o outro × pôr o outro na minha agenda.
+- **Etapas**, que aparecem conforme as escolhas:
+  - serviço, em cards com ícone, duração, preço (ou "A partir de" o menor) e indicador;
+  - "Com quem deseja agendar?": carrossel numa linha, com "Qualquer profissional" primeiro quando há mais de uma opção e seleção automática quando há uma só;
+  - faixa horizontal de dias da janela, com os dias sem horário desabilitados;
+  - horários reais;
+  - resumo e "Confirmar agendamento".
+- **Dados** (regras de tela em `features/agendar/lib/contratar-servico.ts`, cópia Web/app): as rotas públicas de sempre, juntas pelo `servicoId`.
+  - A agenda própria do prestador vira a opção "Empresa"; cada oferta da equipe vira um profissional.
+  - "Qualquer profissional" une dias e horários das opções; cada horário já diz quem atende e o preço (o menor) antes de confirmar.
+- **Confirmação** pelas rotas existentes, que revalidam disponibilidade e preço, com `idCliente` contra duplicar:
+  - `POST /agendamentos` para a agenda própria;
+  - `POST /agendamentos/equipe` para a equipe; "Qualquer profissional" manda `aceitaOutroProfissional`.
+- **Conflito**: horário que ficou indisponível relê os horários do MESMO dia, mantendo serviço, profissional e dia.
+- **Preservado**: fila de espera de hoje, "Pode ser com outro profissional", observação, registro na conversa e avisos.
+- **Fora deste fluxo**: a busca e o perfil continuam abrindo os fluxos anteriores, e a recepção da empresa continua no `FluxoAgendarEquipe`.
+- **Carrossel na Web**: arrastar com o mouse (cursor grab/grabbing); arraste de mais de 6 px nunca seleciona; setas só de apoio; teclado (setas) e pesquisa por nome acima de 6 opções. No app, o deslizar nativo.
+
+#### Refinamento visual (2026-11-30, 2ª etapa)
+
+- **Cabeçalho**: o da própria conversa, sem segunda barra. Durante o agendamento ele mostra o segmento como subtítulo e o botão "Conversar" (só o ícone no celular estreito); o campo de mensagens some e volta ao retornar.
+- **Colunas**: com a ÁREA a partir de 46rem (`@container`, não a janela), duas colunas.
+  - À esquerda, serviços com pesquisa (a partir de 6) e rolagem própria.
+  - À direita, profissionais, dia, horários e o resumo preso ao pé da coluna.
+  - Com menos espaço, uma coluna em sequência.
+- **Profissionais**:
+  - a própria empresa nunca é card: a agenda dela entra na disponibilidade de "Qualquer profissional" (que começa escolhido);
+  - sem profissional vinculado para o serviço, a seção some;
+  - a distinção empresa × vinculado continua na confirmação (agenda própria × equipe).
+- **Dias**:
+  - o rótulo mostra os meses À VISTA ("Novembro – Dezembro 2026");
+  - setas pulam para o início do mês anterior ou seguinte;
+  - horários em Manhã/Tarde/Noite (só os períodos com horário): o primeiro e o do horário escolhido abrem sozinhos, os outros expandem.
+- **Fila de espera**: aparece só quando HOJE não tem horário livre para o serviço e a fila aceita o serviço.
+  - O texto diz o que a fila faz: o cliente recebe um aviso quando for CHAMADO.
+  - A fila NÃO avisa quando um horário é liberado, e a API não distingue "lotado" de "fechado" — por isso o texto não diz "todos os horários estão ocupados".
+
+#### Ajustes finais (2026-12-01)
+
+- **Fila de espera**: só aparece com HOJE escolhido.
+  - Hoje sem horário livre continua tocável na faixa (borda tracejada) quando a fila aceita o serviço, e a fila ocupa o lugar dos horários.
+  - Escolher outro dia a esconde na hora.
+  - Nada a agendar em hoje sem horário.
+- **Mês**:
+  - o rótulo destaca o mês e o ano da data ESCOLHIDA (sem escolha, o do primeiro dia à vista);
+  - na faixa, cada mês novo começa com a marca dele ("JAN");
+  - setas pulam de mês.
+- **Cards e resumo**:
+  - "Qualquer profissional" só com ícone, nome, preço ("A partir de") e seleção;
+  - resumo compacto, como rodapé da coluna, fora da área que rola: não cobre horários.
+- **Tokens**:
+  - área: `superficie`;
+  - selecionado: `selecionado-fundo` + `selecionado-borda` (o par oficial do cardápio e do carrinho);
+  - dia e horário escolhidos: `marca-forte` com `marca-conteudo`;
+  - blocos informativos e marcas de mês: `superficie-suave`.
+
+### Card inteligente de agendamento na conversa (2026-12-01)
+
+- **O que mostra**: o card mostra o compromisso inteiro sem abrir outra tela.
+  - Cabeçalho: situação e contraparte da conversa.
+  - Corpo: serviço; data com dia da semana; hora "10h15" e duração por extenso; valor.
+  - O modelo é ÚNICO para Web e app: `modeloCardAgendamento` e `detalhesDoCardAgendamento` (`@jaa/contratos`).
+- **Valor, nunca presumido**:
+  - "Pagamento registrado" só com `cobranca.situacao = "pago"` (conclusão com o pagamento registrado);
+  - "Total do atendimento" e "A pagar" vêm do servidor;
+  - senão, "Valor do serviço".
+  - Cancelado: data e hora riscadas, sem ação.
+- **"Mais detalhes"** expande NO card.
+  - Lê `GET /agendamentos/:id` pelo lado de quem vê: só leitura, nada muda.
+  - Cliente vê empresa e profissional. Profissional vê cliente e empresa. Empresa vê cliente e profissional. Cliente e profissional veem também a observação.
+  - A contraparte (já no cabeçalho) não se repete; nunca comissão ou remuneração.
+- **"Abrir agendamento"** abre ESTE agendamento pelo id, não o histórico.
+- **A mensagem não mudou**: nenhum campo novo (`.strict()` no APK em uso) e o mesmo card republicado pelo servidor.
+
+### Financeiro do profissional (2026-12-01)
+
+- Em Empresas → Financeiro, o profissional vê quatro indicadores (Concluídos, Ganhos apurados, A receber, Já recebido), sem "Comissão".
+- Só apresentação (`indicadoresDoPainel`): totais, extrato e PDF não mudam.
+- No app, quatro indicadores ficam dois por linha.
+- A empresa continua com "Comissão".

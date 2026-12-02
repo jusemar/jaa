@@ -5,6 +5,7 @@ import {
   diasDisponiveisServicoSchema,
   disponibilidadeServicoSchema,
   equipePublicaSchema,
+  identidadePublicaSchema,
   listaVinculosSchema,
   servicosParaPropostaSchema,
   type AgendaEquipe,
@@ -16,9 +17,12 @@ import {
   type DiasDisponiveisServico,
   type DisponibilidadeServico,
   type EquipePublica,
+  type IdentidadePublica,
   type ListaVinculos,
   type ProporCondicoesEntrada,
   type ServicosParaProposta,
+  listaAgendamentosPaginadaSchema,
+  type ListaAgendamentosPaginada,
 } from "@jaa/contratos";
 import { requisitarApi, type RespostaApi as ResultadoApi } from "@/lib/api";
 import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
@@ -60,8 +64,13 @@ export const servicosParaProposta = (lado: LadoDaTela, alvo: { vinculoId: string
     servicosParaPropostaSchema,
   );
 
-export const agendaDaEquipe = (empresaId: string, de: string, dias: 1 | 7, vinculoId: string | null): Promise<ResultadoApi<AgendaEquipe>> =>
+// Dia (1), semana (7) ou a grade de um mês (28 a 42).
+export const agendaDaEquipe = (empresaId: string, de: string, dias: number, vinculoId: string | null): Promise<ResultadoApi<AgendaEquipe>> =>
   requisitarApi(`/empresas/${empresaId}/equipe/agenda?de=${de}&dias=${dias}${vinculoId ? `&vinculoId=${vinculoId}` : ""}`, agendaEquipeSchema);
+
+/** Agenda UNIFICADA (Próximos/Histórico): atendimentos dos profissionais pela empresa + os diretos da agenda dela. */
+export const listarAgendamentosUnificados = (empresaId: string, situacao: "proximos" | "anteriores", pagina: number, porPagina: number, ordem: "asc" | "desc"): Promise<ResultadoApi<ListaAgendamentosPaginada>> =>
+  requisitarApi(`/empresas/${empresaId}/equipe/agendamentos?situacao=${situacao}&pagina=${pagina}&porPagina=${porPagina}&ordem=${ordem}`, listaAgendamentosPaginadaSchema);
 
 /* ---------- Agendar na empresa ---------- */
 
@@ -84,3 +93,9 @@ export const agendarNaEmpresa = (entrada: AgendarNaEmpresaEntrada): Promise<Resu
 
 export const agendarClienteNaEquipe = (empresaId: string, entrada: AgendarClienteNaEquipeEntrada): Promise<ResultadoApi<Agendamento>> =>
   requisitarApi(`/empresas/${empresaId}/equipe/agendamentos`, agendamentoSchema, json(entrada));
+
+// Confere um @usuario digitado no convite (consulta pública, a mesma do Link do Jaa): é de uma PESSOA?
+export function conferirPessoaPeloUsuario(nomeUsuario: string): Promise<ResultadoApi<IdentidadePublica>> {
+  return requisitarApi(`/publico/identidades/${encodeURIComponent(nomeUsuario)}`, identidadePublicaSchema);
+}
+

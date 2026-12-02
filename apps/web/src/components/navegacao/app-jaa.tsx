@@ -12,6 +12,7 @@ import { useIdentidadeAtiva } from "@/features/identidades/hooks/use-identidade-
 import { AreaPedidosEmpresa } from "@/features/pedidos/components/area-pedidos-empresa";
 import { usePedidosAguardando } from "@/features/pedidos/hooks/use-pedidos-aguardando";
 import { AreaPerfil } from "@/features/perfil/components/area-perfil";
+import { sairComProtecao } from "@/lib/saida-protegida";
 import { AreaAgenda, type SecaoAgenda } from "@/features/agenda/components/area-agenda";
 import { AreaEquipe } from "@/features/equipe/components/area-equipe";
 import { AreaVinculos } from "@/features/equipe/components/area-vinculos";
@@ -19,7 +20,7 @@ import { AreaPerfilProfissional } from "@/features/profissional/components/area-
 import type { SecaoProfissional } from "@/features/profissional/lib/apresentacao-perfil-profissional";
 import { buscarCapacidadesDaConta } from "@/lib/capacidades-conta";
 import { SinoAvisos } from "@/features/notificacoes/components/sino-avisos";
-import { avisar } from "@/components/ui/avisos";
+import { avisar, avisarEmDestaque } from "@/components/ui/avisos";
 import { BotaoAjuda } from "@/features/suporte/components/ajuda";
 import { buscarSuporte, ouvirFalarComSuporte } from "@/features/suporte/lib/suporte";
 import { useNotificacoes } from "@/features/notificacoes/hooks/use-notificacoes";
@@ -227,8 +228,21 @@ export function AppJaa({
    * com…") não mexem na preferência.
    */
   function abrirPelaNavegacao(id: string) {
-    if (areaComPainelLateral(id)) preferenciaPainel.definir(false);
-    abrir(id);
+    // Uma tela com alteração não salva pergunta antes de trocar de área.
+    sairComProtecao(() => {
+      if (areaComPainelLateral(id)) preferenciaPainel.definir(false);
+      abrir(id);
+    });
+  }
+
+  /*
+   * "Administrar" uma empresa (Minhas empresas): passa a AGIR COMO ela (a mesma troca do seletor no nome, que o
+   * servidor confere) e abre a área pedida. O aviso diz onde voltar a ser você.
+   */
+  async function administrarEmpresa(identidadeId: string, nome: string, area: string) {
+    await identidades.selecionar(identidadeId);
+    abrir(area);
+    avisarEmDestaque(`Agora você está agindo como ${nome}`, "O menu mostra as áreas da empresa. Para voltar a ser você, toque no seu nome no menu e escolha você.");
   }
 
   function abrir(id: string) {
@@ -347,7 +361,8 @@ export function AppJaa({
                 ativa={ativa}
                 erro={identidades.erro}
                 aoSelecionar={(identidadeId) =>
-                  void identidades.selecionar(identidadeId)
+                  // Uma tela com alteração não salva (ex.: Horários e agendamento) pergunta antes de trocar.
+                  sairComProtecao(() => void identidades.selecionar(identidadeId))
                 }
               />
               {sair}
@@ -368,7 +383,8 @@ export function AppJaa({
                 ativa={ativa}
                 erro={identidades.erro}
                 aoSelecionar={(identidadeId) =>
-                  void identidades.selecionar(identidadeId)
+                  // Uma tela com alteração não salva (ex.: Horários e agendamento) pergunta antes de trocar.
+                  sairComProtecao(() => void identidades.selecionar(identidadeId))
                 }
                 rodapeDoMenu={
                   visitante ? (
@@ -452,7 +468,7 @@ export function AppJaa({
              */
             <div data-area-de-trabalho className="min-h-0 flex-1 overflow-y-auto bg-superficie px-4 pb-24 pt-4 md:px-8 md:pb-10">
               {/* Produtos tem tela de duas colunas (formulário + prévia do cliente): precisa de mais largura. */}
-              <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" || areaAtiva === "equipe" ? "max-w-6xl" : "max-w-3xl"}`}>
+              <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" || areaAtiva === "equipe" ? "max-w-6xl" : areaAtiva === "agenda" ? "max-w-5xl" : "max-w-3xl"}`}>
                 {areaAtiva === "entregas" && pessoaComConta && <AreaMinhasEntregas aoAbrirConversa={abrirConversaCom} />}
 
                 {areaAtiva === "profissional" && pessoaComConta && (
@@ -474,11 +490,21 @@ export function AppJaa({
                 {areaAtiva === "vinculos" && pessoaComConta && <AreaVinculos />}
 
                 {ativa.tipo === "empresarial" && areaAtiva === "equipe" && capacidadesDaEmpresaAtiva.includes("equipe") && (
-                  <AreaEquipe key={ativa.empresa.id} empresaId={ativa.empresa.id} empresaIdentidadeId={ativa.identidadeId} fusoHorario="America/Sao_Paulo" />
+                  <AreaEquipe key={ativa.empresa.id} empresaId={ativa.empresa.id} empresaIdentidadeId={ativa.identidadeId} />
                 )}
 
                 {areaAtiva === "agenda" && comAgendaPossivel && (
-                  <AreaAgenda key={`${ativa.identidadeId}:${secaoAgendaPedida ?? "agenda"}`} euIdentidadeId={ativa.identidadeId} secaoInicial={secaoAgendaPedida} recemAtivada={agendaRecemAtivada} />
+                  <AreaAgenda
+                    key={`${ativa.identidadeId}:${secaoAgendaPedida ?? "agenda"}`}
+                    euIdentidadeId={ativa.identidadeId}
+                    euNome={ativa.nomeExibicao}
+                    euFotoUrl={ativa.fotoUrl ?? null}
+                    identidadePessoalId={pessoal?.identidadeId ?? null}
+                    secaoInicial={secaoAgendaPedida}
+                    recemAtivada={agendaRecemAtivada}
+                    // Empresa com equipe: a Agenda é a UNIFICADA (todos os atendimentos feitos por meio da empresa).
+                    equipe={ativa.tipo === "empresarial" && capacidadesDaEmpresaAtiva.includes("equipe") ? { empresaId: ativa.empresa.id, empresaIdentidadeId: ativa.identidadeId, fusoHorario: "America/Sao_Paulo" } : null}
+                  />
                 )}
 
                 {areaAtiva === "perfil" && (
@@ -498,7 +524,7 @@ export function AppJaa({
                     visitante={visitante}
                     {...(ativa.tipo === "empresarial"
                       ? {
-                          recursos: <RecursosDaEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} aoMudar={() => void identidades.recarregar()} />,
+                          recursos: <RecursosDaEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} aoMudar={() => void identidades.recarregar()} aoAbrirArea={abrir} />,
                           comAgenda: capacidadesDaEmpresaAtiva.includes("agenda"),
                           // Horário de funcionamento = quando a empresa RECEBE PEDIDOS: só com Pedidos.
                           ...(capacidadesDaEmpresaAtiva.includes("pedidos") ? { horarios: <HorariosDeFuncionamento key={ativa.empresa.id} empresaId={ativa.empresa.id} /> } : {}),
@@ -509,7 +535,7 @@ export function AppJaa({
                               titulo="Minhas empresas"
                               descricao="Crie uma empresa para vender pelo Jaaa. Para administrá-la, toque no seu nome (no topo) e escolha a empresa."
                             >
-                              <AreaEmpresas aoEmpresaCriada={() => void identidades.recarregar()} />
+                              <AreaEmpresas aoEmpresaCriada={() => void identidades.recarregar()} aoAdministrar={(empresa, area) => void administrarEmpresa(empresa.identidadeId, empresa.nome, area)} />
                             </Secao>
                           ),
                         })}

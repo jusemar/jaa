@@ -57,6 +57,12 @@ export async function capacidadesDaEmpresa(banco: Executor, empresaId: string): 
   return ordenarCapacidades(linhas.map((linha) => linha.capacidade));
 }
 
+/** O segmento do TIPO da empresa (Alimentação, Comércio, Serviços); null = empresa sem tipo. */
+export async function segmentoDaEmpresa(banco: Executor, empresaId: string): Promise<SegmentoEmpresa | null> {
+  const [linha] = await banco.select({ segmento: tiposEmpresa.segmento }).from(empresas).innerJoin(tiposEmpresa, eq(tiposEmpresa.id, empresas.tipoEmpresaId)).where(eq(empresas.id, empresaId));
+  return linha?.segmento ?? null;
+}
+
 export async function empresaTemCapacidade(banco: Executor, empresaId: string, capacidade: CapacidadeEmpresa): Promise<boolean> {
   const [linha] = await banco
     .select({ capacidade: capacidadesEmpresa.capacidade })

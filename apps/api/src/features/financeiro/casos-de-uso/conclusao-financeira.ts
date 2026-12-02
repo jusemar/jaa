@@ -70,7 +70,8 @@ export async function registrarFinanceiroDaConclusao(
       propostaId: vinculo.propostaId,
       empresaId: vinculo.empresaId,
       profissionalIdentidadeId: vinculo.profissionalId,
-      clienteIdentidadeId: atual.cliente.identidadeId,
+      // Cliente sem conta (0078): sem identidade; o nome do momento vai em `clienteNome`.
+      clienteIdentidadeId: agendamento.clienteIdentidadeId,
       clienteNome: atual.cliente.nomeExibicao,
       profissionalNome: atual.profissional.nomeExibicao,
       empresaNome: atual.empresa?.nomeExibicao ?? "",

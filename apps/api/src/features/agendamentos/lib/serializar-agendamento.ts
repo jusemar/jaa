@@ -34,7 +34,8 @@ function operacaoDoAtendimento(linha: AgendamentoComPartes, papel: PapelNoAgenda
   const novo = ofertaPendente?.novoInicio ? local(new Date(ofertaPendente.novoInicio), agendamento.fusoHorario) : null;
   return {
     etapa,
-    acoes: acoesOperacionais(agendamento, papel, agora),
+    // Cliente sem conta (0078): retorno é só para quem tem conta (o servidor recusa); o resto da operação vale igual.
+    acoes: acoesOperacionais(agendamento, papel, agora).filter((acao) => agendamento.clienteIdentidadeId !== null || acao !== "agendar_retorno"),
     chegadaEm: agendamento.chegadaEm?.toISOString() ?? null,
     chegadaPor: agendamento.chegadaPor,
     inicioRealEm: agendamento.inicioRealEm?.toISOString() ?? null,
@@ -51,7 +52,7 @@ function operacaoDoAtendimento(linha: AgendamentoComPartes, papel: PapelNoAgenda
     ofertaPendente: ofertaPendente ? { id: ofertaPendente.id, tipo: ofertaPendente.tipo, novaData: novo?.data ?? null, novaHora: novo?.hora ?? null, profissionalNome: ofertaPendente.profissionalNome } : null,
     retornoDeId: agendamento.retornoDeId,
     // Só para quem administra e só depois de concluído: o que já vem preenchido em "Agendar retorno".
-    retorno: papel !== "cliente" && etapa === "concluido" ? { ofertaId: linha.ofertaRetornoId, servicoId: agendamento.servicoOferecidoId, empresaId: linha.vinculo?.empresaId ?? null } : null,
+    retorno: papel !== "cliente" && etapa === "concluido" && agendamento.clienteIdentidadeId !== null ? { ofertaId: linha.ofertaRetornoId, servicoId: agendamento.servicoOferecidoId, empresaId: linha.vinculo?.empresaId ?? null } : null,
     // O que o cliente paga é dele também; o snapshot manda depois de concluído.
     descontoCentavos: pagamentoRegistrado?.descontoCentavos ?? descontoAplicado,
     cobradoCentavos: pagamentoRegistrado?.cobradoCentavos ?? Math.max(totalCentavos - descontoAplicado, 0),
@@ -94,6 +95,10 @@ export function serializarAgendamento(linha: AgendamentoComPartes, papel: PapelN
     atividade: { nome: agendamento.atividadeNome },
     profissional,
     cliente,
+    // Cliente sem conta (0078): nome e telefone para quem administra (o cliente sem conta nunca é a sessão).
+    ...(agendamento.clienteIdentidadeId === null && agendamento.clienteExternoNome !== null && papel !== "cliente"
+      ? { clienteExterno: { nome: agendamento.clienteExternoNome, telefone: agendamento.clienteExternoTelefone } }
+      : {}),
     // Marcado por uma empresa (vínculo): qual — o profissional e o cliente sabem por onde foi.
     empresa: empresa?.identidadeId ? { identidadeId: empresa.identidadeId, nomeExibicao: empresa.nomeExibicao ?? "", nomeUsuario: empresa.nomeUsuario ?? "" } : null,
     observacao: agendamento.observacao,

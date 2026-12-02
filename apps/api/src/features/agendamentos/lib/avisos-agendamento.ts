@@ -43,6 +43,8 @@ export async function avisarParte(
     pedido?: "antecipar" | "trocar_profissional" | "servico_extra" | "desconto";
   },
 ): Promise<NotificacaoRegistro | null> {
+  // Cliente SEM conta (0078): a "parte" cliente leva o id do próprio agendamento (não há identidade) — não há a quem avisar.
+  if (para === "cliente" && destinatario.identidadeId === agendamento.id) return null;
   const antes = anterior ? dataEHora(anterior, agendamento.fusoHorario) : null;
   return inserirNotificacao(transacao, {
     identidadeId: destinatario.identidadeId,

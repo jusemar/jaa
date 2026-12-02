@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { identidadeOperavelSchema } from "../identidades/identidade-operavel.ts";
-import { atualizarEmpresaEntradaSchema, criarEmpresaEntradaSchema, empresaSchema, slugEmpresaSchema } from "./empresa.ts";
+import { atualizarEmpresaEntradaSchema, criarEmpresaEntradaSchema, empresaSchema, slugEmpresaSchema, slugsCandidatosDoNomeUsuario } from "./empresa.ts";
 
 const uuid = "01a0a394-6225-75f2-b809-b2690993c512";
 
@@ -31,10 +31,18 @@ describe("criarEmpresaEntradaSchema", () => {
     assert.deepEqual(entrada, { nome: "Pizzaria BH", nomeUsuario: "pizzariabh", slug: "pizzaria-bh" });
   });
 
-  it("exige os três campos válidos; @usuario reservado é recusado", () => {
+  it("exige nome e @usuario válidos; @usuario reservado é recusado; o slug é opcional (o servidor deriva)", () => {
     assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "", nomeUsuario: "pizzariabh", slug: "pizzaria-bh" }).success, false);
     assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "Jaa", nomeUsuario: "suporte", slug: "jaa-oficial" }).success, false);
-    assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "Pizzaria", nomeUsuario: "pizzariabh" }).success, false);
+    assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "Pizzaria", nomeUsuario: "pizzariabh" }).success, true);
+    assert.equal(criarEmpresaEntradaSchema.safeParse({ nome: "Pizzaria", nomeUsuario: "pizzariabh", slug: "loja" }).success, false, "slug enviado (app antigo) continua validado");
+  });
+
+  it("slug derivado do @usuario: formato válido, nunca reservado, com variações para o caso de já existir", () => {
+    assert.deepEqual(slugsCandidatosDoNomeUsuario("barbearia_top", 3), ["barbearia-top", "barbearia-top-2", "barbearia-top-3"]);
+    assert.equal(slugsCandidatosDoNomeUsuario("Loja")[0], "loja-2", "reservado puro não é usado");
+    assert.ok(slugsCandidatosDoNomeUsuario("a__b").every((slug) => slugEmpresaSchema.safeParse(slug).success));
+    assert.ok(slugsCandidatosDoNomeUsuario("x".repeat(30)).every((slug) => slug.length <= 60));
   });
 });
 

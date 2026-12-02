@@ -22,7 +22,7 @@ import { gravarCardDoAgendamento, publicarCardDoAgendamento, type DependenciasCa
 import { serializarAgendamento } from "../../agendamentos/lib/serializar-agendamento.js";
 import {
   buscarAgendamentoComPartes,
-  buscarAgendamentoPorTentativa,
+  buscarAgendamentoExternoPorTentativa, buscarAgendamentoPorTentativa,
   ehPessoaComConta,
   inserirAgendamento,
   nomesDasIdentidades,
@@ -157,7 +157,8 @@ async function gravarNaHora(
   transacao: Transacao,
   lado: Lado,
   servico: ServicoNaHora,
-  dados: { idCliente: string; clienteIdentidadeId: string; inicio: Date; aceitarRisco: boolean; observacao: string | null; usuarioId: string },
+  // `clienteIdentidadeId` null = cliente SEM conta (0078): nome/telefone no agendamento, sem card nem aviso a ele.
+  dados: { idCliente: string; clienteIdentidadeId: string | null; clienteExterno?: { nome: string; telefone: string | null } | undefined; inicio: Date; aceitarRisco: boolean; observacao: string | null; usuarioId: string },
   agora: Date,
 ): Promise<{ id: string; avisos: Array<NotificacaoRegistro | null> }> {
   await travarAgenda(transacao, servico.agendaId);
@@ -170,6 +171,8 @@ async function gravarNaHora(
     transacao,
     {
       clienteIdentidadeId: dados.clienteIdentidadeId,
+      clienteExternoNome: dados.clienteIdentidadeId ? null : (dados.clienteExterno?.nome ?? null),
+      clienteExternoTelefone: dados.clienteIdentidadeId ? null : (dados.clienteExterno?.telefone ?? null),
       inicio: dados.inicio,
       fim: new Date(dados.inicio.getTime() + servico.duracaoMinutos * MINUTO),
       servicoNome: servico.nome,
@@ -190,6 +193,12 @@ async function gravarNaHora(
   );
   await registrarEvento(transacao, { agendamentoId: id, evento: "confirmado", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel, detalhe: "Encaixe" });
   if (risco) await registrarEvento(transacao, { agendamentoId: id, evento: "risco_aceito", autorIdentidadeId: lado.identidadeId, autorPapel: lado.papel, detalhe: "Encaixe confirmado com aviso de que pode atrasar o próximo atendimento" });
+  const resumo = { id, inicio: dados.inicio, fusoHorario: servico.fusoHorario, servicoNome: servico.nome };
+  if (!dados.clienteIdentidadeId) {
+    // Sem conta: só o profissional fica sabendo (pela empresa); o cliente está ali, sem conversa no Jaaa.
+    const cliente = { identidadeId: id, nomeExibicao: dados.clienteExterno?.nome ?? "" };
+    return { id, avisos: servico.profissional ? [await avisarParte(transacao, { agendamento: resumo, para: "profissional", destinatario: servico.profissional, outraParte: cliente, tipo: "agendamento_novo", chave: "novo" })] : [] };
+  }
   const card = await gravarCardDoAgendamento(transacao, {
     agendamentoId: id,
     clienteIdentidadeId: dados.clienteIdentidadeId,
@@ -201,7 +210,6 @@ async function gravarNaHora(
   if (card === "bloqueado") throw new Recusa({ tipo: "comunicacao-bloqueada" });
   const nomes = await nomesDasIdentidades(transacao, [dados.clienteIdentidadeId, servico.prestadorIdentidadeId]);
   const cliente = { identidadeId: dados.clienteIdentidadeId, nomeExibicao: nomes.get(dados.clienteIdentidadeId) ?? "" };
-  const resumo = { id, inicio: dados.inicio, fusoHorario: servico.fusoHorario, servicoNome: servico.nome };
   // O profissional precisa saber quando a recepção encaixou alguém; o cliente está ali e vê o card.
   const avisos = servico.profissional ? [await avisarParte(transacao, { agendamento: resumo, para: "profissional", destinatario: servico.profissional, outraParte: cliente, tipo: "agendamento_novo", chave: "novo" })] : [];
   return { id, avisos };
@@ -217,19 +225,21 @@ export async function registrarEncaixe(dependencias: DependenciasCard, lado: Lad
   const { banco } = dependencias;
   const lida = registrarEncaixeEntradaSchema.safeParse(entrada);
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Dados inválidos." };
-  const { idCliente, clienteIdentidadeId, servicoId, inicio, aceitarRisco, observacao } = lida.data;
-  if (!(await ehPessoaComConta(banco, clienteIdentidadeId))) return { tipo: "cliente-nao-encontrado" };
-  const existente = await buscarAgendamentoPorTentativa(banco, clienteIdentidadeId, idCliente);
-  if (existente) return { tipo: "ja-existente", agendamento: await serializar(banco, existente.id, lado.papel, agora) };
+  const { idCliente, clienteExterno, servicoId, inicio, aceitarRisco, observacao } = lida.data;
+  const clienteIdentidadeId = lida.data.clienteIdentidadeId ?? null;
+  if (clienteIdentidadeId && !(await ehPessoaComConta(banco, clienteIdentidadeId))) return { tipo: "cliente-nao-encontrado" };
   const servico = await servicoDoLado(banco, lado, servicoId);
   if (!servico) return { tipo: "servico-nao-encontrado" };
+  // A mesma tentativa: com conta, pelo cliente; sem conta, dentro da agenda (física) do atendimento.
+  const existente = clienteIdentidadeId ? await buscarAgendamentoPorTentativa(banco, clienteIdentidadeId, idCliente) : await buscarAgendamentoExternoPorTentativa(banco, servico.agendaId, idCliente);
+  if (existente) return { tipo: "ja-existente", agendamento: await serializar(banco, existente.id, lado.papel, agora) };
   const donoDoAtendimento = servico.profissional?.identidadeId ?? lado.identidadeId;
   if (donoDoAtendimento === clienteIdentidadeId) return { tipo: "dados-invalidos", mensagem: "Você não pode agendar um horário com você mesmo." };
   const momento = umMinutoCheio(inicio ? new Date(inicio) : agora);
   let avisos: Array<NotificacaoRegistro | null> = [];
   try {
     const id = await banco.transaction(async (transacao) => {
-      const gravado = await gravarNaHora(transacao, lado, servico, { idCliente, clienteIdentidadeId, inicio: momento, aceitarRisco: aceitarRisco ?? false, observacao: observacao?.trim() || null, usuarioId }, agora);
+      const gravado = await gravarNaHora(transacao, lado, servico, { idCliente, clienteIdentidadeId, clienteExterno, inicio: momento, aceitarRisco: aceitarRisco ?? false, observacao: observacao?.trim() || null, usuarioId }, agora);
       avisos = gravado.avisos;
       return gravado.id;
     });
@@ -242,10 +252,11 @@ export async function registrarEncaixe(dependencias: DependenciasCard, lado: Lad
   }
 }
 
-async function depoisDoCommit(dependencias: DependenciasCard, id: string, avisos: Array<NotificacaoRegistro | null>, prestadorIdentidadeId: string, clienteIdentidadeId: string) {
+async function depoisDoCommit(dependencias: DependenciasCard, id: string, avisos: Array<NotificacaoRegistro | null>, prestadorIdentidadeId: string, clienteIdentidadeId: string | null) {
   await publicarCardDoAgendamento(dependencias, id, "criado");
   publicarAvisos(dependencias.eventosMensagens, avisos);
-  await garantirContato(dependencias.banco, prestadorIdentidadeId, clienteIdentidadeId).catch(() => undefined);
+  // Sem conta: não há contato a guardar.
+  if (clienteIdentidadeId) await garantirContato(dependencias.banco, prestadorIdentidadeId, clienteIdentidadeId).catch(() => undefined);
 }
 
 /* ---------- Fila de espera ---------- */

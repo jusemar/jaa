@@ -188,6 +188,30 @@ export async function listarAgendamentos(
   return { tipo: "ok", lista: { ...lista, porPagina, total, totalPaginas: Math.ceil(total / porPagina) } };
 }
 
+/**
+ * AGENDA UNIFICADA da empresa (Próximos e Histórico): os atendimentos dos profissionais pela empresa e os diretos
+ * da agenda dela, na MESMA lista paginada. Cada item sai com o papel de quem o administra — "empresa" (marcado
+ * pelo vínculo) ou "profissional" (a empresa é a dona da agenda) —, então detalhe e ações seguem pelas portas de
+ * sempre. Quem chama já conferiu que a conta opera a empresa (`ver-equipe`).
+ */
+export async function listarAgendamentosUnificados(
+  banco: Banco,
+  empresaIdentidadeId: string,
+  consulta: unknown,
+  agora = new Date(),
+): Promise<{ tipo: "ok"; lista: ListaAgendamentosPaginada } | { tipo: "dados-invalidos"; mensagem: string }> {
+  const lida = consultaListaAgendamentosSchema.safeParse(consulta);
+  if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Consulta inválida." };
+  const { situacao, pagina, porPagina = TAMANHO_PAGINA_AGENDAMENTOS, ordem } = lida.data;
+  const escopo = { unificadaDaEmpresa: empresaIdentidadeId };
+  const [linhas, total] = await Promise.all([
+    listarAgendamentosDoLado(banco, escopo, situacao, agora, porPagina + 1, pagina * porPagina, ordem),
+    contarAgendamentosDoLado(banco, escopo, situacao, agora),
+  ]);
+  const itens = linhas.slice(0, porPagina).map((linha) => serializarAgendamento(linha, linha.empresa?.identidadeId === empresaIdentidadeId ? "empresa" : "profissional", agora));
+  return { tipo: "ok", lista: { itens, pagina, temMais: linhas.length > porPagina, porPagina, total, totalPaginas: Math.ceil(total / porPagina) } };
+}
+
 /*
  * REGRAS DE QUEM REAGENDA = o lado da ROTA (nunca o corpo do pedido): o cliente segue todas as regras do
  * marcar online; o profissional não fica preso à antecedência mínima — que é só para o cliente —, mas
@@ -275,6 +299,8 @@ export async function mudar(
   const { banco } = dependencias;
   let mudou = false;
   let avisos: Array<NotificacaoRegistro | null> = [];
+  // Quem administra o atendimento ANTES da mudança (a troca de profissional muda o dono da agenda).
+  let administradores: string[] = [];
   try {
     await banco.transaction(async (transacao) => {
       // Lado conferido ANTES de travar: ninguém espera na fila de um agendamento que não é seu.
@@ -285,6 +311,7 @@ export async function mudar(
       if (!atual) throw new Interromper({ tipo: "nao-encontrado" });
       // Uma tentativa nova da transação (se houver) recomeça a lista de avisos.
       avisos = [];
+      administradores = [atual.profissional.identidadeId, ...(atual.empresa?.identidadeId ? [atual.empresa.identidadeId] : [])];
       mudou = await alterar(transacao, atual, avisos);
     });
   } catch (erro) {
@@ -292,9 +319,22 @@ export async function mudar(
     if (restricaoViolada(erro, "23P01") === RESTRICAO_CONFLITO) return { tipo: "horario-indisponivel" };
     throw erro;
   }
-  if (mudou) await publicarCardDoAgendamento(dependencias, agendamentoId, "atualizado");
+  if (mudou) {
+    await publicarCardDoAgendamento(dependencias, agendamentoId, "atualizado");
+    await avisarAgendaAtualizada(dependencias, agendamentoId, administradores);
+  }
   publicarAvisos(dependencias.eventosMensagens, avisos);
   return detalheAtual(banco, agendamentoId, lado, agora);
+}
+
+/**
+ * Depois do commit: as telas de quem ADMINISTRA (profissional e empresa, antes e depois da mudança) releem o
+ * atendimento sem F5. O cliente acompanha pelo card da conversa, como sempre.
+ */
+async function avisarAgendaAtualizada(dependencias: DependenciasCard, agendamentoId: string, antes: readonly string[]) {
+  const depois = await buscarAgendamentoComPartes(dependencias.banco, agendamentoId);
+  const destinatarios = [...new Set([...antes, ...(depois ? [depois.profissional.identidadeId, ...(depois.empresa?.identidadeId ? [depois.empresa.identidadeId] : [])] : [])])];
+  if (destinatarios.length > 0) dependencias.eventosMensagens.publicar({ tipo: "agenda-atualizada", agendamentoId, destinatariosIdentidadeIds: destinatarios });
 }
 
 export function cancelarAgendamento(dependencias: DependenciasCard, lado: Lado, agendamentoId: string, agora = new Date(), entrada?: unknown): Promise<ResultadoGestao> {

@@ -2,6 +2,8 @@ import type { Banco } from "@jaa/banco";
 import {
   buscarEmpresasPublicasConsultaSchema,
   modalidadesDaEmpresa,
+  recursosDaEmpresaParaCliente,
+  recursosPublicosEmpresaSchema,
   type CatalogoPublico,
   type ModalidadesPublicas,
   type ErroApi,
@@ -17,16 +19,18 @@ import { consultarCatalogo, consultarProdutoDoCatalogo } from "../casos-de-uso/c
 import { serializarCategoriaPublica, serializarEmpresaPublica, serializarProdutoPublico } from "../lib/serializar-catalogo.js";
 import { serializarGruposPublicos } from "../../produtos/lib/serializar-personalizacao.js";
 import { buscarEmpresaPublicaPorIdentidade, buscarEmpresasPublicas } from "../repositorios/repositorio-empresas-publicas.js";
-import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
+import { capacidadesDaEmpresa, segmentoDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 
 const parametrosEmpresaSchema = z.object({ identidadeId: z.uuid() });
 const parametrosProdutoSchema = z.object({ identidadeId: z.uuid(), produtoId: z.uuid() });
 
-function responder404(resposta: FastifyReply, tipo: "empresa-nao-encontrada" | "produto-nao-encontrado") {
+function responder404(resposta: FastifyReply, tipo: "empresa-nao-encontrada" | "produto-nao-encontrado" | "catalogo-desligado") {
   const erro: ErroApi =
     tipo === "empresa-nao-encontrada"
       ? { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." }
-      : { codigo: "PRODUTO_NAO_ENCONTRADO", mensagem: "Produto não encontrado." };
+      : tipo === "catalogo-desligado"
+        ? { codigo: "RECURSO_NAO_HABILITADO", mensagem: "Esta empresa não oferece produtos pelo Jaaa." }
+        : { codigo: "PRODUTO_NAO_ENCONTRADO", mensagem: "Produto não encontrado." };
   return resposta.code(404).send(erro);
 }
 
@@ -48,6 +52,19 @@ export function registrarRotasCatalogoPublico(
   const { banco, armazenamento } = dependencias;
   // Mesma montagem de URL da administração: o banco guarda a CHAVE do arquivo, nunca o endereço.
   const urlPublica = (chave: string) => armazenamento.urlPublica(chave);
+
+  /*
+   * O que a conversa com a empresa oferece ao cliente (catálogo, carrinho, cardápio ou produtos), pela regra única
+   * `recursosDaEmpresaParaCliente`. Público como o catálogo: só capacidades comerciais e o segmento, nada interno.
+   */
+  servidor.get("/publico/empresas/:identidadeId/recursos", async (requisicao, resposta) => {
+    const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responderDadosInvalidos(resposta);
+    const empresa = await buscarEmpresaPublicaPorIdentidade(banco, parametros.data.identidadeId);
+    if (!empresa) return responder404(resposta, "empresa-nao-encontrada");
+    const [capacidades, segmento] = await Promise.all([capacidadesDaEmpresa(banco, empresa.empresaId), segmentoDaEmpresa(banco, empresa.empresaId)]);
+    return recursosPublicosEmpresaSchema.parse(recursosDaEmpresaParaCliente(capacidades, segmento));
+  });
 
   servidor.get("/publico/empresas/:identidadeId/catalogo", async (requisicao, resposta) => {
     const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);

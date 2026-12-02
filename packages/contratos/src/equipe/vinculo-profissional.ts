@@ -156,7 +156,15 @@ export type EncerrarVinculoEntrada = z.input<typeof encerrarVinculoEntradaSchema
 
 /* ---------- Respostas ---------- */
 
-const parteVinculoSchema = z.object({ identidadeId: z.uuid(), nomeExibicao: z.string(), nomeUsuario: z.string() }).strict();
+const parteVinculoSchema = z
+  .object({
+    identidadeId: z.uuid(),
+    nomeExibicao: z.string(),
+    nomeUsuario: z.string(),
+    // Campo novo: a foto da OUTRA parte que quem vê pode ver (privacidade da foto decidida no servidor). null = iniciais.
+    fotoUrl: z.string().nullable().optional(),
+  })
+  .strict();
 
 export const servicoDaPropostaSchema = z
   .object({

@@ -21,7 +21,10 @@ export function CabecalhoConversa({
   acoes,
   aoVoltar,
   bloqueada = false,
+  subtitulo,
 }: {
+  // Uma linha fixa no lugar da atividade (ex.: o segmento da empresa durante o agendamento).
+  subtitulo?: string | undefined;
   outraIdentidade: IdentidadeVisivel;
   // Comunicação bloqueada (qualquer sentido): símbolo discreto junto ao nome, sem aviso textual.
   bloqueada?: boolean;
@@ -32,7 +35,7 @@ export function CabecalhoConversa({
 }) {
   const { top } = useSafeAreaInsets();
   const descricaoPresenca = presenca === "online" ? "Disponível agora" : presenca === "offline" ? "Off-line agora" : null;
-  const emDestaque = digitando || presenca === "online";
+  const emDestaque = !subtitulo && (digitando || presenca === "online");
 
   return (
     <View accessibilityLabel="Cabeçalho da conversa" style={[estilos.cabecalho, { paddingTop: Math.max(top, Espaco.dois) }]}>
@@ -58,7 +61,7 @@ export function CabecalhoConversa({
           <View accessibilityLiveRegion="polite" style={estilos.atividade}>
             {emDestaque && <View style={estilos.ponto} />}
             <Texto variante="pequeno" cor={emDestaque ? "marca" : "conteudoSuave"} numberOfLines={1}>
-              {digitando ? "digitando…" : descricaoPresenca ? (presenca === "online" ? "online agora" : "Off-line") : `@${outraIdentidade.nomeUsuario}`}
+              {subtitulo ? subtitulo : digitando ? "digitando…" : descricaoPresenca ? (presenca === "online" ? "online agora" : "Off-line") : `@${outraIdentidade.nomeUsuario}`}
             </Texto>
           </View>
         </View>

@@ -124,11 +124,12 @@ export function CampoTextoLongo({
   dica,
   erro,
   id,
+  compacto = false,
   ...props
-}: TextareaHTMLAttributes<HTMLTextAreaElement> & { rotulo: string; dica?: string; erro?: string | null; id: string }) {
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { rotulo: string; dica?: string; erro?: string | null; id: string; compacto?: boolean }) {
   return (
     <Rotulo texto={rotulo} {...(dica ? { dica } : {})} erro={erro ?? null} id={id}>
-      <textarea {...props} id={id} aria-describedby={erro ? `${id}-erro` : dica ? `${id}-dica` : undefined} className={`${ESTILO_CAMPO} min-h-24 py-2 leading-relaxed`} />
+      <textarea {...props} id={id} aria-describedby={erro ? `${id}-erro` : dica ? `${id}-dica` : undefined} className={`${ESTILO_CAMPO} ${compacto ? "min-h-16" : "min-h-24"} py-2 leading-relaxed`} />
     </Rotulo>
   );
 }

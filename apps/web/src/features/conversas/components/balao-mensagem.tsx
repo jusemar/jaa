@@ -170,7 +170,7 @@ export function BalaoMensagem({
         <div className="group relative flex w-[min(86%,22rem)] min-w-0 flex-col">
           <MenuMensagem acoes={acoes} emBalaoProprio={false} abertoInicialmente={menuAberto} aoMudarAberto={setMenuNoAlto} />
           <span className="sr-only">{propria ? "Você" : nomeRemetente}: </span>
-          <AgendamentoNaConversa resumo={mensagem.agendamento} papel={papelNoCardAgendamento(mensagem.agendamento, identidadeAtualId)} rodape={rodape} />
+          <AgendamentoNaConversa resumo={mensagem.agendamento} papel={papelNoCardAgendamento(mensagem.agendamento, identidadeAtualId)} contraparte={nomeRemetente} rodape={rodape} />
         </div>
       </li>
     );

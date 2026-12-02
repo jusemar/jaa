@@ -53,6 +53,35 @@ export function rotuloEtapa(etapa: EtapaAtendimento | undefined, papel: "cliente
   return (papel === "cliente" ? ROTULO_ETAPA_CLIENTE : ROTULO_ETAPA_ATENDIMENTO)[etapa];
 }
 
+/*
+ * ESTADO do atendimento para QUEM ADMINISTRA (empresa e profissional), com a mesma hierarquia nas duas telas:
+ * agendado → cliente chegou → em atendimento → concluído (ou cancelado / não compareceu). Sem `operacao` (resposta
+ * antiga), o status basta. Cor nunca sozinha: cada estado tem texto e ícone próprios.
+ */
+export function etapaVisivel(agendamento: Pick<Agendamento, "status" | "operacao">): EtapaAtendimento {
+  if (agendamento.operacao?.etapa) return agendamento.operacao.etapa;
+  return agendamento.status === "confirmado" ? "agendado" : agendamento.status;
+}
+
+export const ROTULO_ESTADO_ADMIN: Record<EtapaAtendimento, string> = {
+  agendado: "Agendado",
+  chegou: "Cliente chegou",
+  em_atendimento: "Em atendimento",
+  concluido: "Concluído",
+  cancelado: "Cancelado",
+  nao_compareceu: "Não compareceu",
+};
+
+// Tom (e ícone) de cada estado; quem desenha traduz para o tema da plataforma.
+export const TOM_ESTADO: Record<EtapaAtendimento, "marca" | "atencao" | "ativo" | "neutro" | "perigo" | "aviso"> = {
+  agendado: "marca",
+  chegou: "atencao",
+  em_atendimento: "ativo",
+  concluido: "neutro",
+  cancelado: "perigo",
+  nao_compareceu: "aviso",
+};
+
 /** Atraso em uma frase simples. Para o cliente, sem dizer de quem nem por quê. */
 export function textoAtraso(minutos: number | null | undefined, papel: "cliente" | "profissional" | "empresa"): string | null {
   if (!minutos || minutos < 1) return null;

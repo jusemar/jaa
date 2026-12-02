@@ -7,7 +7,9 @@ import { Icone } from "@/components/ui/icone";
 import { Aviso, Carregando, Cartao } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
+import { useDisponibilidadeNomeUsuario } from "../hooks/use-disponibilidade-nome-usuario";
 import { criarEmpresa, listarTiposEmpresa } from "../lib/api-empresas";
+import { ORIGEM_DO_SITE } from "@/features/perfil/lib/origem-do-site";
 import {
   alternarModalidade,
   capacidadesDaEscolha,
@@ -46,7 +48,8 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
   const [modalidades, setModalidades] = useState<readonly ModalidadePedido[]>(MODALIDADES_INICIAIS);
   const [nome, setNome] = useState("");
   const [nomeUsuario, setNomeUsuario] = useState("");
-  const [slug, setSlug] = useState("");
+  // O @usuario é o endereço público (Link do Jaa); a disponibilidade aparece enquanto se digita.
+  const disponibilidade = useDisponibilidadeNomeUsuario(nomeUsuario);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -66,14 +69,26 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
   const hibrida = tipo ? perguntaHibrida(tipo) : null;
   const erroDescricao = tipo && descricao.trim() !== "" ? erroDaDescricao(tipo, descricao) : null;
   const tipoPronto = tipo !== null && erroDaDescricao(tipo, descricao) === null;
-  const dadosProntos = formularioEmpresaPronto({ nome, nomeUsuario, slug });
+  const dadosProntos = formularioEmpresaPronto({ nome, nomeUsuario }) && disponibilidade.situacao !== "em-uso" && disponibilidade.situacao !== "invalido";
+  const dicaUsuario =
+    disponibilidade.situacao === "vazio"
+      ? "Letras sem acento, números ou _, começando com uma letra."
+      : disponibilidade.situacao === "verificando"
+        ? "Conferindo…"
+        : disponibilidade.situacao === "disponivel"
+          ? `@${disponibilidade.nomeUsuario} está disponível.`
+          : disponibilidade.situacao === "desconhecido"
+            ? "Não foi possível conferir agora; conferimos ao criar."
+            : undefined;
+  const erroUsuario = disponibilidade.situacao === "em-uso" || disponibilidade.situacao === "invalido" ? disponibilidade.mensagem : null;
+  const enderecoDoLink = `${(ORIGEM_DO_SITE ?? "https://jaaa.com.br").replace(/^https?:\/\//, "")}/@${disponibilidade.situacao === "vazio" ? "seu_usuario" : disponibilidade.nomeUsuario}`;
 
   async function criar() {
     if (!tipo || enviando || !dadosProntos) return;
     setErro(null);
     setEnviando(true);
     try {
-      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario, slug }, { tipo, descricao, hibrido, modalidades }));
+      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario }, { tipo, descricao, hibrido, modalidades }));
       if (resultado.ok) aoCriada(resultado.dados);
       else setErro(resultado.status === 0 ? "Sem conexão. Tente de novo." : resultado.mensagem);
     } finally {
@@ -150,7 +165,7 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
               )}
               <View accessibilityLabel="O que você vai usar" style={estilos.usar}>
                 <Texto variante="corpoForte">O que você vai usar</Texto>
-                {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido, modalidades)).map((item) => (
+                {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido, modalidades), tipo.segmento).map((item) => (
                   <View key={item.capacidade} style={estilos.item}>
                     <Icone nome="check" tamanho={18} cor="marca" />
                     <Texto style={estilos.flex}>
@@ -201,9 +216,27 @@ export function FluxoCriarEmpresa({ aoCriada, aoCancelar }: { aoCriada: (empresa
             </Texto>
             <Botao rotulo="Alterar" aparencia="discreto" compacto onPress={() => setPasso("tipo")} />
           </View>
-          <CampoTexto rotulo="Nome da empresa" value={nome} maxLength={50} placeholder="Nome do seu negócio" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setNome} />
-          <CampoTexto rotulo="@usuario da empresa" value={nomeUsuario} maxLength={31} autoCapitalize="none" autoCorrect={false} placeholder="Usuário da empresa" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setNomeUsuario} dica="É o endereço público da empresa no Jaaa." />
-          <CampoTexto rotulo="Endereço da loja" value={slug} maxLength={60} autoCapitalize="none" autoCorrect={false} placeholder="Endereço da loja" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setSlug} dica="Só letras minúsculas, números e hífen." />
+          <CampoTexto rotulo="Nome da empresa" value={nome} maxLength={50} placeholder="Nome do seu negócio" {...SEM_PREENCHIMENTO_AUTOMATICO} onChangeText={setNome} dica="Como os clientes veem a empresa nas conversas e na busca." />
+          <CampoTexto
+            rotulo="@usuario da empresa"
+            value={nomeUsuario}
+            maxLength={31}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="Usuário da empresa"
+            {...SEM_PREENCHIMENTO_AUTOMATICO}
+            onChangeText={setNomeUsuario}
+            {...(dicaUsuario ? { dica: dicaUsuario } : {})}
+            erro={erroUsuario}
+          />
+          {/* O endereço DIGITAL da empresa (Link do Jaa), não o físico. A rota /loja não existe: não há campo para ela. */}
+          <View style={estilos.usar}>
+            <Texto variante="pequenoForte">Link da empresa no Jaaa</Texto>
+            <Texto cor="marca">{enderecoDoLink}</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">
+              É o endereço digital da empresa, não o endereço físico. Quem abrir o link conversa com a empresa. Você poderá compartilhá-lo depois de criar.
+            </Texto>
+          </View>
           <View style={estilos.acoes}>
             <Botao rotulo="Criar empresa" carregando={enviando} textoCarregando="Criando…" disabled={enviando || !dadosProntos} onPress={() => void criar()} />
             <Botao rotulo="Cancelar" aparencia="discreto" disabled={enviando} onPress={aoCancelar} />

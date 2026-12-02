@@ -2,6 +2,7 @@ import * as z from "zod";
 import { formaPagamentoClienteSchema, percentualBpSchema } from "../financeiro/regras.ts";
 import { precoCentavosSchema } from "../produtos/produto.ts";
 import { dataLocalSchema } from "../pedidos/periodo-pedidos.ts";
+import { clienteExternoEntradaSchema } from "./cliente-externo.ts";
 
 /*
  * ATENDIMENTO — a operação do agendamento no dia (Fase D). O `status` continua o de sempre (`confirmado` até
@@ -263,13 +264,16 @@ export type AnaliseEncaixe = z.infer<typeof analiseEncaixeSchema>;
 export const registrarEncaixeEntradaSchema = z
   .object({
     idCliente: z.uuid(),
-    clienteIdentidadeId: z.uuid(),
+    // Cliente com conta no Jaaa OU sem conta (campo novo; exatamente um dos dois).
+    clienteIdentidadeId: z.uuid().optional(),
+    clienteExterno: clienteExternoEntradaSchema.optional(),
     servicoId: z.uuid(),
     inicio: z.iso.datetime({ offset: true }).optional(),
     aceitarRisco: z.boolean().optional(),
     observacao: z.string().max(500).optional(),
   })
-  .strict();
+  .strict()
+  .refine((dados) => (dados.clienteIdentidadeId === undefined) !== (dados.clienteExterno === undefined), "Escolha o cliente: com conta no Jaaa ou sem conta.");
 export type RegistrarEncaixeEntrada = z.input<typeof registrarEncaixeEntradaSchema>;
 
 /* ---------- Fila de espera ---------- */

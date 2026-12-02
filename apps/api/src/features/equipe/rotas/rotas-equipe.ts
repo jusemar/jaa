@@ -12,6 +12,8 @@ import {
   listaVinculosSchema,
   servicosParaPropostaSchema,
   type ErroApi,
+  listaAgendamentosPaginadaSchema,
+  type VinculoProfissional,
 } from "@jaa/contratos";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
@@ -25,6 +27,7 @@ import {
   obterAgendamento,
   reagendarAgendamento,
   type ResultadoGestao,
+  listarAgendamentosUnificados,
 } from "../../agendamentos/casos-de-uso/gerir-agendamento.js";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
@@ -42,6 +45,7 @@ import {
   type ResultadoVinculo,
 } from "../casos-de-uso/negociar-vinculo.js";
 import { empresaDaIdentidade, identidadeDaEmpresa } from "../repositorios/repositorio-vinculos.js";
+import { resolverFotosVisiveis, type MontarUrlPublica } from "../../perfil/lib/visibilidade-foto.js";
 
 function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
   return resposta.code(status).send(erro);
@@ -135,7 +139,11 @@ function concluirGestao(resposta: FastifyReply, resultado: ResultadoGestao | Exc
  * - PÚBLICO (`/publico/empresas/:identidadeId/equipe...`): só ofertas de vínculos ativos, sem nada interno.
  * - CLIENTE (`POST /agendamentos/equipe`): a identidade pessoal da sessão marca.
  */
-export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao; eventosMensagens: CanalEventosMensagens }) {
+export function registrarRotasEquipe(
+  servidor: FastifyInstance,
+  // `urlPublica`: a foto do perfil (a mesma das demais telas), sem novo armazenamento.
+  dependencias: { banco: Banco; autenticacao: Autenticacao; eventosMensagens: CanalEventosMensagens; urlPublica?: MontarUrlPublica },
+) {
   const { banco } = dependencias;
   const daPessoa = exigirIdentidadeAutenticada(dependencias);
   const atuante = exigirIdentidadeAtuante(dependencias);
@@ -148,6 +156,34 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
     return { lado: "profissional", usuarioId, identidadeId };
   };
 
+  /*
+   * FOTO da OUTRA parte em cada vínculo: a que QUEM VÊ pode ver (empresa observa o profissional, o profissional
+   * observa a empresa), pela mesma regra de privacidade do perfil. Nada de upload nem cópia: só a URL da chave.
+   */
+  async function comFotos<T extends VinculoProfissional>(vinculos: readonly T[]): Promise<T[]> {
+    const urlPublica = dependencias.urlPublica;
+    if (!urlPublica || vinculos.length === 0) return [...vinculos];
+    const porObservador = new Map<string, string[]>();
+    for (const vinculo of vinculos) {
+      const observador = vinculo.lado === "empresa" ? vinculo.empresa.identidadeId : vinculo.profissional.identidadeId;
+      porObservador.set(observador, [...(porObservador.get(observador) ?? []), vinculo.lado === "empresa" ? vinculo.profissional.identidadeId : vinculo.empresa.identidadeId]);
+    }
+    const fotos = new Map<string, Map<string, string>>();
+    for (const [observador, ids] of porObservador) fotos.set(observador, await resolverFotosVisiveis(banco, observador, ids, urlPublica));
+    return vinculos.map((vinculo) => {
+      const doObservador = fotos.get(vinculo.lado === "empresa" ? vinculo.empresa.identidadeId : vinculo.profissional.identidadeId);
+      return vinculo.lado === "empresa"
+        ? { ...vinculo, profissional: { ...vinculo.profissional, fotoUrl: doObservador?.get(vinculo.profissional.identidadeId) ?? null } }
+        : { ...vinculo, empresa: { ...vinculo.empresa, fotoUrl: doObservador?.get(vinculo.empresa.identidadeId) ?? null } };
+    });
+  }
+
+  async function concluirComFotos(resposta: FastifyReply, resultado: ResultadoVinculo, criado = false) {
+    if (resultado.tipo !== "ok") return concluirVinculo(resposta, resultado, criado);
+    const [vinculo] = await comFotos([resultado.detalhe.vinculo]);
+    return concluirVinculo(resposta, vinculo ? { ...resultado, detalhe: { ...resultado.detalhe, vinculo } } : resultado, criado);
+  }
+
   /* ---------- Empresa: vínculos ---------- */
 
   servidor.get("/empresas/:empresaId/equipe/vinculos", { preHandler: daPessoa }, async (requisicao, resposta) => {
@@ -155,14 +191,14 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
     if (!parametros.success) return responder(resposta, 404, NAO_ENCONTRADO);
     const resultado = await listarVinculos(banco, daEmpresa(requisicao, parametros.data.empresaId));
     if (resultado.tipo !== "ok") return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
-    return listaVinculosSchema.parse(resultado.lista);
+    return listaVinculosSchema.parse({ ...resultado.lista, itens: await comFotos(resultado.lista.itens) });
   });
 
   servidor.post("/empresas/:empresaId/equipe/vinculos", { preHandler: daPessoa }, async (requisicao, resposta) => {
     const parametros = parametrosEmpresa.safeParse(requisicao.params);
     if (!parametros.success) return responder(resposta, 404, NAO_ENCONTRADO);
     const { usuarioId } = obterIdentidadeExigida(requisicao);
-    return concluirVinculo(resposta, await convidarProfissional(comCard, usuarioId, parametros.data.empresaId, requisicao.body), true);
+    return concluirComFotos(resposta, await convidarProfissional(comCard, usuarioId, parametros.data.empresaId, requisicao.body), true);
   });
 
   // Serviços para montar o CONVITE: os da empresa e, se a @usuario já é de alguém, os dessa pessoa.
@@ -191,7 +227,7 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
     servidor.get(lado.prefixo, { preHandler: daPessoa }, async (requisicao, resposta) => {
       const alvo = ler(requisicao);
       if (!alvo) return responder(resposta, 404, NAO_ENCONTRADO);
-      return concluirVinculo(resposta, await obterVinculo(banco, alvo.contexto, alvo.vinculoId));
+      return concluirComFotos(resposta, await obterVinculo(banco, alvo.contexto, alvo.vinculoId));
     });
 
     servidor.get(`${lado.prefixo}/servicos`, { preHandler: daPessoa }, async (requisicao, resposta) => {
@@ -205,21 +241,21 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
     servidor.post(`${lado.prefixo}/propostas`, { preHandler: daPessoa }, async (requisicao, resposta) => {
       const alvo = ler(requisicao);
       if (!alvo) return responder(resposta, 404, NAO_ENCONTRADO);
-      return concluirVinculo(resposta, await proporCondicoes(comCard, alvo.contexto, alvo.vinculoId, requisicao.body), true);
+      return concluirComFotos(resposta, await proporCondicoes(comCard, alvo.contexto, alvo.vinculoId, requisicao.body), true);
     });
 
     for (const acao of ["aceitar", "recusar", "retirar"] as const) {
       servidor.post(`${lado.prefixo}/${acao}`, { preHandler: daPessoa }, async (requisicao, resposta) => {
         const alvo = ler(requisicao);
         if (!alvo) return responder(resposta, 404, NAO_ENCONTRADO);
-        return concluirVinculo(resposta, await responderPropostaVinculo(comCard, alvo.contexto, alvo.vinculoId, acao, requisicao.body));
+        return concluirComFotos(resposta, await responderPropostaVinculo(comCard, alvo.contexto, alvo.vinculoId, acao, requisicao.body));
       });
     }
 
     servidor.post(`${lado.prefixo}/encerrar`, { preHandler: daPessoa }, async (requisicao, resposta) => {
       const alvo = ler(requisicao);
       if (!alvo) return responder(resposta, 404, NAO_ENCONTRADO);
-      return concluirVinculo(resposta, await encerrarVinculo(comCard, alvo.contexto, alvo.vinculoId, requisicao.body));
+      return concluirComFotos(resposta, await encerrarVinculo(comCard, alvo.contexto, alvo.vinculoId, requisicao.body));
     });
   }
 
@@ -227,7 +263,7 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
 
   servidor.get("/vinculos", { preHandler: daPessoa }, async (requisicao) => {
     const resultado = await listarVinculos(banco, doProfissional(requisicao));
-    return listaVinculosSchema.parse(resultado.tipo === "ok" ? resultado.lista : { itens: [] });
+    return listaVinculosSchema.parse(resultado.tipo === "ok" ? { ...resultado.lista, itens: await comFotos(resultado.lista.itens) } : { itens: [] });
   });
 
   /* ---------- Empresa: Agenda da Equipe e atendimentos ---------- */
@@ -236,11 +272,23 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
     const parametros = parametrosEmpresa.safeParse(requisicao.params);
     if (!parametros.success) return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
     const { usuarioId } = obterIdentidadeExigida(requisicao);
-    const resultado = await agendaDaEquipe(banco, usuarioId, parametros.data.empresaId, requisicao.query);
+    const resultado = await agendaDaEquipe(banco, usuarioId, parametros.data.empresaId, requisicao.query, new Date(), dependencias.urlPublica);
     if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
     if (resultado.tipo === "nao-encontrado") return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
     resposta.header("cache-control", "no-store");
     return agendaEquipeSchema.parse(resultado.agenda);
+  });
+
+  // Agenda UNIFICADA (Próximos/Histórico): os atendimentos dos profissionais pela empresa + os diretos da agenda dela.
+  servidor.get("/empresas/:empresaId/equipe/agendamentos", { preHandler: daPessoa }, async (requisicao, resposta) => {
+    const parametros = parametrosEmpresa.safeParse(requisicao.params);
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const empresa = parametros.success && (await autorizarEmpresa(banco, usuarioId, parametros.data.empresaId, "ver-equipe")) ? await identidadeDaEmpresa(banco, parametros.data.empresaId) : null;
+    if (!empresa) return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
+    const resultado = await listarAgendamentosUnificados(banco, empresa.id, requisicao.query);
+    if (resultado.tipo === "dados-invalidos") return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: resultado.mensagem });
+    resposta.header("cache-control", "no-store");
+    return listaAgendamentosPaginadaSchema.parse(resultado.lista);
   });
 
   // A recepção marca um cliente com conta (achado pela @usuario/Contatos).
@@ -363,7 +411,7 @@ export function registrarRotasEquipe(servidor: FastifyInstance, dependencias: { 
 
   servidor.get("/publico/empresas/:identidadeId/equipe", async (requisicao, resposta) => {
     const parametros = z.object({ identidadeId: z.uuid() }).safeParse(requisicao.params);
-    const equipe = parametros.success ? await equipePublica(banco, parametros.data.identidadeId) : null;
+    const equipe = parametros.success ? await equipePublica(banco, parametros.data.identidadeId, new Date(), dependencias.urlPublica) : null;
     if (!equipe) return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Esta empresa não agenda pela equipe." });
     return equipePublicaSchema.parse(equipe);
   });

@@ -164,6 +164,19 @@ describe("profissional independente (legado) e convite", () => {
     assert.equal((await chamar(beto, "GET", `/vinculos/${ids.vinculoA}`)).status, 404);
     assert.equal((await chamar(edu, "GET", `/empresas/${empresa.b.id}/equipe/vinculos/${ids.vinculoA}`)).status, 404, "a outra empresa não vê o vínculo");
   });
+
+  it("serviço numa proposta não é excluído (nem com a atividade): 409 com o código de sempre, nunca 500", async () => {
+    const agenda = respostaAgendaDaIdentidadeSchema.parse((await chamar(barbeariaA, "GET", "/agenda")).corpo).agenda;
+    const cortes = agenda?.atividades.find((atividade) => atividade.servicosOferecidos.some((servico) => servico.id === ids.corte));
+    assert.ok(cortes);
+    const excluir = await chamar(barbeariaA, "DELETE", `/agenda/atividades/${cortes.id}/servicos/${ids.corte}`);
+    assert.deepEqual([excluir.status, excluir.corpo.codigo], [409, "SERVICO_COM_AGENDAMENTOS"]);
+    assert.match(String(excluir.corpo.mensagem), /proposta de profissional/);
+    const remover = await chamar(barbeariaA, "DELETE", `/agenda/atividades/${cortes.id}`);
+    assert.deepEqual([remover.status, remover.corpo.codigo], [409, "ATIVIDADE_COM_AGENDAMENTOS"]);
+    const depois = respostaAgendaDaIdentidadeSchema.parse((await chamar(barbeariaA, "GET", "/agenda")).corpo).agenda;
+    assert.ok(depois?.atividades.find((atividade) => atividade.id === cortes.id)?.servicosOferecidos.some((servico) => servico.id === ids.corte), "nada foi apagado");
+  });
 });
 
 describe("negociação versionada (proposta, contraproposta, aceite)", () => {

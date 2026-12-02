@@ -9,15 +9,11 @@ import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { SecaoFinanceiraDaProposta } from "@/features/financeiro/components/secao-financeira-da-proposta";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
+import { GradeDoVinculo } from "./grade-do-vinculo";
 import {
-  NOME_DIA_CURTO,
-  adicionarPeriodo,
-  alternarDia,
   alternarOferta,
   condicoesDoRascunho,
   mudarOferta,
-  mudarPeriodo,
-  removerPeriodo,
   servicosDoModelo,
   trocarModelo,
   type RascunhoProposta,
@@ -38,6 +34,7 @@ export function EditorProposta({
   antes,
   aoEnviar,
   aoCancelar,
+  aoGerenciarServicos,
 }: {
   servicos: readonly ServicoParaProposta[];
   modelosPermitidos: readonly ModeloVinculo[];
@@ -48,6 +45,8 @@ export function EditorProposta({
   antes?: ReactNode;
   aoEnviar: (condicoes: Omit<ProporCondicoesEntrada, "emRespostaA">) => void;
   aoCancelar: () => void;
+  // Abre o cadastro de serviços (o mesmo da Agenda) sem sair da proposta.
+  aoGerenciarServicos?: (() => void) | undefined;
 }) {
   const [rascunho, setRascunho] = useState(inicial);
   const [erroLocal, setErroLocal] = useState<string | null>(null);
@@ -88,11 +87,15 @@ export function EditorProposta({
 
       <View style={estilos.bloco}>
         <Texto variante="corpoForte">Serviços neste vínculo</Texto>
+        <Texto variante="pequeno" cor="conteudoSuave">
+          Marque os serviços deste profissional. O preço e a duração aqui valem só para este vínculo; o preço padrão da empresa e vínculos já aceitos não mudam.
+        </Texto>
         {grupos.length === 0 && (
           <Texto variante="pequeno" cor="conteudoSuave">
-            Nenhum serviço disponível neste modelo. Cadastre serviços na Agenda para usá-los aqui.
+            {aoGerenciarServicos ? "Ainda não há serviços neste modelo. Toque em “Cadastrar serviço” — a proposta continua aqui." : "Nenhum serviço disponível neste modelo. Cadastre serviços na Agenda para usá-los aqui."}
           </Texto>
         )}
+        {aoGerenciarServicos && <Botao rotulo={grupos.length === 0 ? "Cadastrar serviço" : "Serviços da empresa"} aparencia="secundario" compacto onPress={aoGerenciarServicos} />}
         {grupos.map((grupo) => (
           <View key={grupo.origem} style={estilos.bloco}>
             <Texto variante="miniForte" cor="conteudoSuave">
@@ -107,7 +110,7 @@ export function EditorProposta({
                     <View style={estilos.flex}>
                       <Texto variante="corpoMedio">{servico.nome}</Texto>
                       <Texto variante="pequeno" cor="conteudoSuave">
-                        {servico.atividade} · base {formatarPrecoCentavos(servico.precoCentavos)} · {servico.duracaoMinutos} min
+                        {servico.atividade} · preço padrão {formatarPrecoCentavos(servico.precoCentavos)} · {servico.duracaoMinutos} min
                       </Texto>
                     </View>
                   </Pressable>
@@ -115,13 +118,13 @@ export function EditorProposta({
                     <View style={estilos.linha}>
                       <View style={estilos.campoCurto}>
                         <Texto variante="pequeno" cor="conteudoSuave">
-                          Preço (R$)
+                          Preço neste vínculo (R$)
                         </Texto>
                         <TextInput accessibilityLabel={`Preço de ${servico.nome}`} keyboardType="decimal-pad" value={oferta.preco} onChangeText={(texto) => setRascunho((atual) => mudarOferta(atual, servico.id, { preco: texto }))} style={estilos.entrada} />
                       </View>
                       <View style={estilos.campoCurto}>
                         <Texto variante="pequeno" cor="conteudoSuave">
-                          Duração (min)
+                          Duração neste vínculo (min)
                         </Texto>
                         <TextInput
                           accessibilityLabel={`Duração de ${servico.nome}`}
@@ -145,47 +148,7 @@ export function EditorProposta({
         <Texto variante="pequeno" cor="conteudoSuave">
           Quando o profissional atende pela empresa. Um horário ocupado em qualquer lugar nunca é oferecido.
         </Texto>
-        <View style={estilos.dias}>
-          {[1, 2, 3, 4, 5, 6, 7].map((dia) => {
-            const ligado = rascunho.periodos.some((periodo) => periodo.diaSemana === dia);
-            return (
-              <Pressable key={dia} accessibilityRole="button" accessibilityState={{ selected: ligado }} onPress={() => setRascunho((atual) => ({ ...atual, periodos: alternarDia(atual.periodos, dia) }))} style={[estilos.dia, ligado && estilos.diaLigado]}>
-                <Texto variante="pequenoForte" cor={ligado ? "marcaConteudo" : "conteudoSuave"}>
-                  {NOME_DIA_CURTO[dia]}
-                </Texto>
-              </Pressable>
-            );
-          })}
-        </View>
-        {[1, 2, 3, 4, 5, 6, 7]
-          .filter((dia) => rascunho.periodos.some((periodo) => periodo.diaSemana === dia))
-          .map((dia) => (
-            <View key={dia} style={estilos.diaGrade}>
-              <Texto variante="corpoForte" style={estilos.nomeDia}>
-                {NOME_DIA_CURTO[dia]}
-              </Texto>
-              <View style={estilos.flex}>
-                {rascunho.periodos.map((periodo, indice) =>
-                  periodo.diaSemana !== dia ? null : (
-                    <View key={indice} style={estilos.linha}>
-                      <TextInput accessibilityLabel={`Início ${NOME_DIA_CURTO[dia]}`} value={periodo.inicio} maxLength={5} keyboardType="numbers-and-punctuation" onChangeText={(texto) => setRascunho((atual) => ({ ...atual, periodos: mudarPeriodo(atual.periodos, indice, "inicio", texto) }))} style={[estilos.entrada, estilos.hora]} />
-                      <Texto cor="conteudoSuave">–</Texto>
-                      <TextInput accessibilityLabel={`Fim ${NOME_DIA_CURTO[dia]}`} value={periodo.fim} maxLength={5} keyboardType="numbers-and-punctuation" onChangeText={(texto) => setRascunho((atual) => ({ ...atual, periodos: mudarPeriodo(atual.periodos, indice, "fim", texto) }))} style={[estilos.entrada, estilos.hora]} />
-                      <Pressable accessibilityRole="button" accessibilityLabel="Remover horário" onPress={() => setRascunho((atual) => ({ ...atual, periodos: removerPeriodo(atual.periodos, indice) }))} style={estilos.icone}>
-                        <Icone nome="lixeira" tamanho={18} />
-                      </Pressable>
-                    </View>
-                  ),
-                )}
-                <Pressable accessibilityRole="button" onPress={() => setRascunho((atual) => ({ ...atual, periodos: adicionarPeriodo(atual.periodos, dia) }))} style={estilos.maisHorario}>
-                  <Icone nome="mais" tamanho={16} cor="marca" />
-                  <Texto variante="pequenoMedio" cor="marca">
-                    Horário
-                  </Texto>
-                </Pressable>
-              </View>
-            </View>
-          ))}
+        <GradeDoVinculo periodos={rascunho.periodos} aoMudar={(periodos) => setRascunho((atual) => ({ ...atual, periodos }))} />
       </View>
 
       <SecaoFinanceiraDaProposta

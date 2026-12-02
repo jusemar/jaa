@@ -42,7 +42,7 @@ import {
   type MesDoCalendario,
   type ProfissionalDoAgendar,
 } from "../lib/fluxo-agendar";
-import { EscolherCliente } from "./escolher-cliente";
+import { IdentificarCliente, type ClienteExternoEscolhido } from "./identificar-cliente";
 
 type Etapa = "cliente" | "servico" | "dia" | "revisao" | "confirmado";
 
@@ -79,6 +79,8 @@ export function FluxoAgendar({
   // O serviço que já vem escolhido: o do retorno ou o tocado na busca. Fora da agenda pública, escolhe-se de novo.
   const servicoDoRetorno = retorno?.servicoId ?? servicoInicialId;
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(clienteInicial === "escolher" || clienteInicial === undefined ? null : clienteInicial);
+  // Cliente SEM conta no Jaaa (só nome e telefone): a confirmação manda `clienteExterno` (nada é criado).
+  const [clienteExterno, setClienteExterno] = useState<ClienteExternoEscolhido | null>(null);
   const { top, bottom } = useSafeAreaInsets();
   const [agenda, setAgenda] = useState<AgendaPublica | null>(null);
   const [erroAgenda, setErroAgenda] = useState<string | null>(null);
@@ -181,7 +183,11 @@ export function FluxoAgendar({
     setErroConfirmacao(null);
     const comum = { idCliente, servicoId: servico.id, inicio: horario.inicio, ...(observacao.trim() ? { observacao } : {}) };
     const resposta = cliente
-      ? await agendarCliente({ ...comum, clienteIdentidadeId: cliente.identidadeId, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) })
+      ? await agendarCliente(
+          clienteExterno
+            ? { ...comum, clienteExterno: { nome: clienteExterno.nome, ...(clienteExterno.telefone ? { telefone: clienteExterno.telefone } : {}) } }
+            : { ...comum, clienteIdentidadeId: cliente.identidadeId, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) },
+        )
       : await confirmarAgendamento({ ...comum, profissionalIdentidadeId: profissional.identidadeId });
     enviandoRef.current = false;
     setEnviando(false);
@@ -248,10 +254,11 @@ export function FluxoAgendar({
           {aviso && <Aviso tom={aviso === AVISO_HORARIO_OCUPADO || aviso === AVISO_SERVICO_INDISPONIVEL ? "atencao" : "informacao"}>{aviso}</Aviso>}
 
           {etapa === "cliente" && (
-            <EscolherCliente
+            <IdentificarCliente
               euIdentidadeId={profissional.identidadeId}
-              aoEscolher={(escolhido) => {
+              aoEscolher={(escolhido, externo) => {
                 setCliente(escolhido);
+                setClienteExterno(externo);
                 setIdCliente(gerarIdCliente());
                 setEtapa("servico");
               }}
@@ -461,7 +468,8 @@ export function Calendario({
             const tocavel = diaTocavel(situacao);
             const escolhido = data === selecionada;
             const hoje = data === primeiraData;
-            const estado = hoje && situacao !== "fora" && situacao !== "verificando" ? "hoje" : situacao;
+            // A cor é SEMPRE a disponibilidade real; "hoje" é uma moldura dourada à parte (como na Web).
+            const estado = situacao;
             return (
               <View key={data} style={estilos.celula}>
                 {/* Moldura (contorno escuro só no escolhido) + quadrado cheio com a cor do estado. */}
@@ -471,7 +479,7 @@ export function Calendario({
                   accessibilityState={{ disabled: !tocavel, selected: escolhido }}
                   disabled={!tocavel}
                   onPress={() => aoEscolher(data)}
-                  style={[estilos.dia, escolhido && estilos.diaEscolhido]}
+                  style={[estilos.dia, escolhido ? estilos.diaEscolhido : hoje ? estilos.diaHoje : null]}
                 >
                   <View style={[estilos.quadradoDia, { backgroundColor: Cores[ESTILO_DIA[estado].fundo] }]}>
                     <Texto variante={estado === "fora" || estado === "verificando" ? "corpo" : "corpoForte"} cor={ESTILO_DIA[estado].texto}>
@@ -488,7 +496,7 @@ export function Calendario({
       <View style={estilos.legenda}>
         {LEGENDA_CALENDARIO.map((item) => (
           <View key={item.estado} style={estilos.itemLegenda}>
-            <View style={[estilos.amostraLegenda, { backgroundColor: Cores[ESTILO_DIA[item.estado].fundo] }]} />
+            <View style={[estilos.amostraLegenda, item.estado === "hoje" ? estilos.amostraHoje : { backgroundColor: Cores[ESTILO_DIA[item.estado].fundo] }]} />
             <Texto variante="pequeno">{item.rotulo}</Texto>
           </View>
         ))}
@@ -496,6 +504,12 @@ export function Calendario({
       {depoisDaJanela && (
         <Texto variante="pequeno" cor="conteudoSuave">
           {depoisDaJanela}
+        </Texto>
+      )}
+      {/* Hoje sem nenhum horário restante (expediente acabou, ocupado, antecedência): dito, não só pintado. */}
+      {dias !== null && dias !== "erro" && !dias.has(primeiraData) && mes.ano === Number(primeiraData.slice(0, 4)) && mes.mes === Number(primeiraData.slice(5, 7)) && (
+        <Texto variante="pequeno" cor="conteudoSuave">
+          Hoje não há mais horários disponíveis.
         </Texto>
       )}
       {(dias === null || dias === "erro" || aviso) && (
@@ -564,6 +578,8 @@ const estilos = StyleSheet.create({
   // Área de toque de 44; a moldura transparente vira o contorno escuro do dia escolhido.
   dia: { borderColor: "transparent", borderRadius: Raio.bloco, borderWidth: 3, height: ALTURA_TOQUE, padding: 2, width: ALTURA_TOQUE },
   diaEscolhido: { borderColor: Cores.conteudo },
+  diaHoje: { borderColor: Cores.ouro },
+  amostraHoje: { backgroundColor: Cores.superficie, borderColor: Cores.ouro, borderWidth: 2 },
   quadradoDia: { alignItems: "center", borderRadius: Raio.compacto, flex: 1, justifyContent: "center" },
   legenda: { columnGap: Espaco.quatro, flexDirection: "row", flexWrap: "wrap", paddingHorizontal: Espaco.dois, paddingTop: Espaco.dois, rowGap: Espaco.dois },
   itemLegenda: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },

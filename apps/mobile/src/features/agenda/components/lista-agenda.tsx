@@ -6,6 +6,8 @@ import { Texto } from "@/components/ui/texto";
 import { Cores, Espaco } from "@/constants/theme";
 import { Detalhe } from "@/features/agendamentos/components/area-agendamentos";
 import { listarAgendamentosPaginados } from "@/features/agendamentos/lib/api-agendamentos";
+import { listarAgendamentosUnificados } from "@/features/equipe/lib/api-equipe";
+import { useAgendaAtualizada } from "../hooks/use-agenda-atualizada";
 import { agruparPorDia, paginaValida } from "../lib/apresentacao-agenda";
 import { LinhaAgendamento, PaginacaoAgenda, VazioAgenda } from "./visual-agenda";
 
@@ -15,7 +17,7 @@ import { LinhaAgendamento, PaginacaoAgenda, VazioAgenda } from "./visual-agenda"
  * página 10/20/50 (padrão 10); mudar volta à página 1; página que deixou de existir vai para a última.
  * Tocar num agendamento abre o detalhe (histórico e ações do servidor) no próprio cartão, como no dia.
  */
-export function ListaAgenda({ situacao }: { situacao: "proximos" | "anteriores" }) {
+export function ListaAgenda({ situacao, empresaId }: { situacao: "proximos" | "anteriores"; empresaId?: string }) {
   const [porPagina, setPorPagina] = useState<number>(POR_PAGINA_PADRAO_AGENDAMENTOS);
   const [pagina, setPagina] = useState(0);
   const [lista, setLista] = useState<ListaAgendamentosPaginada | null>(null);
@@ -24,10 +26,14 @@ export function ListaAgenda({ situacao }: { situacao: "proximos" | "anteriores" 
   const [versao, setVersao] = useState(0);
   const chave = `${situacao}|${porPagina}|${pagina}|${versao}`;
   const [lidaPara, setLidaPara] = useState<string | null>(null);
+  // Mudou do outro lado (chegada, conclusão, cancelamento): relê a página aberta, sem puxar para atualizar.
+  useAgendaAtualizada(() => setVersao((atual) => atual + 1));
 
   useEffect(() => {
     let ativo = true;
-    void listarAgendamentosPaginados("profissional", situacao, pagina, porPagina, "desc").then((resposta) => {
+    // Empresa com equipe: a lista UNIFICADA (profissionais pela empresa + diretos da agenda dela).
+    const buscar = empresaId ? listarAgendamentosUnificados(empresaId, situacao, pagina, porPagina, "desc") : listarAgendamentosPaginados("profissional", situacao, pagina, porPagina, "desc");
+    void buscar.then((resposta) => {
       if (!ativo) return;
       if (!resposta.ok) {
         setErro(resposta.mensagem);
@@ -45,7 +51,7 @@ export function ListaAgenda({ situacao }: { situacao: "proximos" | "anteriores" 
     return () => {
       ativo = false;
     };
-  }, [situacao, pagina, porPagina, chave]);
+  }, [situacao, pagina, porPagina, chave, empresaId]);
 
   const carregando = lidaPara !== chave;
 
@@ -72,7 +78,8 @@ export function ListaAgenda({ situacao }: { situacao: "proximos" | "anteriores" 
             </Texto>
             {grupo.itens.map((agendamento) => (
               <LinhaAgendamento key={agendamento.id} agendamento={agendamento} aberto={abertoId === agendamento.id} aoTocar={() => setAbertoId(abertoId === agendamento.id ? null : agendamento.id)}>
-                <Detalhe papel="profissional" agendamentoId={agendamento.id} aoMudar={() => setVersao((atual) => atual + 1)} />
+                {/* Cada item abre pela porta de QUEM O ADMINISTRA: empresa (vínculo) ou dona da agenda. */}
+                <Detalhe papel={agendamento.papel} agendamentoId={agendamento.id} aoMudar={() => setVersao((atual) => atual + 1)} />
               </LinhaAgendamento>
             ))}
           </View>

@@ -33,7 +33,7 @@ describe("configuração da Agenda em seções", () => {
     const area = fonte("./area-agenda.tsx");
     // A operação continua inteira: Dia (hoje), Próximos (com Anteriores), Mês e "+ Agendar".
     for (const trecho of ['["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', '["anteriores", "Histórico"]', "data-agendar-cliente", "Bloquear horário"]) assert.ok(area.includes(trecho), trecho);
-    assert.ok(area.includes("<ConfiguracaoAgenda parte={secao}") && area.includes("<AtividadesDaAgenda {...props}"));
+    assert.ok(area.includes("<ConfiguracaoAgenda parte={secao}") && /<ServicosDaAgenda\s+\{\.\.\.props\}/.test(area));
     assert.ok(!area.includes("aoConfigurar"), "nada de mandar a pessoa para o Perfil para configurar a agenda");
   });
 

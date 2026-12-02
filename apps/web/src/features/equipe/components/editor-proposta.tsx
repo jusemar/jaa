@@ -1,7 +1,7 @@
 "use client";
 
 import { DESCRICAO_MODELO_VINCULO, NOME_MODELO_VINCULO, type ModeloVinculo, type ProporCondicoesEntrada, type ServicoParaProposta } from "@jaa/contratos";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IconeLixeira, IconeMais } from "@/components/ui/icones";
 import { Aviso, Botao, CampoTextoLongo } from "@/components/ui/primitivos";
 import { SecaoFinanceiraDaProposta } from "@/features/financeiro/components/secao-financeira-da-proposta";
@@ -37,6 +37,8 @@ export function EditorProposta({
   antes,
   aoEnviar,
   aoCancelar,
+  aoGerenciarServicos,
+  focarHorarios = false,
 }: {
   servicos: readonly ServicoParaProposta[];
   modelosPermitidos: readonly ModeloVinculo[];
@@ -48,9 +50,17 @@ export function EditorProposta({
   antes?: ReactNode;
   aoEnviar: (condicoes: Omit<ProporCondicoesEntrada, "emRespostaA">) => void;
   aoCancelar: () => void;
+  // Aberto por "Propor novos horários": rola até a grade e a destaca.
+  focarHorarios?: boolean;
+  // Abre o cadastro de serviços DA EMPRESA (o mesmo da Agenda) sem sair da proposta.
+  aoGerenciarServicos?: (() => void) | undefined;
 }) {
   const [rascunho, setRascunho] = useState(inicial);
   const [erroLocal, setErroLocal] = useState<string | null>(null);
+  const secaoHorarios = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focarHorarios) secaoHorarios.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [focarHorarios]);
   const visiveis = servicosDoModelo(servicos, rascunho.modelo);
   const grupos = (["empresa", "profissional"] as const).map((origem) => ({ origem, itens: visiveis.filter((servico) => servico.origem === origem) })).filter((grupo) => grupo.itens.length > 0);
 
@@ -93,10 +103,24 @@ export function EditorProposta({
       </section>
 
       <section aria-labelledby="proposta-servicos" className="flex flex-col gap-2">
-        <h3 id="proposta-servicos" className="text-sm font-bold text-conteudo">
-          Serviços neste vínculo
-        </h3>
-        {grupos.length === 0 && <p className="text-sm text-conteudo-suave">Nenhum serviço disponível neste modelo. Cadastre serviços na Agenda para usá-los aqui.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id="proposta-servicos" className="text-sm font-bold text-conteudo">
+            Serviços neste vínculo
+          </h3>
+          {aoGerenciarServicos && (
+            <Botao type="button" aparencia="secundario" data-gerenciar-servicos className="!min-h-9" onClick={aoGerenciarServicos}>
+              {grupos.length === 0 ? "Cadastrar serviço" : "Serviços da empresa"}
+            </Botao>
+          )}
+        </div>
+        <p className="text-xs text-conteudo-suave">
+          Marque os serviços deste profissional. O preço e a duração aqui valem só para este vínculo; o preço padrão da empresa e vínculos já aceitos não mudam.
+        </p>
+        {grupos.length === 0 && (
+          <p data-sem-servicos className="text-sm text-conteudo-suave">
+            {aoGerenciarServicos ? "Ainda não há serviços neste modelo. Toque em “Cadastrar serviço” — o convite continua aqui." : "Nenhum serviço disponível neste modelo. Cadastre serviços na Agenda para usá-los aqui."}
+          </p>
+        )}
         {grupos.map((grupo) => (
           <div key={grupo.origem} className="flex flex-col gap-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-conteudo-suave">{grupo.origem === "empresa" ? "Da empresa" : "Do profissional"}</p>
@@ -110,14 +134,14 @@ export function EditorProposta({
                       <span className="flex min-w-0 flex-col">
                         <span className="font-medium text-conteudo [overflow-wrap:anywhere]">{servico.nome}</span>
                         <span className="text-xs text-conteudo-suave">
-                          {servico.atividade} · base {formatarPrecoCentavos(servico.precoCentavos)} · {servico.duracaoMinutos} min
+                          {servico.atividade} · preço padrão {formatarPrecoCentavos(servico.precoCentavos)} · {servico.duracaoMinutos} min
                         </span>
                       </span>
                     </label>
                     {oferta && (
                       <div className="flex flex-wrap items-end gap-3 pl-8">
                         <label className="flex flex-col gap-1 text-xs text-conteudo-suave">
-                          Preço (R$)
+                          Preço neste vínculo (R$)
                           <input
                             inputMode="decimal"
                             value={oferta.preco}
@@ -127,7 +151,7 @@ export function EditorProposta({
                           />
                         </label>
                         <label className="flex flex-col gap-1 text-xs text-conteudo-suave">
-                          Duração (min)
+                          Duração neste vínculo (min)
                           <input
                             type="number"
                             min={5}
@@ -148,7 +172,7 @@ export function EditorProposta({
         ))}
       </section>
 
-      <section aria-labelledby="proposta-grade" className="flex flex-col gap-2">
+      <section ref={secaoHorarios} aria-labelledby="proposta-grade" className={`flex flex-col gap-2 ${focarHorarios ? "rounded-jaa ring-2 ring-marca/40 ring-offset-4 ring-offset-superficie" : ""}`}>
         <h3 id="proposta-grade" className="text-sm font-bold text-conteudo">
           Horários neste vínculo
         </h3>

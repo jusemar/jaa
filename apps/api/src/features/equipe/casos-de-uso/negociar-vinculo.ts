@@ -21,6 +21,7 @@ import {
   type ServicosParaProposta,
   type TipoNotificacaoVinculo,
   type VinculoProfissional,
+  RECEBEDOR_DAS_NOVAS_PROPOSTAS,
 } from "@jaa/contratos";
 import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
@@ -260,6 +261,11 @@ async function resolverOfertas(
  * apagar a comissão. Exceção sem regra padrão não existe: é preciso combinar as condições primeiro.
  */
 async function resolverFinanceiro<T extends { servicoOferecidoId: string; comissao: RegraComissao | null }>(transacao: Transacao, propostaVigenteId: string | null, pedido: CondicoesFinanceiras | undefined, ofertas: T[]) {
+  // Nova regra (2026-11-29): no atendimento pela empresa, quem recebe do cliente é a EMPRESA. Só vale para o que é
+  // PROPOSTO agora; condição já aceita com "profissional" continua valendo e é herdada intacta (nada é convertido).
+  if (pedido && pedido.recebedor !== RECEBEDOR_DAS_NOVAS_PROPOSTAS) {
+    throw new Interromper({ tipo: "proposta-invalida", mensagem: "Nos atendimentos pela empresa, quem recebe do cliente é a empresa. O profissional recebe a parte dele depois." });
+  }
   const herdado = propostaVigenteId && !pedido ? await condicoesFinanceirasDaProposta(transacao, propostaVigenteId) : null;
   const financeiro = pedido ?? herdado?.condicoes ?? null;
   const comExcecao = ofertas.map((oferta) => ({ ...oferta, comissao: oferta.comissao ?? herdado?.excecoes.get(oferta.servicoOferecidoId) ?? null }));

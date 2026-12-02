@@ -74,6 +74,8 @@ export function criarAtualizadorNaoLidas({
       case "notificacao-jaa":
       // Bloquear/desbloquear não muda contagem nenhuma: o histórico continua igual.
       case "bloqueio-atualizado":
+      // Atendimento mudou: só "releia" para quem administra, nada de conversa.
+      case "agenda-atualizada":
         return null;
       // Limpar/apagar zera o que ela tinha para ler naquela conversa: recalcula só para ela.
       case "conversa-estado-pessoal":

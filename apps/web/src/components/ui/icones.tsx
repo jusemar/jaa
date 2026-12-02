@@ -378,3 +378,22 @@ export const IconeMaleta = (props: PropsIcone) => (
     <path d="M3 12.5h18" />
   </Icone>
 );
+
+// Prédio (building-2): o que é DA EMPRESA num número, como a comissão no financeiro.
+export const IconeEmpresa = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
+    <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+    <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
+    <path d="M10 6h4M10 10h4M10 14h4M10 18h4" />
+  </Icone>
+);
+
+// Tesoura: serviço de cabelo e barba no "O que vamos fazer hoje?".
+export const IconeTesoura = (props: PropsIcone) => (
+  <Icone {...props}>
+    <circle cx="6" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12" />
+  </Icone>
+);

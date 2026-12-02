@@ -21,7 +21,9 @@ const resumo = (status: StatusAgendamento = "confirmado"): ResumoAgendamentoNaCo
   precoCentavos: 4000,
 });
 const texto = (marcacao: string) => marcacao.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ /g, " ");
-const card = (status?: StatusAgendamento) => renderToStaticMarkup(createElement(AgendamentoNaConversaApresentacao, { resumo: resumo(status), aoVer: () => {} }));
+type Detalhes = Parameters<typeof AgendamentoNaConversaApresentacao>[0]["detalhes"];
+const card = (status?: StatusAgendamento, detalhes: Detalhes = { estado: "fechado" }, extra: Partial<ResumoAgendamentoNaConversa> = {}) =>
+  renderToStaticMarkup(createElement(AgendamentoNaConversaApresentacao, { resumo: { ...resumo(status), ...extra }, contraparte: "Barbearia Top", detalhes, aoAlternarDetalhes: () => {}, aoAbrir: () => {} }));
 
 const mensagem = (status: StatusAgendamento = "confirmado"): Mensagem => ({
   id: "01a0a394-0001-7000-8000-000000000000",
@@ -44,16 +46,25 @@ const balao = (identidadeAtualId: string) =>
   );
 
 describe("card do agendamento na conversa", () => {
-  it("confirmado: título, serviço, quando, valor e UMA ação — Ver agendamento", () => {
+  it("confirmado: título, contraparte, serviço, data com dia da semana, hora, duração e valor; só 'Mais detalhes'", () => {
     const html = card();
     const conteudo = texto(html);
-    assert.match(conteudo, /Agendamento confirmado/);
+    assert.match(conteudo, /Agendamento confirmado Barbearia Top/);
     assert.match(conteudo, /Corte/);
-    assert.match(conteudo, /20\/10 às 10:00/);
-    assert.match(conteudo, /R\$ 40,00 · 1 h/);
+    assert.match(conteudo, /20\/10\/2026 Terça-feira/);
+    assert.match(conteudo, /10h00 1 hora/);
+    assert.match(conteudo, /Valor do serviço R\$ 40,00/);
     assert.equal((html.match(/<button/g) ?? []).length, 1);
-    assert.match(html, /data-ver-agendamento/);
-    assert.doesNotMatch(conteudo, /Reagendar|Cancelar|Concluído|Não compareceu/);
+    assert.match(html, /data-mais-detalhes[^>]*aria-expanded="false"/);
+    assert.doesNotMatch(conteudo, /Ver agendamento|Reagendar|Cancelar|Comiss/);
+  });
+
+  it("detalhes expandem NO card (com 'Abrir agendamento' deste id); concluído só diz 'Pagamento registrado' com registro", () => {
+    const aberto = card("confirmado", { estado: "aberto", linhas: [{ rotulo: "Profissional", valor: "Cláudia" }] });
+    assert.match(texto(aberto), /Profissional Cláudia Abrir agendamento Menos detalhes/);
+    assert.match(aberto, /aria-expanded="true"/);
+    assert.doesNotMatch(texto(card("concluido")), /Pagamento registrado/);
+    assert.match(texto(card("concluido", { estado: "fechado" }, { cobranca: { situacao: "pago", valorCentavos: 4000, descontoCentavos: 0 } })), /Pagamento registrado R\$ 40,00/);
   });
 
   it("o título acompanha o status real; cancelado risca o horário", () => {

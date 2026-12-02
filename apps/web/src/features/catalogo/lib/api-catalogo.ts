@@ -3,10 +3,12 @@ import {
   funcionamentoPublicoSchema,
   modalidadesPublicasSchema,
   produtoPublicoDetalheSchema,
+  recursosPublicosEmpresaSchema,
   type CatalogoPublico,
   type FuncionamentoPublico,
   type ModalidadesPublicas,
   type ProdutoPublicoDetalhe,
+  type RecursosPublicosEmpresa,
 } from "@jaa/contratos";
 import { requisitarApi, type ResultadoApi } from "@/lib/api";
 
@@ -30,4 +32,9 @@ export function obterFuncionamento(identidadeEmpresaId: string): Promise<Resulta
 // Como a empresa entrega AGORA (entrega/retirada): consulta leve para o checkout de um carrinho já montado.
 export function obterModalidades(identidadeEmpresaId: string): Promise<ResultadoApi<ModalidadesPublicas>> {
   return requisitarApi(`/publico/empresas/${encodeURIComponent(identidadeEmpresaId)}/modalidades`, modalidadesPublicasSchema);
+}
+
+// O que a conversa com a empresa oferece (catálogo, carrinho, cardápio ou produtos): regra única do servidor.
+export function obterRecursosDaEmpresa(identidadeEmpresaId: string): Promise<ResultadoApi<RecursosPublicosEmpresa>> {
+  return requisitarApi(`/publico/empresas/${encodeURIComponent(identidadeEmpresaId)}/recursos`, recursosPublicosEmpresaSchema);
 }

@@ -46,11 +46,19 @@ export type LadoFinanceiro = z.infer<typeof ladoFinanceiroSchema>;
 
 export const NOME_RECEBEDOR: Record<LadoFinanceiro, string> = { empresa: "A empresa recebe do cliente", profissional: "O profissional recebe do cliente" };
 
+/*
+ * QUEM RECEBE DO CLIENTE no atendimento pela empresa: SEMPRE a empresa (decisão de produto de 2026-11-29); o
+ * profissional recebe depois a parte dele. `recebedor` continua no contrato para LER condições já aceitas que
+ * ainda dizem "profissional" (nada é convertido) — em proposta NOVA ele é opcional, vale "empresa" e o servidor
+ * recusa "profissional" (`RECEBEDOR_DAS_NOVAS_PROPOSTAS`).
+ */
+export const RECEBEDOR_DAS_NOVAS_PROPOSTAS: LadoFinanceiro = "empresa";
+
 /** As condições financeiras de uma PROPOSTA: a regra padrão, quem recebe, descontos e a referência de acerto. */
 export const condicoesFinanceirasSchema = z
   .object({
     comissao: regraComissaoSchema,
-    recebedor: ladoFinanceiroSchema,
+    recebedor: ladoFinanceiroSchema.default(RECEBEDOR_DAS_NOVAS_PROPOSTAS),
     desconto: z
       .object({
         quem: quemConcedeDescontoSchema,
@@ -161,6 +169,75 @@ export const pagadorDoSaldo = (saldoCentavos: number): LadoFinanceiro => (saldoC
 /** Ajuste a favor de um lado: a favor do profissional soma (a empresa deve mais); a favor da empresa subtrai. */
 export const efeitoDoAjuste = (aFavorDe: LadoFinanceiro, valorCentavos: number) => (aFavorDe === "profissional" ? valorCentavos : -valorCentavos);
 
+/*
+ * AJUSTE DE REMUNERAÇÃO: registra um pagamento (ou devolução) feito entre a empresa e o profissional FORA do Jaaa
+ * que muda a divisão dos atendimentos recebidos pela empresa — hoje somada no vínculo, sem escolher atendimento (os
+ * ajustes antigos, ligados a um atendimento, continuam valendo). Aumentar = a empresa pagou mais ao profissional (a remuneração sobe, a
+ * comissão cai na mesma medida); reduzir = o profissional devolveu (o contrário). Pagamento e obrigação andam juntos,
+ * então o SALDO não muda: nada fica a pagar nem a receber. Os percentuais dos próximos atendimentos não mudam.
+ * Limites ACUMULADOS: a remuneração fica entre zero e o valor recebido dos clientes, somando os ajustes anteriores;
+ * reduzir também não passa do que o profissional já recebeu no vínculo (não se devolve o que não se recebeu).
+ */
+export type SentidoAjuste = "aumentar" | "reduzir";
+
+export function limitesDaRemuneracao(operacao: { cobradoCentavos: number; remuneracaoCentavos: number; pagoAoProfissionalCentavos: number }): { aumentarCentavos: number; reduzirCentavos: number } {
+  return {
+    aumentarCentavos: Math.max(0, operacao.cobradoCentavos - operacao.remuneracaoCentavos),
+    reduzirCentavos: Math.max(0, Math.min(operacao.remuneracaoCentavos, operacao.pagoAoProfissionalCentavos)),
+  };
+}
+
+/** A divisão depois do ajuste: a MESMA conta na API, na tela e no PDF. */
+export function divisaoDepoisDoAjuste(operacao: { cobradoCentavos: number; remuneracaoCentavos: number }, sentido: SentidoAjuste, valorCentavos: number): { remuneracaoCentavos: number; comissaoCentavos: number } {
+  const remuneracaoCentavos = operacao.remuneracaoCentavos + (sentido === "aumentar" ? valorCentavos : -valorCentavos);
+  return { remuneracaoCentavos, comissaoCentavos: operacao.cobradoCentavos - remuneracaoCentavos };
+}
+
+/** Um lançamento de AJUSTE DE REMUNERAÇÃO como a API entrega: ajuste sem efeito no saldo, com valor e atendimento. */
+export const ehAjusteDeRemuneracao = (item: { tipo: string; efeitoParaMimCentavos: number; valorCentavos: number }) => item.tipo === "ajuste" && item.efeitoParaMimCentavos === 0 && item.valorCentavos > 0;
+
+/*
+ * TÍTULOS das correções no extrato e no PDF (uma regra só para os três apps), sempre do ponto de vista de quem olha:
+ * - ajuste de remuneração (pagamento ou devolução por fora): "Ajuste de pagamento a X" (saiu de quem olha, −) ou
+ *   "Ajuste de pagamento de X" (chegou a quem olha, +) — como um pagamento;
+ * - correções antigas que mudam o SALDO (estorno, ajuste solto): "Correção do pagamento a X", "Correção de atendimento
+ *   com X", "Ajuste com X", com "+" quando pesam contra o saldo de quem olha e "−" quando a favor.
+ */
+export function tituloDoAjusteNoExtrato(item: { tipo: string; originalTipo: "atendimento" | "acerto" | "ajuste" | "estorno" | null; pagador: LadoFinanceiro | null; outraParteNome: string; efeitoParaMimCentavos: number; valorCentavos: number }, meuLado: LadoFinanceiro): string {
+  const outra = item.outraParteNome;
+  if (ehAjusteDeRemuneracao(item)) return item.pagador === meuLado ? `Ajuste de pagamento a ${outra}` : `Ajuste de pagamento de ${outra}`;
+  if (item.originalTipo === "acerto") return item.pagador === meuLado ? `Correção do pagamento a ${outra}` : item.pagador ? `Correção do pagamento de ${outra}` : `Correção de pagamento com ${outra}`;
+  if (item.originalTipo === "atendimento") return `Correção de atendimento com ${outra}`;
+  return `Ajuste com ${outra}`;
+}
+
+export const sinalDoAjusteNoExtrato = (efeitoParaMimCentavos: number) => (efeitoParaMimCentavos > 0 ? "−" : "+");
+
+/*
+ * O QUE DÁ PARA PAGAR num vínculo: só o que nasce de atendimentos, nunca de ajuste. Os lançamentos passam em ordem de
+ * registro por dois montes — atendimentos e ajustes/estornos —, e cada pagamento abate primeiro os atendimentos; o que
+ * sobrar abate os ajustes (é como os pagamentos antigos de ajuste ficam quitados, sem desviar a conta para sempre).
+ * O resultado nunca passa do saldo nem tem o sentido contrário dele. Convenção do saldo: + = a empresa deve.
+ */
+export function pagavelDoVinculo(lancamentos: readonly { tipo: "atendimento" | "acerto" | "ajuste" | "estorno"; efeitoCentavos: number }[]): { saldoCentavos: number; pagavelCentavos: number } {
+  let atendimentos = 0;
+  let ajustes = 0;
+  for (const { tipo, efeitoCentavos } of lancamentos) {
+    if (tipo === "atendimento") atendimentos += efeitoCentavos;
+    else if (tipo !== "acerto") ajustes += efeitoCentavos;
+    else {
+      // O pagamento quita o lado que devia: a empresa paga saldo positivo (efeito negativo) e vice-versa.
+      const quita = -Math.sign(efeitoCentavos);
+      const dosAtendimentos = Math.sign(atendimentos) === quita ? Math.min(Math.abs(atendimentos), Math.abs(efeitoCentavos)) : 0;
+      atendimentos -= quita * dosAtendimentos;
+      ajustes += efeitoCentavos + quita * dosAtendimentos;
+    }
+  }
+  const saldoCentavos = atendimentos + ajustes;
+  const pagavel = Math.sign(atendimentos) === Math.sign(saldoCentavos) ? Math.min(Math.abs(atendimentos), Math.abs(saldoCentavos)) : 0;
+  return { saldoCentavos, pagavelCentavos: pagavel === 0 ? 0 : Math.sign(saldoCentavos) * pagavel };
+}
+
 /** O saldo do ponto de vista de quem olha: positivo = tem a receber; negativo = tem a pagar. */
 export const saldoDoPontoDeVista = (lado: LadoFinanceiro, saldoCentavos: number) => (lado === "profissional" ? saldoCentavos : -saldoCentavos);
 
@@ -215,4 +292,51 @@ export function rotuloDoEfeito(tipo: "atendimento" | "acerto" | "ajuste" | "esto
   if (efeitoParaMimCentavos === 0) return "Sem valor a repassar";
   if (tipo === "acerto") return efeitoParaMimCentavos > 0 ? "Você pagou" : "Você recebeu";
   return efeitoParaMimCentavos > 0 ? "A receber" : "A pagar";
+}
+
+/* ---------- Previsão por serviço (proposta e condições em vigor) ---------- */
+
+export type LinhaPrevisao = {
+  nome: string;
+  precoCentavos: number;
+  regra: RegraComissao;
+  // Se a regra é a exceção deste serviço (e não a padrão da proposta).
+  excecao: boolean;
+  empresaCentavos: number;
+  profissionalCentavos: number;
+};
+
+/**
+ * Quanto cada parte recebe por serviço, ANTES de qualquer desconto ou extra: a MESMA regra da conclusão
+ * (`comissaoDoItem` sobre o preço do vínculo; a exceção do serviço prevalece). É previsão — o que vale para cada
+ * atendimento é o snapshot gravado ao concluir, que nunca muda. Sem condições financeiras: null (nada a prever).
+ */
+export function previsaoPorServico(servicos: ReadonlyArray<{ nome: string; precoCentavos: number; comissao: RegraComissao | null }>, condicoes: CondicoesFinanceiras | null): LinhaPrevisao[] | null {
+  if (!condicoes) return null;
+  return servicos.map((servico) => {
+    const regra = servico.comissao ?? condicoes.comissao;
+    const empresa = comissaoDoItem(regra, servico.precoCentavos);
+    return { nome: servico.nome, precoCentavos: servico.precoCentavos, regra, excecao: servico.comissao !== null, empresaCentavos: empresa, profissionalCentavos: servico.precoCentavos - empresa };
+  });
+}
+
+/** "40%", "R$ 10,00 por atendimento", "Sem comissão". */
+export function rotuloRegraComissao(regra: RegraComissao): string {
+  switch (regra.tipo) {
+    case "sem_comissao":
+      return "Sem comissão";
+    case "percentual": {
+      const inteiro = regra.percentualBp % 100 === 0;
+      return `${(regra.percentualBp / 100).toLocaleString("pt-BR", { minimumFractionDigits: inteiro ? 0 : 2, maximumFractionDigits: 2 })}%`;
+    }
+    case "fixo":
+      return `${formatarCentavos(regra.valorCentavos)} por atendimento`;
+  }
+}
+
+/** A parte da empresa e a do profissional em percentual, quando a regra é percentual ("Empresa (40%)"). */
+export function percentuaisDaRegra(regra: RegraComissao): { empresa: string; profissional: string } | null {
+  if (regra.tipo !== "percentual") return null;
+  const formatar = (bp: number) => `${(bp / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+  return { empresa: formatar(regra.percentualBp), profissional: formatar(PONTOS_BASE_INTEIRO - regra.percentualBp) };
 }

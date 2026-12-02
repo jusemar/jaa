@@ -95,7 +95,8 @@ export function areasDaIdentidade(identidade: IdentidadeParaAreas | null, capaci
     };
     // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade.
     // A Equipe (profissionais e a agenda de todos) logo depois da Agenda — só com a capacidade `equipe`.
-    const candidatas: IdArea[] = ["conversas", "pedidos", "produtos", "logistica", ...(capacidades.agenda ? (["agenda"] as const) : []), "equipe", "perfil"];
+    // Com EQUIPE, a Agenda é a unificada dos atendimentos dos profissionais: aparece mesmo antes da agenda própria.
+    const candidatas: IdArea[] = ["conversas", "pedidos", "produtos", "logistica", ...(capacidades.agenda || daEmpresa.includes("equipe") ? (["agenda"] as const) : []), "equipe", "perfil"];
     return candidatas.filter(tem);
   }
   return [

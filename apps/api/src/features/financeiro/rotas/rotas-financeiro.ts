@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { AVISO_ENCAIXE_COM_RISCO, demonstrativoFinanceiroSchema, detalheAgendamentoSchema, financeiroDoAgendamentoSchema, lancamentoFinanceiroSchema, linkDemonstrativoSchema, listaLancamentosSchema, listaPedidosCorrecaoSchema, pedidoCorrecaoSchema, type ErroApi } from "@jaa/contratos";
+import { AVISO_ENCAIXE_COM_RISCO, demonstrativoFinanceiroSchema, detalheAgendamentoSchema, financeiroDoAgendamentoSchema, lancamentoFinanceiroSchema, linkDemonstrativoSchema, pendenciasPagaveisSchema, listaLancamentosSchema, listaPedidosCorrecaoSchema, pedidoCorrecaoSchema, type ErroApi } from "@jaa/contratos";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import * as z from "zod";
 import type { Lado, ResultadoGestao } from "../../agendamentos/casos-de-uso/gerir-agendamento.js";
@@ -14,11 +14,13 @@ import {
   criarLinkDoDemonstrativo,
   demonstrativoFinanceiro,
   listarLancamentosDoLado,
+  pendenciasPagaveis,
   listarPedidosDeCorrecao,
   pdfDoDemonstrativo,
   pdfPeloLink,
   registrarAcerto,
   registrarAjuste,
+  registrarAjusteDaConta,
   registrarEstorno,
   responderCorrecao,
   snapshotDoAtendimento,
@@ -79,7 +81,8 @@ function enviarPdf(resposta: FastifyReply, pdf: Buffer, nome: string) {
 /**
  * FINANCEIRO. O lado vem da ROTA, a identidade da SESSÃO; nada do corpo escolhe quem age:
  * - `/empresas/:empresaId/financeiro/...`: quem opera a empresa, com `ver-financeiro` / `gerenciar-financeiro`;
- * - `/financeiro/...`: o PROFISSIONAL, sempre a identidade pessoal da sessão (só os vínculos dele);
+ * - `/financeiro/...`: o PROFISSIONAL, sempre a identidade pessoal da sessão (só os vínculos dele), SÓ LEITURA:
+ *   pagamentos, ajustes, estornos e correções são registrados pela empresa (os comandos respondem 403);
  * - `/agenda|/equipe/agendamentos/:id/...`: desconto e o financeiro de UM atendimento, por quem o administra.
  * O CLIENTE do atendimento não tem rota nenhuma aqui. Vínculo, lançamento ou empresa de outro = 404.
  */
@@ -152,6 +155,14 @@ export function registrarRotasFinanceiro(servidor: FastifyInstance, dependencias
       return listaPedidosCorrecaoSchema.parse(await listarPedidosDeCorrecao(banco, quem));
     });
 
+    // O que dá para pagar (só atendimentos ainda não pagos; ajuste nunca vira cobrança).
+    servidor.get(`${prefixo}/pendencias`, { preHandler: daPessoa }, async (requisicao, resposta) => {
+      const quem = await contexto(requisicao, "ver-financeiro");
+      if (!quem) return responder(resposta, 404, NAO_ENCONTRADO);
+      resposta.header("cache-control", "no-store");
+      return pendenciasPagaveisSchema.parse(await pendenciasPagaveis(banco, quem));
+    });
+
     const noVinculo = async (requisicao: FastifyRequest) => {
       const vinculo = z.object({ vinculoId: z.uuid() }).safeParse(requisicao.params);
       const quem = vinculo.success ? await contexto(requisicao, "gerenciar-financeiro") : null;
@@ -180,6 +191,13 @@ export function registrarRotasFinanceiro(servidor: FastifyInstance, dependencias
     servidor.post(`${prefixo}/vinculos/:vinculoId/ajustes`, { preHandler: daPessoa }, async (requisicao, resposta) => {
       const alvo = await noVinculo(requisicao);
       return alvo ? concluirLancamento(resposta, await registrarAjuste(comCard, alvo.quem, alvo.vinculoId, requisicao.body)) : responder(resposta, 404, NAO_ENCONTRADO);
+    });
+
+    // Ajuste de remuneração da CONTA (sem escolher atendimento): pagamento ou devolução feito por fora, sem mexer no
+    // saldo. Só a empresa registra; pela porta do profissional o caso de uso responde 403.
+    servidor.post(`${prefixo}/vinculos/:vinculoId/ajuste-remuneracao`, { preHandler: daPessoa }, async (requisicao, resposta) => {
+      const alvo = await noVinculo(requisicao);
+      return alvo ? concluirLancamento(resposta, await registrarAjusteDaConta(comCard, alvo.quem, alvo.vinculoId, requisicao.body)) : responder(resposta, 404, NAO_ENCONTRADO);
     });
 
     servidor.post(`${prefixo}/vinculos/:vinculoId/lancamentos/:lancamentoId/estorno`, { preHandler: daPessoa }, async (requisicao, resposta) => {

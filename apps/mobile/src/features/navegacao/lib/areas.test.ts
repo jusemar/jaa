@@ -123,7 +123,7 @@ describe("Agenda × Perfil Profissional no app", () => {
 
   it("Agenda: operação + Atividades, Regras, Bloqueios e Lembretes, todos pela agenda da identidade (`/agenda`)", () => {
     const tela = ler("../../agenda/components/tela-agenda.tsx");
-    for (const trecho of ['{ id: "atividades", rotulo: "Atividades" }', '{ id: "regras", rotulo: "Regras" }', '{ id: "bloqueios", rotulo: "Bloqueios" }', '{ id: "lembretes", rotulo: "Lembretes" }', '["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', 'rotulo="+ Agendar"'])
+    for (const trecho of ['{ id: "atividades", rotulo: "Serviços" }', '{ id: "regras", rotulo: "Regras" }', '{ id: "bloqueios", rotulo: "Bloqueios" }', '{ id: "lembretes", rotulo: "Lembretes" }', '["dia", "Dia"]', '["proximos", "Próximos"]', '["mes", "Mês"]', 'rotulo="+ Agendar"'])
       assert.ok(tela.includes(trecho), trecho);
     assert.ok(tela.includes('aoIrParaAtividades={() => setSecao("atividades")}'), "Alterar horários → Atividades da própria Agenda");
     assert.ok(tela.includes("useAgendaDaIdentidade()") && !ler("../../agenda/components/configuracao-agenda.tsx").includes("usePerfilProfissionalDoDono"));

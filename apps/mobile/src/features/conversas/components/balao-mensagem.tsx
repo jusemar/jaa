@@ -103,6 +103,7 @@ export function BalaoMensagem({
           <AgendamentoNaConversa
             resumo={mensagem.agendamento}
             papel={papelNoCardAgendamento(mensagem.agendamento, identidadeAtualId)}
+            contraparte={nomeRemetente}
             rodape={rodape}
             aoPedirAcoes={aoPedirAcoes ? () => aoPedirAcoes(mensagem) : undefined}
           />

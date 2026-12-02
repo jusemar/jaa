@@ -117,7 +117,8 @@ export function Calendario({
             const tocavel = diaTocavel(situacao);
             const escolhido = data === selecionada;
             const hoje = data === primeiraData;
-            const estado = hoje && situacao !== "fora" && situacao !== "verificando" ? "hoje" : situacao;
+            // A cor é SEMPRE a disponibilidade real; "hoje" é uma marca à parte (anel dourado), nunca troca a cor.
+            const estado = situacao;
             return (
               <button
                 key={data}
@@ -131,7 +132,7 @@ export function Calendario({
                 aria-disabled={!tocavel}
                 disabled={!tocavel}
                 onClick={() => aoEscolher(data)}
-                className={`mx-auto grid h-11 w-11 place-items-center rounded-jaa-compacto text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-conteudo sm:h-10 sm:w-10 ${FUNDO_DIA[estado]} ${TEXTO_DIA[estado]} ${escolhido ? "ring-[3px] ring-conteudo ring-offset-2 ring-offset-superficie" : ""}`}
+                className={`mx-auto grid h-11 w-11 place-items-center rounded-jaa-compacto text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-conteudo sm:h-10 sm:w-10 ${FUNDO_DIA[estado]} ${TEXTO_DIA[estado]} ${escolhido ? "ring-[3px] ring-conteudo ring-offset-2 ring-offset-superficie" : hoje ? "ring-[3px] ring-ouro ring-offset-2 ring-offset-superficie" : ""}`}
               >
                 {Number(data.slice(8, 10))}
               </button>
@@ -142,7 +143,7 @@ export function Calendario({
       <ul aria-label="Legenda" className="flex flex-wrap gap-x-4 gap-y-2 pt-1">
         {LEGENDA_CALENDARIO.map((item) => (
           <li key={item.estado} className="flex items-center gap-2 text-sm text-conteudo">
-            <span aria-hidden="true" className={`h-4 w-4 rounded-[4px] ${FUNDO_DIA[item.estado]}`} />
+            <span aria-hidden="true" className={`h-4 w-4 rounded-[4px] ${item.estado === "hoje" ? "bg-superficie ring-2 ring-ouro" : FUNDO_DIA[item.estado]}`} />
             {item.rotulo}
           </li>
         ))}
@@ -150,6 +151,12 @@ export function Calendario({
       {depoisDaJanela && (
         <p data-dias-depois-da-janela className="text-sm text-conteudo-suave">
           {depoisDaJanela}
+        </p>
+      )}
+      {/* Hoje sem nenhum horário restante (o expediente acabou, ocupado, antecedência): dito, não só pintado. */}
+      {dias !== null && dias !== "erro" && !dias.has(primeiraData) && mes.ano === Number(primeiraData.slice(0, 4)) && mes.mes === Number(primeiraData.slice(5, 7)) && (
+        <p data-hoje-sem-horario className="text-sm text-conteudo-suave">
+          Hoje não há mais horários disponíveis{selecionada === null ? ". Escolha outro dia." : "."}
         </p>
       )}
       <p aria-live="polite" className={`text-sm ${aviso ? "font-medium text-conteudo" : "text-conteudo-suave"}`}>

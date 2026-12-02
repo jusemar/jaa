@@ -8,7 +8,7 @@ import { Icone } from "@/components/ui/icone";
 import { Aviso, Carregando } from "@/components/ui/superficies";
 import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
-import { EscolherCliente } from "@/features/agendar/components/escolher-cliente";
+import { IdentificarCliente, type ClienteExternoEscolhido } from "@/features/agendar/components/identificar-cliente";
 import { Calendario } from "@/features/agendar/components/fluxo-agendar";
 import { AVISO_HORARIO_OCUPADO, chaveDoMes, mesesDoCalendario, type ClienteDoAgendar, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
 import { entrarNaFila } from "@/features/atendimentos/lib/api-atendimentos";
@@ -59,6 +59,8 @@ export function FluxoAgendarEquipe({
   const [horarios, setHorarios] = useState<HorarioDisponivel[] | null>(null);
   const [horario, setHorario] = useState<HorarioDisponivel | null>(null);
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(retorno?.cliente ?? null);
+  // Cliente SEM conta no Jaaa (só nome e telefone): a confirmação manda `clienteExterno` (nada é criado).
+  const [clienteExterno, setClienteExterno] = useState<ClienteExternoEscolhido | null>(null);
   const [observacao, setObservacao] = useState("");
   const [idCliente, setIdCliente] = useState(() => gerarIdCliente());
   const [enviando, setEnviando] = useState(false);
@@ -127,7 +129,12 @@ export function FluxoAgendarEquipe({
     const resposta =
       quem.quem === "empresa"
         ? cliente
-          ? await agendarClienteNaEquipe(quem.empresaId, { idCliente, clienteIdentidadeId: cliente.identidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) })
+          ? await agendarClienteNaEquipe(
+              quem.empresaId,
+              clienteExterno
+                ? { idCliente, clienteExterno: { nome: clienteExterno.nome, ...(clienteExterno.telefone ? { telefone: clienteExterno.telefone } : {}) }, ofertaId: oferta.id, inicio: horario.inicio, ...extra }
+                : { idCliente, clienteIdentidadeId: cliente.identidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra, ...(retorno ? { retornoDeId: retorno.retornoDeId } : {}) },
+            )
           : null
         : await agendarNaEmpresa({ idCliente, empresaIdentidadeId, ofertaId: oferta.id, inicio: horario.inicio, ...extra, ...(podeSerOutro ? { aceitaOutroProfissional: true } : {}) });
     setEnviando(false);
@@ -259,10 +266,11 @@ export function FluxoAgendarEquipe({
           )}
 
           {etapa === "cliente" && (
-            <EscolherCliente
+            <IdentificarCliente
               euIdentidadeId={euIdentidadeId}
-              aoEscolher={(escolhido) => {
+              aoEscolher={(escolhido, externo) => {
                 setCliente(escolhido);
+                setClienteExterno(externo);
                 setEtapa("revisao");
               }}
             />

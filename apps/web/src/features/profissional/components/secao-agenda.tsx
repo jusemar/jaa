@@ -50,11 +50,11 @@ export function SecaoRegrasAgenda({ agenda, aplicar, pendente, aoIrParaAtividade
 
   return (
     <div className="flex flex-col gap-6">
-      <Aviso>Estas regras valem para as atividades com “Permitir agendamento” ligado. Os dias e horários em que você atende são de cada atividade, na aba Atividades.</Aviso>
+      <Aviso>Estas regras valem para os serviços que os clientes podem agendar. Os dias e horários em que você atende ficam em cada categoria, na aba Serviços.</Aviso>
 
-      <Secao titulo="Horários de atendimento" descricao="Quando você atende em cada atividade. A agenda só oferece horários dentro deles.">
+      <Secao titulo="Horários de atendimento" descricao="Quando você atende em cada categoria de serviços. A agenda só oferece horários dentro deles.">
         <Cartao className="flex flex-col gap-3 p-4">
-          {agenda.atividades.length === 0 && <p className="text-sm text-conteudo-suave">Adicione uma atividade para definir seus horários.</p>}
+          {agenda.atividades.length === 0 && <p className="text-sm text-conteudo-suave">Cadastre um serviço para definir seus horários.</p>}
           {agenda.atividades.map((atividade) => (
             <div key={atividade.id} className="flex flex-col gap-0.5">
               <span className="text-sm font-bold text-conteudo">{atividade.nome}</span>

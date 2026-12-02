@@ -14,6 +14,9 @@ import { IconeFechar } from "./icones";
  *    painel de desktop espremido;
  *  - a partir de `sm` é um diálogo centralizado, com a página visível atrás.
  *
+ * `folhaNoCelular` (formulário curto): no celular sobe de baixo, só da altura do conteúdo, em vez de ocupar a tela
+ * toda — sem um vazio enorme entre os campos e as ações.
+ *
  * `abas` fica fixo logo abaixo do título (não rola junto com o conteúdo). Fechar: X, Esc ou o fundo —
  * quem decide se pode fechar (alteração pendente) é `aoFechar`.
  */
@@ -23,6 +26,8 @@ const LARGURAS = {
   larga: "sm:max-w-3xl",
   // Leitura em coluna única (prévia do cliente).
   estreita: "sm:max-w-lg",
+  // Formulário curto (um serviço): proporcional ao conteúdo, ~480 px.
+  compacta: "sm:max-w-[30rem]",
 } as const;
 
 export function Janela({
@@ -32,6 +37,7 @@ export function Janela({
   largura = "larga",
   abas,
   rodape,
+  folhaNoCelular = false,
   aoFechar,
   children,
 }: {
@@ -41,6 +47,7 @@ export function Janela({
   largura?: keyof typeof LARGURAS;
   abas?: ReactNode;
   rodape?: ReactNode;
+  folhaNoCelular?: boolean;
   aoFechar: () => void;
   children: ReactNode;
 }) {
@@ -66,13 +73,13 @@ export function Janela({
   if (!montada) return null;
 
   return createPortal(
-    <div data-janela className="fixed inset-0 z-[1000] flex bg-black/40 sm:items-center sm:justify-center sm:p-5" onClick={aoFechar}>
+    <div data-janela className={`fixed inset-0 z-[1000] flex bg-black/40 sm:items-center sm:justify-center sm:p-5 ${folhaNoCelular ? "items-end" : ""}`} onClick={aoFechar}>
       <section
         role="dialog"
         aria-modal="true"
         aria-label={rotulo}
         onClick={(evento) => evento.stopPropagation()}
-        className={`painel-entrando flex h-dvh w-full flex-col overflow-hidden bg-superficie sm:h-auto sm:max-h-[90dvh] sm:rounded-jaa sm:border sm:border-borda sm:shadow-suave ${LARGURAS[largura]}`}
+        className={`painel-entrando flex flex-col overflow-hidden bg-superficie ${folhaNoCelular ? "max-h-[92dvh] w-full rounded-t-jaa" : "h-dvh w-full"} sm:h-auto sm:max-h-[90dvh] sm:rounded-jaa sm:border sm:border-borda sm:shadow-suave ${LARGURAS[largura]}`}
       >
         <header
           data-cabecalho-janela

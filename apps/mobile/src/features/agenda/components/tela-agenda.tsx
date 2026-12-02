@@ -1,4 +1,7 @@
-import { dataLocalDoInstante, somarDias, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
+import { capacidadesDaEmpresaOperavel, dataLocalDoInstante, somarDias, type AgendaDaIdentidade, type AgendaDoDia, type ResumoMesAgenda } from "@jaa/contratos";
+import { AgendaUnificada } from "@/features/equipe/components/telas-equipe";
+import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { useAgendaAtualizada } from "../hooks/use-agenda-atualizada";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, View } from "react-native";
@@ -16,7 +19,8 @@ import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
 import { mascararHora } from "@/features/profissional/lib/apresentacao-perfil-profissional";
 import { useAgendaDaIdentidade } from "../hooks/use-agenda-da-identidade";
 import { adicionarBloqueio, ativarAgenda, buscarAgendaDoDia, buscarResumoDoMes, removerBloqueio } from "../lib/api-agenda";
-import { AtividadesDaAgenda } from "./atividades-da-agenda";
+import { chavePreferenciasServicos } from "../lib/preferencias-servicos";
+import { ServicosDaAgenda } from "./servicos-da-agenda";
 import { ListaAgenda } from "./lista-agenda";
 import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
@@ -37,11 +41,11 @@ const MODOS: readonly (readonly [Modo, string])[] = [
 
 export type SecaoAgenda = "agenda" | "fila" | "atividades" | ConfiguracaoDaAgenda;
 
-// Navegação INTERNA da aba: a operação (Agenda), o que ela oferece (Atividades) e a configuração (como na Web).
+// Navegação INTERNA da aba: a operação (Agenda), o que ela oferece (Serviços; id interno "atividades") e a configuração (como na Web).
 export const SECOES_AGENDA: readonly { id: SecaoAgenda; rotulo: string }[] = [
   { id: "agenda", rotulo: "Agenda" },
   { id: "fila", rotulo: "Fila" },
-  { id: "atividades", rotulo: "Atividades" },
+  { id: "atividades", rotulo: "Serviços" },
   { id: "regras", rotulo: "Regras" },
   { id: "bloqueios", rotulo: "Bloqueios" },
   { id: "lembretes", rotulo: "Lembretes" },
@@ -53,12 +57,12 @@ export const SECOES_AGENDA: readonly { id: SecaoAgenda; rotulo: string }[] = [
  * - Agenda: a operação, pensada para leitura rápida e toque: abre em HOJE, com os atendimentos em ordem
  *   e os bloqueios no meio deles. Tocar num atendimento abre o detalhe (histórico e as ações que o
  *   servidor permite) no próprio cartão;
- * - Atividades: o que a agenda oferece (livres e as do Perfil Profissional), com horários e serviços;
+ * - Serviços: o que a agenda oferece, com o serviço como item principal e a atividade como categoria (com os horários dela);
  * - Regras, Bloqueios e Lembretes: como a agenda recebe reservas (`ConfiguracaoAgenda`).
  * Desativada, tudo continua acessível (histórico, próximos, configuração) com o aviso e "Reativar Agenda".
  */
 export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { secaoInicial?: SecaoAgenda | undefined; recemAtivada?: boolean }) {
-  const { ativa } = useIdentidadeAtiva();
+  const { ativa, pessoal } = useIdentidadeAtiva();
   const { agenda, erroCarga, retorno, pendente, aplicar, adotar } = useAgendaDaIdentidade();
   const [secao, setSecao] = useState<SecaoAgenda>(secaoInicial);
   const [modo, setModo] = useState<Modo>("dia");
@@ -69,9 +73,39 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
   const [encaixando, setEncaixando] = useState(false);
   const [imprevisto, setImprevisto] = useState(false);
   const [aberto, setAberto] = useState<string | null>(null);
+  /*
+   * Empresa com EQUIPE: a Agenda é UNIFICADA (os atendimentos dos profissionais pela empresa, por profissional, e os
+   * diretos da agenda dela); a fila e o "Agendar cliente" são os da empresa (como na Web).
+   */
+  const equipe = ativa?.tipo === "empresarial" && capacidadesDaEmpresaOperavel(ativa.empresa).includes("equipe") ? { empresaId: ativa.empresa.id, empresaIdentidadeId: ativa.identidadeId } : null;
+  const agendarCliente = equipe && agendando && (
+    <FluxoAgendarEquipe
+      empresaIdentidadeId={equipe.empresaIdentidadeId}
+      quem={{ quem: "empresa", empresaId: equipe.empresaId }}
+      euIdentidadeId={equipe.empresaIdentidadeId}
+      aoFechar={() => {
+        setAgendando(false);
+        setVersao((atual) => atual + 1);
+      }}
+    />
+  );
 
   if (agenda === undefined)
     return <Tela>{erroCarga ? <Aviso tom="erro">{erroCarga}</Aviso> : <Carregando texto="Carregando a agenda…" />}</Tela>;
+  if (agenda === null && equipe) {
+    // Empresa com equipe que ainda não ativou a agenda própria: os atendimentos da equipe continuam aqui.
+    return (
+      <Tela>
+        <TituloAgenda>Agenda</TituloAgenda>
+        <Texto cor="conteudoSuave">Gerencie os atendimentos da sua empresa.</Texto>
+        <Botao rotulo="+ Agendar cliente" onPress={() => setAgendando(true)} />
+        <AgendaUnificada key={versao} empresaId={equipe.empresaId} empresaIdentidadeId={equipe.empresaIdentidadeId} />
+        <Aviso>Serviços, regras, bloqueios e lembretes da empresa aparecem aqui depois de ativar a Agenda.</Aviso>
+        <Botao rotulo="Ativar Agenda" aparencia="secundario" carregando={pendente === "agenda-ativar"} onPress={() => void aplicar(ativarAgenda(), { sucesso: "Agenda ativada", chave: "agenda-ativar" })} />
+        {agendarCliente}
+      </Tela>
+    );
+  }
   if (agenda === null) {
     // Sem agenda (ex.: endereço antigo): o mesmo convite do Perfil, sem desvio.
     return (
@@ -100,10 +134,15 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
       <View style={estilos.cabecalho}>
         <View style={estilos.flex}>
           <TituloAgenda>Agenda</TituloAgenda>
-          <Texto cor="conteudoSuave">Seus atendimentos, o que você oferece e como recebe reservas.</Texto>
+          <Texto cor="conteudoSuave">{equipe ? "Gerencie os atendimentos da sua empresa." : "Seus atendimentos, o que você oferece e como recebe reservas."}</Texto>
         </View>
       </View>
-      {agenda.ativa ? (
+      {/* Com equipe: Encaixar e Imprevisto ficam na agenda unificada; aqui, só "Agendar cliente". */}
+      {equipe && agenda.ativa ? (
+        <View style={estilos.acoes}>
+          <Botao rotulo="+ Agendar cliente" onPress={() => setAgendando(true)} />
+        </View>
+      ) : agenda.ativa ? (
         <View style={estilos.acoes}>
           <Botao rotulo="+ Agendar" onPress={() => setAgendando(true)} />
           <Botao rotulo="Encaixar" aparencia="secundario" onPress={() => setEncaixando(true)} />
@@ -125,7 +164,13 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
       )}
       <AbasAgenda rotulo="Seções da Agenda" opcoes={SECOES_AGENDA.map((item) => [item.id, item.rotulo] as const)} valor={secao} aoMudar={setSecao} />
       {secao !== "agenda" && <RetornoDaAcao retorno={retorno} />}
-      {secao === "fila" && <FilaDeEspera porta="agenda" empresaIdentidadeId={null} euIdentidadeId={agenda.identidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />}
+      {/* A fila é UMA por agenda: com equipe, a da empresa (profissional específico ou qualquer um). */}
+      {secao === "fila" &&
+        (equipe ? (
+          <FilaDeEspera porta="equipe" empresaIdentidadeId={equipe.empresaIdentidadeId} euIdentidadeId={equipe.empresaIdentidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />
+        ) : (
+          <FilaDeEspera porta="agenda" empresaIdentidadeId={null} euIdentidadeId={agenda.identidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />
+        ))}
       {encaixando && <FluxoEncaixe porta="agenda" empresaIdentidadeId={null} euIdentidadeId={agenda.identidadeId} aoFechar={() => setEncaixando(false)} aoCriar={() => setVersao((atual) => atual + 1)} />}
       {imprevisto && (
         <FluxoImprevisto
@@ -143,11 +188,19 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
         />
       )}
       {aberto && <ModalAgendamento papel="profissional" agendamentoId={aberto} aoFechar={() => setAberto(null)} />}
-      {secao === "atividades" && <AtividadesDaAgenda {...props} recemAtivada={recemAtivada} />}
+      {secao === "atividades" && (
+        <ServicosDaAgenda
+          {...props}
+          erroAcao={retorno?.tom === "erro" ? retorno.texto : null}
+          recemAtivada={recemAtivada}
+          chavePreferencias={pessoal ? chavePreferenciasServicos(pessoal.identidadeId, agenda.identidadeId) : null}
+        />
+      )}
       {secao !== "agenda" && secao !== "fila" && secao !== "atividades" && <ConfiguracaoAgenda parte={secao} {...props} aoIrParaAtividades={() => setSecao("atividades")} />}
       {/* Quem tem agenda quer saber de agendamentos com o app fechado: o lugar certo para oferecer. */}
       <CartaoAvisosNoCelular />
-      {agendando && ativa && (
+      {agendarCliente}
+      {agendando && ativa && !equipe && (
         <FluxoAgendar
           profissional={{ identidadeId: ativa.identidadeId, nomeExibicao: ativa.nomeExibicao, nomeUsuario: ativa.nomeUsuario }}
           cliente="escolher"
@@ -158,17 +211,18 @@ export function TelaAgenda({ secaoInicial = "agenda", recemAtivada = false }: { 
 
       {secao === "agenda" && agenda.atividades.length === 0 && (
         <EstadoVazio
-          titulo="Crie sua primeira atividade"
-          descricao="Defina o que você oferece, os horários e os serviços disponíveis."
-          acao={<Botao rotulo="Criar atividade" centralizado onPress={() => setSecao("atividades")} />}
+          titulo="Cadastre seu primeiro serviço"
+          descricao="Informe nome, preço e duração. Os clientes agendam nos horários que você definir."
+          acao={<Botao rotulo="Cadastrar serviço" centralizado onPress={() => setSecao("atividades")} />}
         />
       )}
-      {secao === "agenda" && <AbasAgenda rotulo="Como ver a agenda" opcoes={MODOS} valor={modo} aoMudar={setModo} />}
+      {secao === "agenda" && equipe && <AgendaUnificada key={versao} empresaId={equipe.empresaId} empresaIdentidadeId={equipe.empresaIdentidadeId} />}
+      {secao === "agenda" && !equipe && <AbasAgenda rotulo="Como ver a agenda" opcoes={MODOS} valor={modo} aoMudar={setModo} />}
 
-      {secao === "agenda" && modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} aoMudarAgenda={adotar} />}
-      {secao === "agenda" && modo === "proximos" && <ListaAgenda key="proximos" situacao="proximos" />}
-      {secao === "agenda" && modo === "anteriores" && <ListaAgenda key="anteriores" situacao="anteriores" />}
-      {secao === "agenda" && modo === "mes" && (
+      {secao === "agenda" && !equipe && modo === "dia" && <VisaoDoDia key={versao} data={data} aoMudarData={setData} aoVerProximos={() => setModo("proximos")} aoMudarAgenda={adotar} />}
+      {secao === "agenda" && !equipe && modo === "proximos" && <ListaAgenda key="proximos" situacao="proximos" />}
+      {secao === "agenda" && !equipe && modo === "anteriores" && <ListaAgenda key="anteriores" situacao="anteriores" />}
+      {secao === "agenda" && !equipe && modo === "mes" && (
         <VisaoDoMes
           dataInicial={data}
           aoAbrirDia={(dia) => {
@@ -211,6 +265,8 @@ function VisaoDoDia({
       void Promise.resolve().then(carregar);
     }, [carregar]),
   );
+  // A empresa (ou outra tela) mudou um atendimento desta agenda: o dia acompanha sem puxar para atualizar.
+  useAgendaAtualizada(() => void carregar());
 
   function remover(bloqueio: BloqueioDoDia) {
     Alert.alert("Remover bloqueio?", textoBloqueio(bloqueio), [

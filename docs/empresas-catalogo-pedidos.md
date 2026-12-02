@@ -61,7 +61,7 @@ conta (users) ─┬─ identidade PESSOAL (identidades.usuario_id)
 Identificadores:
 
 - **@usuario** (identidade): mesmo espaço único para pessoas e empresas;
-- **slug** (empresa): endereço público da futura `/loja/<slug>`, único, `^[a-z0-9]+(-[a-z0-9]+)*$`, 3–60, com reservados em `@jaa/contratos`. **Nunca autoriza**; as APIs usam ids e vínculos.
+- **slug** (empresa): endereço público da futura `/loja/<slug>`, único, `^[a-z0-9]+(-[a-z0-9]+)*$`, 3–60, com reservados em `@jaa/contratos`. **Nunca autoriza**; as APIs usam ids e vínculos. **A rota `/loja` NÃO existe** (loja pública é etapa futura): o endereço público que funciona é o **Link do Jaa** (`<site>/@usuario`). Desde 2026-11-20 a criação não pede o slug — o servidor o deriva do @usuario (`slugsCandidatosDoNomeUsuario`) e, se outra empresa já tem aquele, usa a variação seguinte (`-2`, `-3`…), inclusive em corrida (índice único `empresas_slug_unico`). Slug enviado por cliente antigo continua valendo como veio (409 `SLUG_INDISPONIVEL` se ocupado). Disponibilidade do @usuario enquanto se digita: `GET /empresas/disponibilidade?nomeUsuario=` (conta logada, 60/min por conta; só orienta — a criação confere de novo).
 
 Autorização centralizada (`features/empresas/lib/autorizacao-empresas.ts`):
 
@@ -71,7 +71,7 @@ Autorização centralizada (`features/empresas/lib/autorizacao-empresas.ts`):
 
 API: `POST /empresas`, `GET /empresas`, `GET /empresas/:id`, `PATCH /empresas/:id` (nome/slug), `GET /identidades/operaveis`, `GET /identidades/operaveis/:identidadeId`.
 
-Web (técnico): área "Minhas empresas" (slug sugerido pelo nome, editável e validado no servidor) e seletor **"Agindo como"** (Pessoa / Empresas). A seleção é **preferência de interface** (localStorage por identidade pessoal), só aceita se o id estiver na lista operável do servidor e confirmada via API; não é credencial.
+Web e Mobile: área "Minhas empresas" (nome e @usuario; o "Link da empresa no Jaaa" aparece enquanto se digita, explicado como endereço DIGITAL, não físico; depois de criar: confirmação, link copiável/compartilhável, "Administrar" e próximos passos conforme os recursos — cada um passa a agir como a empresa e abre a área) e seletor **"Agindo como"** (Pessoa / Empresas). A seleção é **preferência de interface** (localStorage por identidade pessoal), só aceita se o id estiver na lista operável do servidor e confirmada via API; não é credencial.
 
 O mensageiro opera por identidade ATUANTE (seção "Conversas com empresa"), então Pessoa↔Pessoa, Pessoa↔Empresa e Empresa↔Pessoa usam o mesmo domínio; Empresa↔Empresa é estruturalmente possível, sem fluxo próprio.
 
@@ -85,6 +85,7 @@ O mensageiro opera por identidade ATUANTE (seção "Conversas com empresa"), ent
 - **servidor é a fonte da verdade**: `autorizarEmpresa` responde PERMISSÃO (papel) E CAPACIDADE juntas — `ver/gerenciar-produtos` exigem `catalogo`, `ver/gerenciar-pedidos` `pedidos`, `gerenciar-entregadores` e logística `entrega`; grupos de opções exigem `opcoes_produto` e a programação, `programacao_semanal` (`capacidadeAdicional`). Sem a capacidade = 404 como sem acesso. As rotas `/agenda/...` agindo como empresa exigem `agenda` (`exigirCapacidadeDaIdentidadeAtuante`, 403 `RECURSO_NAO_HABILITADO`); `POST /pedidos` para empresa sem `pedidos` = 409 `RECURSO_NAO_HABILITADO`. Nunca `tipo === "pizzaria"` no código;
 - **API**: `GET /tipos-empresa`; `POST /empresas` com `tipoEmpresaId`, `tipoDescricao`, `capacidadesExtras` (opcionais: SEM tipo — cliente antigo, como o APK 0.7.0 — a empresa recebe `CAPACIDADES_SEM_TIPO`); `PUT /empresas/:id/tipo` (trocar NUNCA remove capacidade; acrescenta as padrão do novo tipo); `PUT /empresas/:id/capacidades/:capacidade { ativa }` (ligar traz as dependências; desligar leva o grupo e é recusado com 409 `CAPACIDADE_COM_DEPENDENTES` ou `CAPACIDADE_EM_USO` — produto à venda, pedido em andamento, saída aberta, grupo de opções, grupo com programação ligada, agenda ativa). Desligar nunca apaga dado. `Empresa` traz `tipo`, `tipoDescricao`, `capacidades`; a identidade operável empresarial traz `empresa.capacidades` e `segmento` (só navegação; leitura tolerante `capacidadesDaEmpresaOperavel`);
 - **backfill da `0070`**: toda empresa existente (exceto a técnica do Suporte) recebeu as seis capacidades que já tinha (`CAPACIDADES_SEM_TIPO`, sem `equipe`), com tipo NULL — o proprietário escolhe o tipo em Perfil → Recursos sem perder nada;
+- **Recursos conforme o tipo** (Perfil → Recursos; `organizarRecursos`, `CAPACIDADES_DO_SEGMENTO`): primeiro o que o segmento usa (Serviços: agenda e equipe; Alimentação: cardápio, pedidos, opções, programação, entrega, retirada; Comércio: produtos, pedidos, opções, entrega, retirada) e o que já está ligado; o resto em "Outros recursos", recolhido. Só apresentação: nada é ligado ou desligado por isso. Textos fora da Alimentação sem comida (`rotuloCapacidade`/`descricaoCapacidade`: "Produtos à venda", "variações e adicionais"…). "Equipe de profissionais" tem chave na tela (deixou de ser "em breve"). Serviços e Equipe mostram "Onde configurar" com atalho para a área;
 - **Web e Mobile**: criação em passos (`lib/criacao-empresa.ts`, cópia nos dois apps); áreas da empresa pelas capacidades (Pedidos, Produtos — "Cardápio" em Alimentação via `rotuloDoCatalogo` —, Logística, Agenda); Perfil da empresa ganhou a aba **Recursos** (tipo + liga/desliga); a aba Agenda só com `agenda` e Horários só com `pedidos`; o editor de produto esconde grupos/programação sem a capacidade. `equipe` abre a área **Equipe** (seção 14, "Vínculo profissional ↔ empresa e Agenda da Equipe");
 - **pendente**: estoque. Produção/Neon sem a `0070`/`0071`.
 
@@ -260,3 +261,18 @@ recebido → confirmado → em_preparacao → pronto → saiu_para_entrega → e
 **Realtime**: `pedido:status-atualizado` (após o commit) vai só para o cliente dono e a identidade da empresa — nunca broadcast, nunca para terceiros. **Não é mensagem**: não cria mensagem, não reordena a conversa e **não incrementa não lidas**; o MESMO card da conversa passa a mostrar o novo status. Detalhe e timeline são relidos da API (o evento avisa, o banco é a verdade).
 
 Web (técnica): agindo como a empresa surge a área **Pedidos**, em DUAS telas, uma de cada vez (`area-pedidos-empresa.tsx`): a LISTA (filtros por status, legenda da entrega, 10 pedidos por página — `lib/paginacao-pedidos.ts` guarda filtro + cursores das páginas percorridas — com "X–Y de Z pedidos" e Anterior/Próxima) e, ao "Abrir" (botão ou toque no item), a TELA EXCLUSIVA do pedido ("← Voltar para pedidos" + `DetalhePedido` com timeline, entrega e a próxima ação). O pedido substitui a lista — nunca detalhe abaixo dela, modal ou drawer — e voltar devolve a mesma página, o mesmo filtro e a mesma altura da lista; o cliente abre **Ver pedido** no card e vê a timeline (concluídas ✓, atual ●, futuras ○) e, se cancelado, o motivo. **Mobile**: a empresa conduz os pedidos na aba Pedidos, com as mesmas duas telas, rotas e eventos (seção "Administração da empresa no Mobile").
+
+### Recursos comerciais na conversa: a capacidade decide (2026-11-30)
+
+- **Causa do defeito corrigido**: a conversa (Web e app) tratava QUALQUER empresa como loja (`outraEhLoja` = "é empresarial e não é o Suporte"). O catálogo público também não conferia a capacidade `catalogo`. Por isso uma barbearia só de serviços mostrava cardápio, pesquisa de produtos e carrinho vazio.
+- **Regra única** (`recursosDaEmpresaParaCliente`, `@jaa/contratos`), lida por Web, app e servidor:
+  - o catálogo só aparece com a capacidade `catalogo`;
+  - carrinho e pedido só aparecem com `pedidos`;
+  - apresentação do catálogo: "cardapio" (ícone de loja, "Ver cardápio") na Alimentação e em empresa ANTIGA sem tipo; "produtos" (sacola, "Ver produtos") nos outros segmentos.
+- **Endpoint** `GET /publico/empresas/:identidadeId/recursos` → `{ segmento, catalogo, pedidos, apresentacao }`.
+  - É endpoint próprio porque a identidade pública é `.strict()` no APK em uso.
+  - Antes da resposta chegar, nada comercial aparece.
+- **Servidor**:
+  - `/publico/empresas/:id/catalogo` e o produto do catálogo respondem 404 `RECURSO_NAO_HABILITADO` sem `catalogo`;
+  - `temCardapio` da identidade pública também exige a capacidade;
+  - a criação do pedido já conferia `pedidos`.

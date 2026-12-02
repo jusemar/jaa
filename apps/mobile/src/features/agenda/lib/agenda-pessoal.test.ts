@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 
 /*
  * AGENDA PESSOAL INDEPENDENTE (5C2B) no app — a mesma da Web, adaptada ao app: card no Perfil, aba
- * Agenda com Atividades (livres e do Perfil Profissional), configuração pela agenda da identidade
+ * Agenda com Serviços (atividades livres e do Perfil Profissional como categorias), configuração pela agenda da identidade
  * (`/agenda/...`) e o "Agendar" da conversa pela agenda pública da identidade. Os componentes de
  * telas nativas não renderizam no Node: a conferência é pelo código-fonte (como nos outros testes do app).
  */
@@ -12,7 +12,7 @@ const ler = (caminho: string) => readFileSync(new URL(caminho, import.meta.url),
 
 const api = ler("./api-agenda.ts");
 const tela = ler("../components/tela-agenda.tsx");
-const atividades = ler("../components/atividades-da-agenda.tsx");
+const atividades = ler("../components/servicos-da-agenda.tsx");
 const configuracao = ler("../components/configuracao-agenda.tsx");
 const entrada = ler("../components/entrada-agenda.tsx");
 
@@ -41,32 +41,32 @@ describe("27. a aba Agenda abre sem Perfil Profissional", () => {
   it("lê só a agenda da identidade; estados vazios combinados", () => {
     assert.ok(tela.includes("useAgendaDaIdentidade()"));
     for (const codigo of [tela, atividades, configuracao]) assert.ok(!codigo.includes("usePerfilProfissionalDoDono") && !codigo.includes("Sem Perfil Profissional"));
-    for (const trecho of ["Sua Agenda está pronta", "Crie sua primeira atividade para começar a receber agendamentos.", "Crie sua primeira atividade", "Defina o que você oferece, os horários e os serviços disponíveis.", 'rotulo="Criar atividade"'])
-      assert.ok(atividades.includes(trecho), trecho);
-    assert.ok(tela.includes('titulo="Crie sua primeira atividade"'), "a operação também convida, sem atividade");
+    for (const trecho of ["Sua Agenda está pronta", "Nenhum serviço cadastrado", "Serviços oferecidos", "Horários de atendimento", 'rotulo="Novo serviço"', "BackHandler"]) assert.ok(atividades.includes(trecho), trecho);
+    assert.ok(tela.includes('titulo="Cadastre seu primeiro serviço"'), "a operação também convida, sem serviço");
   });
 });
 
-describe("28–31. Atividades", () => {
-  it("28. criar pede só o nome (POST /agenda/atividades) e abre a nova para configurar", () => {
+describe("28–31. Serviços (atividades como categorias)", () => {
+  it("28. 'Novo serviço' usa as rotas de sempre, pela orquestração da regra copiada da Web", () => {
     assert.ok(api.includes('export const criarAtividade = (nome: string) => mutar("/atividades", "POST", { nome })'));
-    assert.ok(atividades.includes('placeholder="Ex.: Aulas particulares, Consultoria, Mentoria"'));
-    assert.ok(atividades.includes("setAberta(nova.atividades.find((atividade) => !antes.has(atividade.id))?.id ?? null)"));
+    assert.ok(atividades.includes("cadastrarServico(") && atividades.includes('from "../lib/servicos-da-agenda"'));
+    assert.equal(ler("./servicos-da-agenda.ts").replace("o MESMO arquivo na Web", "").length, ler("../../../../../web/src/features/agenda/lib/servicos-da-agenda.ts").replace("o MESMO arquivo no Mobile", "").length, "cópia da Web");
   });
 
   it("29. livre: renomear e remover; do Perfil Profissional: selo, sem renomear e sem remover", () => {
     assert.ok(api.includes("mutar(`/atividades/${id}`, \"PATCH\", entrada)") && api.includes("mutar(`/atividades/${id}`, \"DELETE\")"));
-    const edicao = atividades.slice(atividades.indexOf("export function EdicaoAtividade"));
-    assert.match(edicao, /\{livre \? \([\s\S]*rotulo="Nome da atividade"/);
-    assert.ok(edicao.includes('{livre && <Botao rotulo="Remover atividade"'));
+    // Nome e remoção ficam em "Gerenciar grupos" (não na tela de horários): só no grupo livre; remover, só o vazio.
+    const horarios = atividades.slice(atividades.indexOf("function ConfiguracaoCategoria"), atividades.indexOf("function GerenciarGrupos"));
+    assert.ok(!horarios.includes("removerAtividade") && !horarios.includes("nomeAtividadeAgendaSchema"));
+    const grupos = atividades.slice(atividades.indexOf("function GerenciarGrupos"));
+    assert.ok(grupos.includes("{livre && (") && grupos.includes("motivoParaNaoRemover(atividade) === null"));
     assert.ok(atividades.includes('{atividade.origem === "catalogo" && <Selo rotulo="Perfil profissional" />}'));
   });
 
-  it("30 + 31. horários e serviços: os MESMOS componentes do Perfil Profissional, pela porta da agenda", () => {
-    assert.ok(atividades.includes("<EditorHorarios") && atividades.includes("<ServicosOferecidos") && atividades.match(/operacoes=\{OPERACOES_DA_AGENDA\}/g)?.length === 2);
+  it("30 + 31. horários pelo MESMO editor do Perfil Profissional, pela porta da agenda", () => {
+    assert.ok(atividades.includes("<EditorHorarios") && atividades.includes("operacoes={OPERACOES_DA_AGENDA}"));
     for (const rota of ["mutar(`/atividades/${id}/horarios`, \"PUT\", entrada)", "mutar(`/atividades/${atividadeId}/servicos`, \"POST\", entrada)", "mutar(`/atividades/${atividadeId}/servicos/ordem`, \"PUT\", { ids })"])
       assert.ok(api.includes(rota), rota);
-    // O Perfil Profissional continua com tudo, pela porta dele.
     const doPerfil = ler("../../profissional/components/etapa-atividades.tsx");
     assert.equal(doPerfil.match(/operacoes=\{OPERACOES_DO_PERFIL\}/g)?.length, 2);
     const servicos = ler("../../profissional/components/servicos-oferecidos.tsx");

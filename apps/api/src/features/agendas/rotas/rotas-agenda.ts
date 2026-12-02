@@ -37,10 +37,12 @@ const ERROS: Record<string, { status: number; codigo: CodigoErroApi; mensagem: s
   "atividade-do-perfil": { status: 409, codigo: "ATIVIDADE_DO_PERFIL_PROFISSIONAL", mensagem: "Esta atividade é do seu Perfil Profissional: altere-a por lá." },
   "limite-atividades": { status: 409, codigo: "LIMITE_DE_ATIVIDADES_ATINGIDO", mensagem: "Máximo de 10 atividades próprias." },
   "atividade-com-agendamentos": { status: 409, codigo: "ATIVIDADE_COM_AGENDAMENTOS", mensagem: "Esta atividade tem serviços com agendamentos e não pode ser removida." },
+  "atividade-em-uso": { status: 409, codigo: "ATIVIDADE_COM_AGENDAMENTOS", mensagem: "Esta atividade tem serviços em propostas de profissionais ou na fila de espera e não pode ser removida." },
   "servico-oferecido-nao-encontrado": { status: 404, codigo: "SERVICO_OFERECIDO_NAO_ENCONTRADO", mensagem: "Serviço não encontrado." },
   "servico-oferecido-duplicado": { status: 409, codigo: "SERVICO_OFERECIDO_DUPLICADO", mensagem: "Já existe um serviço com esse nome nesta atividade." },
   "limite-servicos-oferecidos": { status: 409, codigo: "LIMITE_DE_SERVICOS_OFERECIDOS_ATINGIDO", mensagem: "Máximo de 20 serviços por atividade." },
   "servico-com-agendamentos": { status: 409, codigo: "SERVICO_COM_AGENDAMENTOS", mensagem: "Este serviço já tem agendamentos. Desative-o em vez de excluir." },
+  "servico-em-uso": { status: 409, codigo: "SERVICO_COM_AGENDAMENTOS", mensagem: "Este serviço está numa proposta de profissional ou na fila de espera. Desative-o em vez de excluir." },
   "bloqueio-nao-encontrado": { status: 404, codigo: "BLOQUEIO_AGENDA_NAO_ENCONTRADO", mensagem: "Bloqueio não encontrado." },
   "limite-bloqueios": { status: 409, codigo: "LIMITE_DE_BLOQUEIOS_ATINGIDO", mensagem: "Máximo de 100 bloqueios a partir de hoje." },
 };

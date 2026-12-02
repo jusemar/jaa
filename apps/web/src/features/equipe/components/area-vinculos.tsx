@@ -7,6 +7,7 @@ import { AreaFinanceiro } from "@/features/financeiro/components/area-financeiro
 import { listarVinculos } from "../lib/api-equipe";
 import { DetalheVinculoTela } from "./detalhe-vinculo";
 import { ListaVinculos } from "./lista-vinculos";
+import { useAvisosDaEquipe } from "../hooks/use-avisos-da-equipe";
 
 const LADO_PROFISSIONAL = { lado: "profissional" } as const;
 
@@ -20,6 +21,7 @@ export function AreaVinculos() {
   const [erro, setErro] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const [aba, setAba] = useState<"empresas" | "financeiro">("empresas");
+  const [alvoDoPeriodo, setAlvoDoPeriodo] = useState<HTMLDivElement | null>(null);
 
   const buscar = useCallback(() => listarVinculos({ lado: "profissional" }), []);
   const adotar = useCallback(
@@ -32,6 +34,8 @@ export function AreaVinculos() {
     [],
   );
   const carregar = useCallback(async () => adotar(await buscar()), [buscar, adotar]);
+  // A empresa propôs, aceitou ou encerrou: a lista acompanha sem F5.
+  useAvisosDaEquipe(() => void carregar());
 
   useEffect(() => {
     let ativo = true;
@@ -45,7 +49,9 @@ export function AreaVinculos() {
 
   return (
     <Secao titulo="Empresas" descricao="Empresas em que você atende: convites, propostas e condições. Os atendimentos de todas ficam na sua Agenda.">
-      <div role="tablist" aria-label="Empresas" className="flex gap-1 border-b border-borda">
+      {/* As abas e, no Financeiro, o período na mesma linha (no celular, logo abaixo). */}
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 sm:border-b sm:border-borda">
+      <div role="tablist" aria-label="Empresas" className="flex w-full gap-1 border-b border-borda sm:w-auto sm:border-b-0">
         {(
           [
             ["empresas", "Empresas"],
@@ -68,8 +74,10 @@ export function AreaVinculos() {
           </button>
         ))}
       </div>
+        {aba === "financeiro" && <div ref={setAlvoDoPeriodo} data-lugar-periodo className="w-full pb-1 sm:ml-auto sm:w-auto" />}
+      </div>
       {aba === "financeiro" ? (
-        <AreaFinanceiro lado={LADO_PROFISSIONAL} />
+        <AreaFinanceiro lado={LADO_PROFISSIONAL} alvoDoPeriodo={alvoDoPeriodo} />
       ) : aberto ? (
         <DetalheVinculoTela lado={LADO_PROFISSIONAL} vinculoId={aberto} aoVoltar={() => setAberto(null)} aoMudar={() => void carregar()} />
       ) : (

@@ -92,6 +92,15 @@ export interface NotificacaoJaa extends Destinatarios {
   notificacao: NotificacaoRegistro;
 }
 
+/**
+ * A operação de um ATENDIMENTO mudou (já persistida): só "releia", para quem o administra (o profissional dono da
+ * agenda e a empresa do vínculo). Efêmero: nada é gravado; quem estava fora relê ao reconectar.
+ */
+export interface AgendaAtualizada extends Destinatarios {
+  tipo: "agenda-atualizada";
+  agendamentoId: string;
+}
+
 export type EventoDominioMensagens =
   | MensagemCriada
   | MensagemAtualizada
@@ -102,7 +111,8 @@ export type EventoDominioMensagens =
   | NotificacaoNovaMensagem
   | BloqueioAtualizado
   | ConversaEstadoPessoal
-  | NotificacaoJaa;
+  | NotificacaoJaa
+  | AgendaAtualizada;
 
 type OuvinteEventosMensagens = (evento: EventoDominioMensagens) => void;
 

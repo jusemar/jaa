@@ -113,9 +113,8 @@ export const snapshotsFinanceirosAtendimento = pgTable(
     profissionalIdentidadeId: uuid()
       .notNull()
       .references(() => identidades.id, { onDelete: "restrict" }),
-    clienteIdentidadeId: uuid()
-      .notNull()
-      .references(() => identidades.id, { onDelete: "restrict" }),
+    // Cliente sem conta no Jaaa (0078): sem identidade; o nome do momento fica em `cliente_nome`.
+    clienteIdentidadeId: uuid().references(() => identidades.id, { onDelete: "restrict" }),
     // Nomes do momento: o demonstrativo antigo não muda se alguém trocar de nome depois.
     clienteNome: text().notNull(),
     profissionalNome: text().notNull(),
@@ -192,6 +191,12 @@ export const lancamentosFinanceiros = pgTable(
       .references(() => vinculosProfissionais.id, { onDelete: "restrict" }),
     tipo: tipoLancamentoFinanceiro().notNull(),
     efeitoCentavos: bigint({ mode: "number" }).notNull(),
+    /*
+     * AJUSTE DE REMUNERAÇÃO (0080): pagamento ou devolução feito por fora que muda a divisão do atendimento apontado
+     * em `original_id` — + a remuneração do profissional sobe (a empresa pagou mais), − desce (ele devolveu). Paga e
+     * deve na mesma medida, então o efeito no saldo é zero. Zero em todos os outros lançamentos.
+     */
+    ajusteRemuneracaoCentavos: bigint({ mode: "number" }).notNull().default(0),
     // O dia local a que pertence: conclusão, data informada do acerto ou dia em que o ajuste foi registrado.
     referencia: date().notNull(),
     snapshotId: uuid(),
@@ -223,10 +228,12 @@ export const lancamentosFinanceiros = pgTable(
         when 'atendimento' then ${tabela.snapshotId} is not null and ${tabela.originalId} is null and ${tabela.idCliente} is null and ${tabela.motivo} is null and ${tabela.forma} is null and ${tabela.pagador} is null
         when 'acerto' then ${tabela.snapshotId} is null and ${tabela.originalId} is null and ${tabela.idCliente} is not null and ${tabela.forma} is not null and ${tabela.pagador} is not null and ${tabela.motivo} is null and ${tabela.efeitoCentavos} <> 0
           and ((${tabela.pagador}::text = 'empresa') = (${tabela.efeitoCentavos} < 0))
-        when 'ajuste' then ${tabela.snapshotId} is null and ${tabela.originalId} is null and ${tabela.idCliente} is not null and ${tabela.motivo} is not null and ${tabela.forma} is null and ${tabela.pagador} is null and ${tabela.efeitoCentavos} <> 0
+        when 'ajuste' then ${tabela.snapshotId} is null and ${tabela.idCliente} is not null and ${tabela.motivo} is not null and ${tabela.forma} is null and ${tabela.pagador} is null
+          and ((${tabela.efeitoCentavos} <> 0 and ${tabela.ajusteRemuneracaoCentavos} = 0) or (${tabela.efeitoCentavos} = 0 and ${tabela.ajusteRemuneracaoCentavos} <> 0))
         else ${tabela.snapshotId} is null and ${tabela.originalId} is not null and ${tabela.idCliente} is not null and ${tabela.motivo} is not null and ${tabela.forma} is null and ${tabela.pagador} is null and ${tabela.efeitoCentavos} <> 0
       end`,
     ),
+    check("lancamentos_financeiros_remuneracao_so_no_ajuste", sql`${tabela.tipo}::text = 'ajuste' or ${tabela.ajusteRemuneracaoCentavos} = 0`),
     check("lancamentos_financeiros_motivo_valido", sql`${tabela.motivo} is null or (char_length(${tabela.motivo}) between 3 and 200 and ${tabela.motivo} = btrim(${tabela.motivo}))`),
     check("lancamentos_financeiros_observacao_valida", sql`${tabela.observacao} is null or (char_length(${tabela.observacao}) between 1 and 200 and ${tabela.observacao} = btrim(${tabela.observacao}))`),
   ],
@@ -270,7 +277,8 @@ export const pedidosCorrecaoFinanceira = pgTable(
     foreignKey({ name: "pedidos_correcao_lancamento_fk", columns: [tabela.lancamentoId, tabela.vinculoId], foreignColumns: [lancamentosFinanceiros.id, lancamentosFinanceiros.vinculoId] }).onDelete("restrict"),
     check("pedidos_correcao_valor_positivo", sql`${tabela.valorCentavos} > 0`),
     check("pedidos_correcao_motivo_valido", sql`char_length(${tabela.motivo}) between 3 and 200 and ${tabela.motivo} = btrim(${tabela.motivo})`),
-    check("pedidos_correcao_original_do_tipo", sql`(${tabela.tipo}::text = 'estorno') = (${tabela.originalId} is not null)`),
+    // Estorno sempre aponta o original; o ajuste aponta quando corrige um lançamento (0079).
+    check("pedidos_correcao_original_do_tipo", sql`${tabela.tipo}::text <> 'estorno' or ${tabela.originalId} is not null`),
     check(
       "pedidos_correcao_resposta_coerente",
       sql`case ${tabela.situacao}::text

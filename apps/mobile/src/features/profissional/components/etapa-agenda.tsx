@@ -56,11 +56,11 @@ export function SecaoRegrasAgenda({ agenda, aplicar, pendente, aoIrParaAtividade
 
   return (
     <>
-      <Aviso>Estas regras valem para as atividades com “Permitir agendamento” ligado. Os dias e horários em que você atende são de cada atividade, na aba Atividades.</Aviso>
+      <Aviso>Estas regras valem para os serviços que os clientes podem agendar. Os dias e horários em que você atende ficam em cada categoria, na aba Serviços.</Aviso>
 
-      <Secao titulo="Horários de atendimento" descricao="Quando você atende em cada atividade. A agenda só oferece horários dentro deles.">
+      <Secao titulo="Horários de atendimento" descricao="Quando você atende em cada categoria de serviços. A agenda só oferece horários dentro deles.">
         <Cartao style={estilos.cartao}>
-          {agenda.atividades.length === 0 && <Texto cor="conteudoSuave">Adicione uma atividade para definir seus horários.</Texto>}
+          {agenda.atividades.length === 0 && <Texto cor="conteudoSuave">Cadastre um serviço para definir seus horários.</Texto>}
           {agenda.atividades.map((atividade) => (
             <View key={atividade.id}>
               <Texto variante="corpoForte">{atividade.nome}</Texto>

@@ -1,6 +1,9 @@
 "use client";
 
 import { formatarDuracaoMinutos, type Agendamento, type DetalheAgendamento, type DisponibilidadeServico, type PapelNoAgendamento } from "@jaa/contratos";
+import { AvatarIdentidade } from "@/components/avatar-identidade";
+import { useAgendaAtualizada } from "@/features/agenda/hooks/use-agenda-atualizada";
+import { SeloEstado } from "@/features/atendimentos/components/selo-estado";
 import { useCallback, useEffect, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
@@ -15,6 +18,7 @@ import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { Calendario } from "@/features/agendar/components/calendario";
 import { chaveDoMes, mesesDoCalendario, type DiasComHorario } from "@/features/agendar/lib/fluxo-agendar";
 import { diasParaReagendar, horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
+import { formatarTelefoneClienteExterno } from "@jaa/contratos";
 import { ROTULO_ACAO, ROTULO_STATUS_AGENDAMENTO, TOM_STATUS, descreverEvento, outraParte, quandoAgendamento, textoCancelamento, textoPrazoAlteracao } from "../lib/apresentacao-agendamentos";
 
 type Situacao = "proximos" | "anteriores";
@@ -147,7 +151,20 @@ export function AreaAgendamentos({ papel, titulo, descricao }: { papel: PapelNoA
   );
 }
 
-export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { papel: PapelNoAgendamento; agendamentoId: string; aoFechar: () => void; aoMudar: () => void }) {
+export function FolhaAgendamento({
+  papel,
+  agendamentoId,
+  aoFechar,
+  aoMudar,
+  fotoProfissionalUrl = null,
+}: {
+  papel: PapelNoAgendamento;
+  agendamentoId: string;
+  aoFechar: () => void;
+  aoMudar: () => void;
+  // A foto do profissional que quem abre já recebeu do servidor (Agenda da empresa); sem ela, as iniciais.
+  fotoProfissionalUrl?: string | null;
+}) {
   const [detalhe, setDetalhe] = useState<DetalheAgendamento | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState<AcaoDeMudanca | null>(null);
@@ -155,6 +172,12 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
   const [reagendando, setReagendando] = useState(false);
   const [retorno, setRetorno] = useState(false);
   const [motivo, setMotivo] = useState("");
+
+  const [versao, setVersao] = useState(0);
+  // O outro lado mudou ESTE atendimento (chegada, início, conclusão…): o detalhe aberto acompanha sem F5.
+  useAgendaAtualizada((id) => {
+    if (id === null || id === agendamentoId) setVersao((atual) => atual + 1);
+  });
 
   useEffect(() => {
     let ativo = true;
@@ -166,7 +189,7 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
     return () => {
       ativo = false;
     };
-  }, [papel, agendamentoId]);
+  }, [papel, agendamentoId, versao]);
 
   function adotar(novo: DetalheAgendamento, aviso: string) {
     setDetalhe(novo);
@@ -200,7 +223,11 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
       {agendamento && outra && !reagendando && (
         <div data-detalhe-agendamento className="flex flex-col gap-5 pb-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Selo tom={TOM_STATUS[agendamento.status]}>{rotuloEtapa(agendamento.operacao?.etapa, papel) ?? ROTULO_STATUS_AGENDAMENTO[agendamento.status]}</Selo>
+            {papel === "cliente" ? (
+              <Selo tom={TOM_STATUS[agendamento.status]}>{rotuloEtapa(agendamento.operacao?.etapa, papel) ?? ROTULO_STATUS_AGENDAMENTO[agendamento.status]}</Selo>
+            ) : (
+              <SeloEstado agendamento={agendamento} />
+            )}
             {textoCancelamento(agendamento) && <span className="text-sm text-conteudo-suave">{textoCancelamento(agendamento)}</span>}
           </div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -208,7 +235,15 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
             <dd className="text-conteudo">{quandoAgendamento(agendamento)}</dd>
             <dt className="text-conteudo-suave">{papel === "cliente" ? "Profissional" : "Cliente"}</dt>
             <dd className="text-conteudo">
-              {outra.nomeExibicao} <span className="text-conteudo-suave">@{outra.nomeUsuario}</span>
+              {outra.nomeExibicao}{" "}
+              {/* Cliente sem conta no Jaaa: sem @usuario; o telefone (se houver) só para quem administra. */}
+              {agendamento.clienteExterno && agendamento.papel !== "cliente" ? (
+                <span data-cliente-sem-conta-detalhe className="text-conteudo-suave">
+                  · sem conta no Jaaa{agendamento.clienteExterno.telefone ? ` · ${formatarTelefoneClienteExterno(agendamento.clienteExterno.telefone)}` : ""}
+                </span>
+              ) : (
+                <span className="text-conteudo-suave">@{outra.nomeUsuario}</span>
+              )}
             </dd>
             {/* Marcado por uma empresa (equipe): de qual, e — para a empresa — quem atende. */}
             {agendamento.empresa && papel !== "empresa" && (
@@ -220,7 +255,10 @@ export function FolhaAgendamento({ papel, agendamentoId, aoFechar, aoMudar }: { 
             {papel === "empresa" && (
               <>
                 <dt className="text-conteudo-suave">Profissional</dt>
-                <dd className="text-conteudo">{agendamento.profissional.nomeExibicao}</dd>
+                <dd data-profissional-detalhe className="flex items-center gap-2 text-conteudo">
+                  <AvatarIdentidade identidade={{ identidadeId: agendamento.profissional.identidadeId, nomeExibicao: agendamento.profissional.nomeExibicao, tipo: "pessoal" }} fotoUrl={fotoProfissionalUrl} tamanho="pequeno" />
+                  {agendamento.profissional.nomeExibicao}
+                </dd>
               </>
             )}
             <dt className="text-conteudo-suave">Serviço</dt>

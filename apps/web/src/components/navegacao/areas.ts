@@ -49,8 +49,8 @@ export const AREA_AGENDA: AreaApp = { id: "agenda", rotulo: "Agenda", Icone: Ico
 // Empresas em que a PESSOA atende (vínculo profissional ↔ empresa): convites, propostas e condições.
 export const AREA_VINCULOS: AreaApp = { id: "vinculos", rotulo: "Empresas", Icone: IconeLoja, descricao: "Empresas em que você atende: convites, propostas e condições" };
 
-// Equipe da empresa (capacidade `equipe`): profissionais vinculados e a Agenda da Equipe.
-export const AREA_EQUIPE: AreaApp = { id: "equipe", rotulo: "Equipe", Icone: IconePessoas, descricao: "Profissionais da empresa e a agenda da equipe" };
+// Equipe da empresa (capacidade `equipe`): profissionais vinculados e o financeiro (os atendimentos ficam na Agenda).
+export const AREA_EQUIPE: AreaApp = { id: "equipe", rotulo: "Equipe", Icone: IconePessoas, descricao: "Profissionais da empresa e o financeiro" };
 
 export const AREAS_EMPRESARIAIS: AreaApp[] = [
   { id: "conversas", rotulo: "Conversas", Icone: IconeConversa, descricao: "Conversas da empresa" },
@@ -114,9 +114,10 @@ export function areasDaIdentidade(identidade: IdentidadeOperavel | null, capacid
         return !exigida || daEmpresa.includes(exigida);
       })
       .map((area) => (area.id === "produtos" ? { ...area, rotulo: rotuloProdutos } : area));
-    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade.
-    const agenda = capacidades.agenda && daEmpresa.includes("agenda") ? [AREA_AGENDA] : [];
-    // A Equipe (profissionais e a agenda de todos), logo depois da Agenda da empresa.
+    // A Agenda DA EMPRESA (a dela, nunca a pessoal de quem opera), antes do Perfil — só com a capacidade. Com EQUIPE
+    // ela é a agenda unificada dos atendimentos dos profissionais, então aparece mesmo antes de ativar a agenda própria.
+    const agenda = (capacidades.agenda || daEmpresa.includes("equipe")) && daEmpresa.includes("agenda") ? [AREA_AGENDA] : [];
+    // A Equipe (profissionais e financeiro), logo depois da Agenda da empresa.
     const equipe = daEmpresa.includes("equipe") ? [AREA_EQUIPE] : [];
     return [...operacao, ...agenda, ...equipe, ...AREAS_EMPRESARIAIS.filter((area) => area.id === "perfil")];
   }

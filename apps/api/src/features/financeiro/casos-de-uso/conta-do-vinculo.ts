@@ -1,18 +1,22 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Banco } from "@jaa/banco";
-import { agendas, empresas, snapshotsFinanceirosAtendimento, verifications, vinculosProfissionais } from "@jaa/banco/schema";
+import { agendas, empresas, itensSnapshotFinanceiro, snapshotsFinanceirosAtendimento, verifications, vinculosProfissionais } from "@jaa/banco/schema";
 import {
   FUSO_HORARIO_PADRAO,
   JANELA_MAXIMA_DEMONSTRATIVO_DIAS,
+  limitesDaRemuneracao,
+  pagavelDoVinculo,
   consultaDemonstrativoSchema,
   consultaLancamentosSchema,
   dataLocalDoInstante,
   efeitoDoAcerto,
+  formatarCentavos,
   efeitoDoAjuste,
   outroLadoFinanceiro,
   pagadorDoSaldo,
   periodoDeAcerto,
   registrarAcertoEntradaSchema,
+  registrarAjusteDeRemuneracaoEntradaSchema,
   registrarAjusteEntradaSchema,
   registrarEstornoEntradaSchema,
   saldoDoPontoDeVista,
@@ -25,23 +29,29 @@ import {
   type LancamentoFinanceiro,
   type ListaLancamentos,
   type ListaPedidosCorrecao,
+  type PendenciasPagaveis,
   type PedidoCorrecao,
   type RegraComissao,
   type SnapshotFinanceiro,
   type TotaisFinanceiros,
 } from "@jaa/contratos";
-import { and, eq, gt, like, lt, type SQL } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, like, lt, type SQL } from "drizzle-orm";
 import type { CanalEventosMensagens } from "../../mensagens/lib/eventos-mensagens.js";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import { buscarVinculoDoLado, identidadeDaEmpresa, listarPropostasDosVinculos, listarVinculosDaEmpresa, listarVinculosDoProfissional, regraDasColunas, travarVinculo, type VinculoComPartes } from "../../equipe/repositorios/repositorio-vinculos.js";
 import { inserirNotificacaoVinculo, type NotificacaoRegistro } from "../../notificacoes/repositorios/repositorio-notificacoes.js";
 import { restricaoViolada } from "../../profissionais/repositorios/repositorio-oferta-profissional.js";
-import { gerarPdfDemonstrativo, linhasDoDemonstrativo } from "../lib/pdf-demonstrativo.js";
+import { gerarPdfDemonstrativo } from "../lib/pdf-demonstrativo.js";
 import {
+  ajustadoNoLancamento,
+  remuneracaoDaConta,
+  pagoAoProfissional,
+  remuneracaoAntesDosAjustes,
   buscarLancamentoDoVinculo,
   inserirLancamento,
   inserirPedidoCorrecao,
-  jaEstornado,
+  limiteDoAjusteSolto,
+  efeitosEmOrdem,
   lancamentoPorTentativa,
   lerItensDoSnapshot,
   lerSnapshots,
@@ -84,6 +94,13 @@ class Interromper extends Error {
 }
 
 const recusa = (status: number, codigo: CodigoErroApi, mensagem: string): Interromper => new Interromper({ tipo: "recusado", status, codigo, mensagem });
+
+/*
+ * Só a EMPRESA (por quem tem `gerenciar-financeiro`) registra pagamentos, ajustes, estornos e correções dos
+ * profissionais vinculados; o profissional só vê o extrato e recebe os avisos. A rota já barra; aqui é a última porta.
+ */
+export const MENSAGEM_SO_A_EMPRESA = "Só a empresa registra pagamentos e ajustes. Você acompanha tudo pelo extrato.";
+const soAEmpresa = (contexto: ContextoFinanceiro): ErroFinanceiro | null => (contexto.lado === "empresa" ? null : { tipo: "recusado", status: 403, codigo: "IDENTIDADE_NAO_AUTORIZADA", mensagem: MENSAGEM_SO_A_EMPRESA });
 
 export type DependenciasFinanceiro = { banco: Banco; eventosMensagens: CanalEventosMensagens };
 
@@ -202,19 +219,68 @@ function serializarSnapshot({ snapshot, versao, desconto }: SnapshotLido, itens:
 
 const perdeComAReversao = (lado: LadoFinanceiro, efeito: number) => saldoDoPontoDeVista(lado, -efeito) < 0;
 
+/*
+ * `ajustado` é a soma COM SINAL do que foi ligado ao lançamento (estornos e ajustes): quanto ainda dá para desfazer é
+ * o original mais isso, no sentido do original. Para o APK em uso, "estornado" é só a parte desfeita.
+ */
+const restanteParaDesfazer = (lancamento: LancamentoRegistro, ajustado: number) => Math.abs(lancamento.efeitoCentavos) + Math.sign(lancamento.efeitoCentavos) * ajustado;
+const desfeito = (lancamento: LancamentoRegistro, ajustado: number) => Math.max(0, -Math.sign(lancamento.efeitoCentavos) * ajustado);
+
 /** Ainda há o que estornar neste lançamento? */
-const estornavel = (lancamento: LancamentoRegistro, estornado: number) => lancamento.tipo !== "estorno" && lancamento.efeitoCentavos !== 0 && estornado < Math.abs(lancamento.efeitoCentavos);
+const estornavel = (lancamento: LancamentoRegistro, ajustado: number) => lancamento.tipo !== "estorno" && lancamento.efeitoCentavos !== 0 && restanteParaDesfazer(lancamento, ajustado) > 0;
 
 /** Vale na hora: quem estorna perde com isso, ou está contestando um acerto registrado pelo outro lado. */
 const estornoDireto = (lado: LadoFinanceiro, lancamento: LancamentoRegistro) => perdeComAReversao(lado, lancamento.efeitoCentavos) || (lancamento.tipo === "acerto" && lancamento.autorLado !== lado);
 
-const podeEstornar = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, estornado: number) => estornavel(lancamento, estornado) && estornoDireto(lado, lancamento);
-const podePedirEstorno = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, estornado: number) => estornavel(lancamento, estornado) && !estornoDireto(lado, lancamento);
+const podeEstornar = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, ajustado: number) => lado === "empresa" && estornavel(lancamento, ajustado) && estornoDireto(lado, lancamento);
+const podePedirEstorno = (lado: LadoFinanceiro, lancamento: LancamentoRegistro, ajustado: number) => lado === "empresa" && estornavel(lancamento, ajustado) && !estornoDireto(lado, lancamento);
 
 async function lancamentosSerializados(banco: Banco | Transacao, contexto: ContextoFinanceiro, lista: Awaited<ReturnType<typeof listarLancamentos>>, nomes: ReadonlyMap<string, string>): Promise<LancamentoFinanceiro[]> {
   const { linhas, estornos, snapshots, itens } = lista;
-  return linhas.map(({ lancamento, originalTipo, aceitoPor, aceitoEm }) => {
-    const estornado = Number(estornos.find((item) => item.originalId === lancamento.id)?.total ?? 0);
+  // Ajuste de remuneração: o atendimento corrigido, com a divisão vigente ANTES do ajuste (o "anterior" do accordion).
+  const antes = await remuneracaoAntesDosAjustes(banco, linhas.map((linha) => linha.lancamento));
+  const snapshotIds = [...new Set([...antes.values()].map((item) => item.snapshotId))];
+  const [snapshotsDosAjustes, itensDosAjustes] = snapshotIds.length === 0 ? [[], []] : await Promise.all([lerSnapshots(banco, inArray(snapshotsFinanceirosAtendimento.id, snapshotIds)), banco.select().from(itensSnapshotFinanceiro).where(inArray(itensSnapshotFinanceiro.snapshotId, snapshotIds)).orderBy(asc(itensSnapshotFinanceiro.id))]);
+  const atendimentoAntes = (id: string): SnapshotFinanceiro | null => {
+    const vigente = antes.get(id);
+    const snapshot = vigente ? snapshotsDosAjustes.find((item) => item.snapshot.id === vigente.snapshotId) : undefined;
+    if (!vigente || !snapshot) return null;
+    const original = serializarSnapshot(snapshot, itensDosAjustes.filter((item) => item.snapshotId === vigente.snapshotId));
+    return { ...original, profissionalCentavos: vigente.remuneracaoAntesCentavos, comissaoCentavos: original.cobradoCentavos - vigente.remuneracaoAntesCentavos };
+  };
+  return linhas.map(({ lancamento, originalTipo, originalPagador, aceitoPor, aceitoEm }) => {
+    const remuneracao = lancamento.ajusteRemuneracaoCentavos;
+    if (remuneracao !== 0) {
+      // Pagamento (+) ou devolução (−) por fora: efeito zero no saldo; o valor e quem pagou dizem o que foi.
+      return {
+        id: lancamento.id,
+        vinculoId: lancamento.vinculoId,
+        tipo: lancamento.tipo,
+        valorCentavos: Math.abs(remuneracao),
+        aFavorDe: remuneracao > 0 ? "profissional" : "empresa",
+        efeitoParaMimCentavos: 0,
+        data: lancamento.referencia,
+        em: lancamento.criadoEm.toISOString(),
+        autor: lancamento.autorLado,
+        outraParteNome: nomes.get(lancamento.vinculoId) ?? "",
+        motivo: lancamento.motivo,
+        observacao: lancamento.observacao,
+        forma: null,
+        pagador: remuneracao > 0 ? "empresa" : "profissional",
+        originalId: lancamento.originalId,
+        originalTipo,
+        estornadoCentavos: 0,
+        podeEstornar: false,
+        podePedirEstorno: false,
+        aceitoPor,
+        aceitoEm: aceitoEm?.toISOString() ?? null,
+        atendimento: atendimentoAntes(lancamento.id),
+      };
+    }
+    const ligados = estornos.find((item) => item.originalId === lancamento.id);
+    // `ajustado` limita o que ainda dá para estornar; "estornado" (APK) é só o que foi desfeito por correção de saldo.
+    const ajustado = Number(ligados?.total ?? 0);
+    const corrigido = Number(ligados?.efeitos ?? 0);
     const snapshot = lancamento.snapshotId ? snapshots.find((item) => item.snapshot.id === lancamento.snapshotId) : undefined;
     const efeito = lancamento.efeitoCentavos;
     return {
@@ -231,12 +297,13 @@ async function lancamentosSerializados(banco: Banco | Transacao, contexto: Conte
       motivo: lancamento.motivo,
       observacao: lancamento.observacao,
       forma: lancamento.forma,
-      pagador: lancamento.pagador,
+      // Na correção de um pagamento, quem pagou o original (é o que dá nome à linha: "Ajuste de pagamento a X").
+      pagador: lancamento.pagador ?? (originalTipo === "acerto" ? originalPagador : null),
       originalId: lancamento.originalId,
       originalTipo,
-      estornadoCentavos: estornado,
-      podeEstornar: podeEstornar(contexto.lado, lancamento, estornado),
-      podePedirEstorno: podePedirEstorno(contexto.lado, lancamento, estornado),
+      estornadoCentavos: desfeito(lancamento, corrigido),
+      podeEstornar: podeEstornar(contexto.lado, lancamento, ajustado),
+      podePedirEstorno: podePedirEstorno(contexto.lado, lancamento, ajustado),
       aceitoPor,
       aceitoEm: aceitoEm?.toISOString() ?? null,
       atendimento: snapshot ? serializarSnapshot(snapshot, itens.filter((item) => item.snapshotId === snapshot.snapshot.id)) : null,
@@ -334,7 +401,9 @@ export async function pdfDoDemonstrativo(banco: Banco, contexto: ContextoFinance
   const lista = await listarLancamentos(banco, escopo, { de: demonstrativo.de, ate: demonstrativo.ate }, undefined, LIMITE_LANCAMENTOS_PDF + 1, 0);
   const itens = await lancamentosSerializados(banco, contexto, lista, await nomesDosVinculos(banco, contexto));
   const naoListados = Math.max(itens.length - LIMITE_LANCAMENTOS_PDF, 0);
-  return { tipo: "ok", pdf: gerarPdfDemonstrativo(linhasDoDemonstrativo(demonstrativo, itens.slice(0, LIMITE_LANCAMENTOS_PDF), naoListados)), nome: `demonstrativo-${demonstrativo.de}-a-${demonstrativo.ate}.pdf` };
+  const vinculoFiltrado = vinculoId ? (demonstrativo.vinculos[0]?.outraParteNome ?? null) : null;
+  const pdf = gerarPdfDemonstrativo({ demonstrativo, lancamentos: itens.slice(0, LIMITE_LANCAMENTOS_PDF), naoListados, vinculoFiltrado, agora });
+  return { tipo: "ok", pdf, nome: `demonstrativo-${demonstrativo.de}-a-${demonstrativo.ate}.pdf` };
 }
 
 /*
@@ -379,6 +448,8 @@ async function mudarConta(
   registrar: (transacao: Transacao, linha: VinculoComPartes, autor: Pick<LancamentoRegistro, "autorLado" | "autorIdentidadeId" | "operadorUsuarioId" | "idCliente" | "vinculoId">) => Promise<{ lancamento: LancamentoRegistro; nome: "acerto" | "ajuste" | "estorno"; valor: number }>,
   mesmoPedido: (existente: LancamentoRegistro) => boolean,
 ): Promise<ResultadoLancamento> {
+  const negado = soAEmpresa(contexto);
+  if (negado) return negado;
   const { banco } = dependencias;
   let aviso: NotificacaoRegistro | null = null;
   let criado = true;
@@ -404,7 +475,7 @@ async function mudarConta(
         tipo: "vinculo_financeiro",
         vinculoId,
         chave: `lancamento:${lancamento.id}`,
-        dados: { lado: destino, outraParteNome: contexto.lado === "empresa" ? linha.empresa.nomeExibicao : linha.profissional.nomeExibicao, lancamento: nome, valorCentavos: valor },
+        dados: { lado: destino, outraParteNome: contexto.lado === "empresa" ? linha.empresa.nomeExibicao : linha.profissional.nomeExibicao, lancamento: nome, valorCentavos: valor, ...(lancamento.forma ? { forma: lancamento.forma } : {}) },
       });
     });
   } catch (erro) {
@@ -441,6 +512,63 @@ export function registrarAcerto(dependencias: DependenciasFinanceiro, contexto: 
   );
 }
 
+/* ---------- Ajuste de remuneração ---------- */
+
+/** Ajuste SOLTO (APK antigo): a soma dos soltos não passa do recebido de clientes no vínculo. */
+async function conferirAjusteSolto(transacao: Transacao, vinculoId: string, aFavorDe: LadoFinanceiro, valorCentavos: number): Promise<void> {
+  const { soltosCentavos, recebidoCentavos } = await limiteDoAjusteSolto(transacao, vinculoId);
+  if (Math.abs(soltosCentavos + efeitoDoAjuste(aFavorDe, valorCentavos)) > recebidoCentavos) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "O ajuste passa do valor recebido de clientes neste vínculo.");
+}
+
+/*
+ * AJUSTE DE REMUNERAÇÃO DA CONTA: um pagamento (aumentar) ou uma devolução (reduzir) feito por fora entre a empresa e
+ * o profissional, sem escolher atendimento. É um lançamento NOVO (os anteriores não mudam), com efeito zero no saldo:
+ * a comissão acumulada cai (ou sobe) e a remuneração e o "já pago" sobem (ou caem) na mesma medida. Só a empresa
+ * registra, sem confirmação; o profissional é avisado. Limites ACUMULADOS dos atendimentos recebidos pela empresa,
+ * conferidos com o vínculo travado e de novo pelo banco no INSERT.
+ */
+export function registrarAjusteDaConta(dependencias: DependenciasFinanceiro, contexto: ContextoFinanceiro, vinculoId: string, entrada: unknown, agora = new Date()): Promise<ResultadoLancamento> {
+  const lida = registrarAjusteDeRemuneracaoEntradaSchema.safeParse(entrada);
+  if (!lida.success) return Promise.resolve({ tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Dados inválidos." });
+  const { idCliente, valorCentavos, sentido, motivo } = lida.data;
+  const remuneracao = sentido === "aumentar" ? valorCentavos : -valorCentavos;
+  return mudarConta(
+    dependencias,
+    contexto,
+    vinculoId,
+    idCliente,
+    async (transacao, linha, autor) => {
+      const conta = await remuneracaoDaConta(transacao, vinculoId);
+      const limites = limitesDaRemuneracao({ ...conta, pagoAoProfissionalCentavos: await pagoAoProfissional(transacao, vinculoId) });
+      const maximo = sentido === "aumentar" ? limites.aumentarCentavos : limites.reduzirCentavos;
+      if (valorCentavos > maximo) {
+        const nome = linha.profissional.nomeExibicao;
+        const semValor = sentido === "aumentar" ? `Não há comissão para repassar a ${nome}.` : `${nome} não tem valor recebido para devolver.`;
+        throw recusa(409, "AJUSTE_NAO_PERMITIDO", maximo <= 0 ? semValor : `O ajuste passa do limite da conta com ${nome} (até ${formatarCentavos(maximo)}).`);
+      }
+      const lancamento = await inserirLancamento(transacao, { ...autor, tipo: "ajuste", efeitoCentavos: 0, ajusteRemuneracaoCentavos: remuneracao, referencia: dataLocalDoInstante(agora, linha.fusoHorario), motivo });
+      return { lancamento, nome: "ajuste", valor: valorCentavos };
+    },
+    (existente) => existente.tipo === "ajuste" && existente.originalId === null && existente.ajusteRemuneracaoCentavos === remuneracao && existente.motivo === motivo,
+  );
+}
+
+/** O que dá para PAGAR em cada vínculo: a parte do saldo que vem de atendimentos e pagamentos, nunca de ajuste. */
+export async function pendenciasPagaveis(banco: Banco, contexto: ContextoFinanceiro): Promise<PendenciasPagaveis> {
+  const porVinculo = new Map<string, { tipo: LancamentoRegistro["tipo"]; efeitoCentavos: number }[]>();
+  for (const linha of await efeitosEmOrdem(banco, escopoDoLado(contexto))) {
+    const lista = porVinculo.get(linha.vinculoId) ?? [];
+    lista.push(linha);
+    porVinculo.set(linha.vinculoId, lista);
+  }
+  return {
+    itens: [...porVinculo].map(([vinculoId, lancamentos]) => {
+      const pagavel = saldoDoPontoDeVista(contexto.lado, pagavelDoVinculo(lancamentos).pagavelCentavos);
+      return { vinculoId, aPagarCentavos: Math.max(-pagavel, 0), aReceberCentavos: Math.max(pagavel, 0) };
+    }),
+  };
+}
+
 export function registrarAjuste(dependencias: DependenciasFinanceiro, contexto: ContextoFinanceiro, vinculoId: string, entrada: unknown, agora = new Date()): Promise<ResultadoLancamento> {
   const lida = registrarAjusteEntradaSchema.safeParse(entrada);
   if (!lida.success) return Promise.resolve({ tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Dados inválidos." });
@@ -452,10 +580,11 @@ export function registrarAjuste(dependencias: DependenciasFinanceiro, contexto: 
     idCliente,
     async (transacao, linha, autor) => {
       if (aFavorDe === contexto.lado) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Um ajuste a seu favor precisa do aceite da outra parte: faça um pedido de correção.");
+      await conferirAjusteSolto(transacao, vinculoId, aFavorDe, valorCentavos);
       const lancamento = await inserirLancamento(transacao, { ...autor, tipo: "ajuste", efeitoCentavos: efeitoDoAjuste(aFavorDe, valorCentavos), referencia: dataLocalDoInstante(agora, linha.fusoHorario), motivo });
       return { lancamento, nome: "ajuste", valor: valorCentavos };
     },
-    (existente) => existente.tipo === "ajuste" && existente.efeitoCentavos === efeitoDoAjuste(aFavorDe, valorCentavos) && existente.motivo === motivo,
+    (existente) => existente.tipo === "ajuste" && existente.efeitoCentavos === efeitoDoAjuste(aFavorDe, valorCentavos) && existente.motivo === motivo && existente.originalId === null,
   );
 }
 
@@ -471,10 +600,10 @@ export function registrarEstorno(dependencias: DependenciasFinanceiro, contexto:
     async (transacao, linha, autor) => {
       const original = await buscarLancamentoDoVinculo(transacao, vinculoId, originalId);
       if (!original) throw recusa(404, "LANCAMENTO_NAO_ENCONTRADO", "Lançamento não encontrado.");
-      const estornado = await jaEstornado(transacao, originalId);
-      if (podePedirEstorno(contexto.lado, original, estornado)) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Este estorno favorece você e precisa do aceite da outra parte: faça um pedido de correção.");
-      if (!podeEstornar(contexto.lado, original, estornado)) throw recusa(409, "ESTORNO_INVALIDO", "Este lançamento não pode ser estornado.");
-      const restante = Math.abs(original.efeitoCentavos) - estornado;
+      const ajustado = await ajustadoNoLancamento(transacao, originalId);
+      if (podePedirEstorno(contexto.lado, original, ajustado)) throw recusa(409, "AJUSTE_NAO_PERMITIDO", "Este estorno favorece você e precisa do aceite da outra parte: faça um pedido de correção.");
+      if (!podeEstornar(contexto.lado, original, ajustado)) throw recusa(409, "ESTORNO_INVALIDO", "Este lançamento não pode ser estornado.");
+      const restante = restanteParaDesfazer(original, ajustado);
       const valor = valorCentavos ?? restante;
       if (valor > restante) throw recusa(409, "ESTORNO_INVALIDO", "O estorno é maior que o valor que resta deste lançamento.");
       const lancamento = await inserirLancamento(transacao, { ...autor, tipo: "estorno", efeitoCentavos: original.efeitoCentavos > 0 ? -valor : valor, referencia: dataLocalDoInstante(agora, linha.fusoHorario), originalId, motivo });
@@ -501,8 +630,9 @@ function serializarPedido(contexto: ContextoFinanceiro, pedido: PedidoCorrecaoRe
     situacao: pedido.situacao,
     por: pedido.solicitanteLado,
     em: pedido.criadoEm.toISOString(),
-    podeResponder: pendente && pedido.solicitanteLado !== contexto.lado,
-    podeRetirar: pendente && pedido.solicitanteLado === contexto.lado,
+    // O profissional só acompanha: quem responde ou retira é a empresa.
+    podeResponder: pendente && contexto.lado === "empresa" && pedido.solicitanteLado !== contexto.lado,
+    podeRetirar: pendente && contexto.lado === "empresa" && pedido.solicitanteLado === contexto.lado,
   };
 }
 
@@ -518,6 +648,8 @@ async function mudarPedido(
   vinculoId: string,
   alterar: (transacao: Transacao, linha: VinculoComPartes, avisar: (correcao: "pedida" | "aceita" | "recusada", pedido: PedidoCorrecaoRegistro) => Promise<void>) => Promise<{ pedido: PedidoCorrecaoRegistro; criado: boolean }>,
 ): Promise<ResultadoPedido> {
+  const negado = soAEmpresa(contexto);
+  if (negado) return negado;
   const { banco } = dependencias;
   let aviso: NotificacaoRegistro | null = null;
   try {
@@ -564,11 +696,14 @@ export function solicitarCorrecao(dependencias: DependenciasFinanceiro, contexto
     if (dados.tipo === "estorno") {
       const original = await buscarLancamentoDoVinculo(transacao, vinculoId, dados.originalId);
       if (!original) throw recusa(404, "LANCAMENTO_NAO_ENCONTRADO", "Lançamento não encontrado.");
-      const estornado = await jaEstornado(transacao, original.id);
-      if (!podePedirEstorno(contexto.lado, original, estornado)) throw recusa(409, "PEDIDO_CORRECAO_INVALIDO", podeEstornar(contexto.lado, original, estornado) ? "Este estorno não precisa de aceite: registre direto." : "Este lançamento não pode ser estornado.");
-      const restante = Math.abs(original.efeitoCentavos) - estornado;
+      const ajustado = await ajustadoNoLancamento(transacao, original.id);
+      if (!podePedirEstorno(contexto.lado, original, ajustado)) throw recusa(409, "PEDIDO_CORRECAO_INVALIDO", podeEstornar(contexto.lado, original, ajustado) ? "Este estorno não precisa de aceite: registre direto." : "Este lançamento não pode ser estornado.");
+      const restante = restanteParaDesfazer(original, ajustado);
       valor = dados.valorCentavos ?? restante;
       if (valor > restante) throw recusa(409, "ESTORNO_INVALIDO", "O estorno é maior que o valor que resta deste lançamento.");
+    } else {
+      // O pedido de ajuste é sempre a favor de quem pede e cabe no limite do ajuste solto.
+      await conferirAjusteSolto(transacao, vinculoId, contexto.lado, valor);
     }
     const pedido = await inserirPedidoCorrecao(transacao, {
       vinculoId,
@@ -604,10 +739,12 @@ export function responderCorrecao(dependencias: DependenciasFinanceiro, contexto
     }
     // A conta pode ter mudado desde o pedido: o estorno ainda precisa caber no que resta do original.
     let efeito = efeitoDoAjuste(pedido.solicitanteLado, pedido.valorCentavos);
+    // A conta pode ter mudado desde o pedido: o limite do ajuste é conferido de novo.
+    if (pedido.tipo === "ajuste") await conferirAjusteSolto(transacao, vinculoId, pedido.solicitanteLado, pedido.valorCentavos);
     if (pedido.tipo === "estorno") {
       const original = pedido.originalId ? await buscarLancamentoDoVinculo(transacao, vinculoId, pedido.originalId) : null;
       if (!original) throw recusa(404, "LANCAMENTO_NAO_ENCONTRADO", "Lançamento não encontrado.");
-      if (pedido.valorCentavos > Math.abs(original.efeitoCentavos) - (await jaEstornado(transacao, original.id))) throw recusa(409, "ESTORNO_INVALIDO", "Este lançamento já foi estornado depois do pedido.");
+      if (pedido.valorCentavos > restanteParaDesfazer(original, await ajustadoNoLancamento(transacao, original.id))) throw recusa(409, "ESTORNO_INVALIDO", "Este lançamento já foi estornado depois do pedido.");
       efeito = original.efeitoCentavos > 0 ? -pedido.valorCentavos : pedido.valorCentavos;
     }
     // O autor é quem pediu; quem aceitou fica no pedido, ligado ao lançamento.

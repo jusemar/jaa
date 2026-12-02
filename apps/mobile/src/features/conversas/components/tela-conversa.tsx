@@ -1,4 +1,5 @@
 import {
+  NOME_SEGMENTO,
   EVENTO_CONVERSA_ESTADO_PESSOAL,
   EVENTO_MENSAGEM_ATUALIZADA,
   EVENTO_MENSAGEM_EXCLUIDA_PARA_MIM,
@@ -17,6 +18,7 @@ import {
   type ParticipanteConversa,
   type TipoIdentidade,
 } from "@jaa/contratos";
+import { useRecursosDaEmpresa } from "@/features/catalogo/hooks/use-recursos-da-empresa";
 import { avisarUmaVez } from "@/lib/sons/avisar";
 import { aparelhoLivreParaSom } from "../lib/som-nativo";
 import { useIsFocused, useRouter } from "expo-router";
@@ -40,7 +42,7 @@ import { escolhasDaMontagem, itensParaPedido, quantidadeTotal, type Carrinho, ty
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
 import { FluxoAgendar } from "@/features/agendar/components/fluxo-agendar";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
-import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { ContratarServico } from "@/features/agendar/components/contratar-servico";
 import { useTemEquipe } from "@/features/equipe/hooks/use-tem-equipe";
 import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
 import { useModalidadePedido } from "@/features/carrinho/hooks/use-modalidade-pedido";
@@ -221,12 +223,18 @@ function Conversa({
   const [catalogoAberto, setCatalogoAberto] = useState(conversa.abrirCardapio === true && conversa.outraIdentidade.tipo === "empresarial");
   // "Agendar" só aparece para uma PESSOA com agenda pública de verdade (o servidor decide).
   // "com-outro": marcar com a outra pessoa (ela tem agenda); "na-minha-agenda": agendá-la como meu cliente.
-  const [agendarAberto, setAgendarAberto] = useState<false | "com-outro" | "na-minha-agenda" | "equipe">(false);
+  const [agendarAberto, setAgendarAberto] = useState<false | "na-minha-agenda">(false);
+  // CONTRATAR UM SERVIÇO no lugar das mensagens (como o catálogo): uma tela só, sem "com a empresa ou com a equipe".
+  const [contratando, setContratando] = useState(false);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
   // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
   const suporte = useSuporte();
-  const outraEhLoja = conversa.outraIdentidade.tipo === "empresarial" && !ehSuporte(suporte, conversa.outraIdentidade.identidadeId);
-  const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja;
+  const outraEhEmpresa = conversa.outraIdentidade.tipo === "empresarial" && !ehSuporte(suporte, conversa.outraIdentidade.identidadeId);
+  // Catálogo e carrinho só com os RECURSOS ligados (regra única `recursosDaEmpresaParaCliente`, do servidor), como na Web.
+  const recursos = useRecursosDaEmpresa(outraEhEmpresa ? conversa.outraIdentidade.identidadeId : null);
+  const outraEhLoja = outraEhEmpresa && recursos.catalogo;
+  const ehCardapio = recursos.apresentacao === "cardapio";
+  const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja && recursos.pedidos;
   const { carrinho, adicionar: adicionarAoCarrinho, substituirPorEmpresa, alterarQuantidade, remover, limpar } = useCarrinho(identidadeId);
   // No celular "Seu pedido" cobriria a conversa: fica guardado até a pessoa pedir.
   const [painelPedidoAberto, setPainelPedidoAberto] = useState(false);
@@ -720,12 +728,15 @@ function Conversa({
   // A outra é uma EMPRESA que agenda pela equipe (vínculos ativos): o servidor decide.
   const temEquipe = useTemEquipe(tipoIdentidade === "pessoal" && outro.tipo === "empresarial" ? outro.identidadeId : null);
   function tocarAgendar() {
+    const contratar = () => {
+      setCatalogoAberto(false);
+      setContratando(true);
+    };
     const opcoes = [
       ...(possoAgendarOutro ? [{ text: `${outro.nomeExibicao} na sua Agenda`, onPress: () => setAgendarAberto("na-minha-agenda") }] : []),
-      ...(temAgenda ? [{ text: `Marcar horário com ${outro.nomeExibicao}`, onPress: () => setAgendarAberto("com-outro") }] : []),
-      ...(temEquipe ? [{ text: `Agendar com a equipe de ${outro.nomeExibicao}`, onPress: () => setAgendarAberto("equipe") }] : []),
+      ...(temAgenda || temEquipe ? [{ text: `Agendar um serviço com ${outro.nomeExibicao}`, onPress: contratar }] : []),
     ];
-    // Mais de um sentido possível: uma escolha curta decide.
+    // Só pergunta quando são intenções DIFERENTES: contratar o outro ou pôr o outro na MINHA agenda.
     if (opcoes.length > 1) Alert.alert("Agendar", undefined, [...opcoes, { text: "Voltar", style: "cancel" }]);
     else opcoes[0]?.onPress();
   }
@@ -761,12 +772,13 @@ function Conversa({
       else if (trocaDeEmpresa) setTrocaDeEmpresa(null);
       else if (erroPedido && !carrinhoVisivel) setErroPedido(null);
       else if (painelPedidoAberto) setPainelPedidoAberto(false);
+      else if (contratando) setContratando(false);
       else if (catalogoAberto) setCatalogoAberto(false);
       else return false;
       return true;
     });
     return () => assinatura.remove();
-  }, [emFoco, escolhendoEndereco, trocaDeEmpresa, erroPedido, carrinhoVisivel, painelPedidoAberto, catalogoAberto]);
+  }, [emFoco, escolhendoEndereco, trocaDeEmpresa, erroPedido, carrinhoVisivel, painelPedidoAberto, catalogoAberto, contratando]);
 
   // Evento em tempo real pode chegar antes da resposta do envio: aí a foto já está na lista.
   const fotoPendenteVisivel = imagemPendente !== null && !tentativaJaChegou(imagemPendente.tentativa, mensagens, imagemPendente.idsAntesDoEnvio, identidadeId);
@@ -865,9 +877,6 @@ function Conversa({
 
   return (
     <KeyboardAvoidingView behavior="padding" style={estilos.tela}>
-      {agendarAberto === "com-outro" && (
-        <FluxoAgendar profissional={{ identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario }} aoFechar={() => setAgendarAberto(false)} />
-      )}
       {agendarAberto === "na-minha-agenda" && ativa && (
         <FluxoAgendar
           profissional={{ identidadeId: ativa.identidadeId, nomeExibicao: ativa.nomeExibicao, nomeUsuario: ativa.nomeUsuario }}
@@ -875,16 +884,20 @@ function Conversa({
           aoFechar={() => setAgendarAberto(false)}
         />
       )}
-      {agendarAberto === "equipe" && (
-        <FluxoAgendarEquipe empresaIdentidadeId={outro.identidadeId} quem={{ quem: "cliente", empresaIdentidadeId: outro.identidadeId }} euIdentidadeId={identidadeId} aoFechar={() => setAgendarAberto(false)} />
-      )}
       <CabecalhoConversa
         outraIdentidade={outro}
         presenca={atividade.presenca}
         digitando={atividade.outraDigitando}
         aoVoltar={() => router.back()}
         bloqueada={bloqueada}
+        // Agendando: o MESMO cabeçalho vira o do agendamento (segmento + "Conversar"), sem uma segunda barra.
+        {...(contratando ? { subtitulo: recursos.segmento ? NOME_SEGMENTO[recursos.segmento] : outro.tipo === "empresarial" ? "Empresa" : "Profissional" } : {})}
         acoes={
+          contratando ? (
+            <BotaoCabecalho ativo={false} titulo="Conversar" aoTocar={() => setContratando(false)}>
+              <Icone nome="conversa" cor="marca" />
+            </BotaoCabecalho>
+          ) : (
           <>
             {/* "Agendar": com a outra pessoa (ela tem agenda) e/ou ela na minha Agenda (eu tenho). */}
             {(temAgenda || possoAgendarOutro || temEquipe) && (
@@ -894,8 +907,11 @@ function Conversa({
             )}
             {outraEhLoja && (
               <>
-                <BotaoCabecalho ativo={!catalogoAberto} titulo={catalogoAberto ? "Voltar à conversa" : "Ver cardápio"} aoTocar={() => setCatalogoAberto((aberto) => !aberto)}>
-                  <Icone nome={catalogoAberto ? "conversa" : "loja"} cor={catalogoAberto ? "conteudoSuave" : "marca"} />
+                <BotaoCabecalho ativo={!catalogoAberto} titulo={catalogoAberto ? "Voltar à conversa" : ehCardapio ? "Ver cardápio" : "Ver produtos"} aoTocar={() => {
+                    setContratando(false);
+                    setCatalogoAberto((aberto) => !aberto);
+                  }}>
+                  <Icone nome={catalogoAberto ? "conversa" : ehCardapio ? "loja" : "sacola"} cor={catalogoAberto ? "conteudoSuave" : "marca"} />
                 </BotaoCabecalho>
                 {/* Abre o MESMO painel "Seu pedido" — nunca um segundo carrinho. */}
                 {podeComprar && temItensNoCarrinho && (
@@ -920,11 +936,14 @@ function Conversa({
               <Icone nome="maisAcoes" />
             </BotaoCabecalho>
           </>
+          )
         }
       />
 
       {/* CENTRO. O CARDÁPIO ocupa o lugar das mensagens quando aberto; o compositor fica sempre no rodapé. */}
-      {catalogoAberto && outraEhLoja ? (
+      {contratando && (temAgenda || temEquipe) ? (
+        <ContratarServico prestador={outro} aoVoltar={() => setContratando(false)} />
+      ) : catalogoAberto && outraEhLoja ? (
         <ScrollView style={estilos.flex} keyboardShouldPersistTaps="handled">
           <CatalogoDaEmpresa identidadeEmpresaId={outro.identidadeId} {...(conversa.produtoId ? { produtoInicialId: conversa.produtoId } : {})} aoFechar={() => setCatalogoAberto(false)} {...(podeComprar ? { aoAdicionarAoCarrinho: adicionarProduto } : {})} />
         </ScrollView>
@@ -1021,7 +1040,7 @@ function Conversa({
       )}
 
       {/* Atalho compacto para o pedido, acima do compositor: o mesmo painel e o mesmo estado do ícone do cabeçalho. */}
-      {barraPedidoVisivel && (
+      {barraPedidoVisivel && !contratando && (
         <View style={estilos.faixa}>
           <Pressable accessibilityRole="button" onPress={() => setPainelPedidoAberto(true)} style={({ pressed }) => [estilos.verPedido, pressed && estilos.pressionado]}>
             <View style={estilos.verPedidoRotulo}>
@@ -1043,7 +1062,8 @@ function Conversa({
         Compositor: a faixa é TRANSPARENTE (o papel de parede aparece em volta do campo) e o campo é UMA
         PÍLULA — anexar, texto e enviar no mesmo retângulo arredondado, como na Web.
       */}
-      <View style={[estilos.faixa, { paddingBottom: Math.max(bottom, Espaco.dois) }]}>
+      {/* Durante o agendamento o campo de mensagens sai de cena (volta ao retornar à conversa). */}
+      <View style={[estilos.faixa, { paddingBottom: Math.max(bottom, Espaco.dois) }, contratando && estilos.oculto]}>
         {respondendo && (
           <View accessibilityLabel="Resposta em composição" style={estilos.contexto}>
             <View style={estilos.flex}>

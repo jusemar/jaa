@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  CAPACIDADES_COM_TELA,
-  DESCRICAO_CAPACIDADE,
   NOME_SEGMENTO,
-  ROTULO_CAPACIDADE,
+  descricaoCapacidade,
+  organizarRecursos,
+  rotuloCapacidade,
   type CapacidadeEmpresa,
   type CatalogoTiposEmpresa,
   type Empresa,
@@ -21,8 +21,13 @@ import { erroDaDescricao } from "../lib/criacao-empresa";
  * recurso exige; desligar é recusado pelo servidor se outro recurso depende dele ou se ele está em uso
  * (a mensagem dele aparece aqui). Trocar o tipo nunca desliga nada. Cada mudança relê as identidades,
  * para o menu acompanhar.
+ *
+ * CONFORME O TIPO (`organizarRecursos`): primeiro o que o segmento usa e o que já está ligado; o resto fica em
+ * "Outros recursos", recolhido mas sempre disponível (super-app: uma barbearia pode vender produtos). Os textos
+ * seguem o segmento — nada de "cardápio" ou "prato do dia" numa barbearia. Serviços e Equipe dizem ONDE se
+ * configuram, com atalho para a área.
  */
-export function RecursosDaEmpresa({ empresaId, aoMudar }: { empresaId: string; aoMudar: () => void }) {
+export function RecursosDaEmpresa({ empresaId, aoMudar, aoAbrirArea }: { empresaId: string; aoMudar: () => void; aoAbrirArea?: ((area: "agenda" | "equipe") => void) | undefined }) {
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, setPendente] = useState<CapacidadeEmpresa | "tipo" | null>(null);
@@ -46,11 +51,49 @@ export function RecursosDaEmpresa({ empresaId, aoMudar }: { empresaId: string; a
     setPendente(null);
     if (!resultado.ok) return avisar.erro(resultado.status === 0 ? "Sem conexão. Tente de novo." : resultado.mensagem);
     setEmpresa(resultado.dados);
-    avisar.sucesso(ativa ? `${ROTULO_CAPACIDADE[capacidade]}: ligado` : `${ROTULO_CAPACIDADE[capacidade]}: desligado`);
+    const rotulo = rotuloCapacidade(capacidade, resultado.dados.tipo?.segmento ?? null);
+    avisar.sucesso(ativa ? `${rotulo}: ligado` : `${rotulo}: desligado`);
     aoMudar();
   }
 
   if (!empresa) return erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />;
+
+  const segmento = empresa.tipo?.segmento ?? null;
+  const { principais, outros } = organizarRecursos(empresa.capacidades, segmento);
+  const linha = (capacidade: CapacidadeEmpresa) => {
+    const ligado = empresa.capacidades.includes(capacidade);
+    return (
+      <div key={capacidade} data-recurso={capacidade} className="flex flex-col gap-2 py-3">
+        <Interruptor
+          id={`recurso-${capacidade}`}
+          rotulo={rotuloCapacidade(capacidade, segmento)}
+          descricao={descricaoCapacidade(capacidade, segmento)}
+          ligado={ligado}
+          disabled={pendente !== null}
+          aoMudar={(novo) => void alternar(capacidade, novo)}
+        />
+        {ligado && capacidade === "agenda" && (
+          <OndeConfigurar
+            itens={[
+              ["Ativar a agenda, regras e bloqueios", "Perfil → aba Agenda (ou menu Agenda)"],
+              ["Cadastrar, editar, desativar ou remover serviços (preço e duração)", "Menu Agenda → Serviços"],
+              ["Usar os serviços com profissionais", "Menu Equipe → Profissionais: cada vínculo escolhe os serviços e pode ter preço próprio"],
+            ]}
+            acao={aoAbrirArea ? { rotulo: "Abrir Agenda", aoTocar: () => aoAbrirArea("agenda") } : null}
+          />
+        )}
+        {ligado && capacidade === "equipe" && (
+          <OndeConfigurar
+            itens={[
+              ["Convidar profissionais e negociar condições", "Menu Equipe → Profissionais"],
+              ["Agenda de todos, fila e comissões", "Menu Agenda (atendimentos de todos e Fila) e Equipe → Financeiro"],
+            ]}
+            acao={aoAbrirArea ? { rotulo: "Abrir Equipe", aoTocar: () => aoAbrirArea("equipe") } : null}
+          />
+        )}
+      </div>
+    );
+  };
 
   return (
     <div data-recursos-da-empresa className="flex flex-col gap-6">
@@ -92,21 +135,22 @@ export function RecursosDaEmpresa({ empresaId, aoMudar }: { empresaId: string; a
         </Cartao>
       </Secao>
 
-      <Secao titulo="Recursos" descricao="O que aparece no menu da empresa. Desligar não apaga nada: só fecha a área.">
-        <Cartao className="flex flex-col divide-y divide-borda px-4">
-          {CAPACIDADES_COM_TELA.map((capacidade) => (
-            <div key={capacidade} data-recurso={capacidade} className="py-3">
-              <Interruptor
-                id={`recurso-${capacidade}`}
-                rotulo={ROTULO_CAPACIDADE[capacidade]}
-                descricao={DESCRICAO_CAPACIDADE[capacidade]}
-                ligado={empresa.capacidades.includes(capacidade)}
-                disabled={pendente !== null}
-                aoMudar={(ligado) => void alternar(capacidade, ligado)}
-              />
-            </div>
-          ))}
-        </Cartao>
+      <Secao
+        titulo="Recursos"
+        descricao={segmento ? `Os recursos mais usados em ${NOME_SEGMENTO[segmento]} aparecem primeiro. Desligar não apaga nada: só fecha a área.` : "O que aparece no menu da empresa. Desligar não apaga nada: só fecha a área."}
+      >
+        <div data-recursos-principais>
+          <Cartao className="flex flex-col divide-y divide-borda px-4">{principais.map(linha)}</Cartao>
+        </div>
+        {outros.length > 0 && (
+          <details data-outros-recursos className="group rounded-jaa border border-borda bg-superficie">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 text-sm font-medium text-conteudo">
+              Outros recursos ({outros.length})
+              <span className="text-xs font-normal text-conteudo-suave group-open:hidden">Para quem também atua em outro tipo de negócio</span>
+            </summary>
+            <div className="flex flex-col divide-y divide-borda border-t border-borda px-4">{outros.map(linha)}</div>
+          </details>
+        )}
       </Secao>
     </div>
   );
@@ -181,6 +225,29 @@ function TrocarTipo({
           Salvar tipo
         </Botao>
       </div>
+    </div>
+  );
+}
+
+/** Onde cada coisa do recurso se configura, com atalho para a área (a mesma de sempre). */
+function OndeConfigurar({ itens, acao }: { itens: ReadonlyArray<readonly [string, string]>; acao: { rotulo: string; aoTocar: () => void } | null }) {
+  return (
+    <div data-onde-configurar className="ml-0 flex flex-col gap-2 rounded-jaa bg-superficie-suave px-3 py-2 text-xs sm:ml-1">
+      <span className="font-semibold text-conteudo">Onde configurar</span>
+      <ul className="flex flex-col gap-1">
+        {itens.map(([oQue, onde]) => (
+          <li key={oQue} className="text-conteudo-suave">
+            <span className="text-conteudo">{oQue}:</span> {onde}
+          </li>
+        ))}
+      </ul>
+      {acao && (
+        <div>
+          <Botao aparencia="secundario" className="!min-h-9" onClick={acao.aoTocar}>
+            {acao.rotulo}
+          </Botao>
+        </div>
+      )}
     </div>
   );
 }

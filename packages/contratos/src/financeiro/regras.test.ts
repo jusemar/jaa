@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { calcularAtendimento, comissaoDoItem, descontoDentroDoLimite, efeitoDoAcerto, efeitoDoAjuste, efeitoDoAtendimento, formatarCentavos, ladoPodeConcederDesconto, pagadorDoSaldo, periodoDeAcerto, ratearDesconto, saldoDoPontoDeVista, type RegraComissao } from "./regras.ts";
+import { calcularAtendimento, comissaoDoItem, descontoDentroDoLimite, efeitoDoAcerto, efeitoDoAjuste, efeitoDoAtendimento, formatarCentavos, ladoPodeConcederDesconto, pagadorDoSaldo, percentuaisDaRegra, periodoDeAcerto, previsaoPorServico, rotuloRegraComissao, ratearDesconto, saldoDoPontoDeVista, type RegraComissao } from "./regras.ts";
 
 const vinte: RegraComissao = { tipo: "percentual", percentualBp: 2000 };
 const quinze: RegraComissao = { tipo: "percentual", percentualBp: 1500 };
@@ -113,5 +113,35 @@ describe("desconto e período", () => {
   it("formato em reais", () => {
     assert.equal(formatarCentavos(123456), "R$ 1.234,56");
     assert.equal(formatarCentavos(-5), "-R$ 0,05");
+  });
+});
+
+describe("previsão por serviço (proposta e condições em vigor)", () => {
+  const condicoes = { comissao: { tipo: "percentual", percentualBp: 4000 }, recebedor: "empresa", desconto: { quem: "ambos", limitePercentualBp: 0 }, periodicidade: "mensal" } as const;
+  it("exemplo da Barbearia Top: 40% para a empresa, 60% para o profissional, com a regra da conclusão", () => {
+    const linhas = previsaoPorServico(
+      [
+        { nome: "Barba completa", precoCentavos: 3000, comissao: null },
+        { nome: "Corte + barba", precoCentavos: 6000, comissao: null },
+        { nome: "Corte masculino", precoCentavos: 4000, comissao: null },
+      ],
+      condicoes,
+    );
+    assert.deepEqual(
+      linhas?.map((linha) => [linha.nome, linha.empresaCentavos, linha.profissionalCentavos]),
+      [
+        ["Barba completa", 1200, 1800],
+        ["Corte + barba", 2400, 3600],
+        ["Corte masculino", 1600, 2400],
+      ],
+    );
+    assert.deepEqual(percentuaisDaRegra(condicoes.comissao), { empresa: "40%", profissional: "60%" });
+  });
+  it("exceção do serviço prevalece; fixo nunca passa do preço; sem condições não há previsão", () => {
+    const linhas = previsaoPorServico([{ nome: "Química", precoCentavos: 500, comissao: { tipo: "fixo", valorCentavos: 1000 } }], condicoes);
+    assert.deepEqual([linhas?.[0]?.empresaCentavos, linhas?.[0]?.profissionalCentavos, linhas?.[0]?.excecao], [500, 0, true]);
+    assert.equal(previsaoPorServico([{ nome: "X", precoCentavos: 100, comissao: null }], null), null);
+    assert.equal(rotuloRegraComissao({ tipo: "percentual", percentualBp: 1250 }), "12,50%");
+    assert.equal(rotuloRegraComissao({ tipo: "sem_comissao" }), "Sem comissão");
   });
 });

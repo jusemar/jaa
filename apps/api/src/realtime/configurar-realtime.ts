@@ -8,6 +8,7 @@ import {
   EVENTO_MENSAGENS_ENTREGUES,
   EVENTO_MENSAGENS_LIDAS,
   EVENTO_NOTIFICACAO_EQUIPE,
+  EVENTO_AGENDA_ATUALIZADA,
   EVENTO_NOTIFICACAO_JAA,
   notificacaoSoParaAppsNovos,
   EVENTO_NOTIFICACAO_NOVA_MENSAGEM,
@@ -232,6 +233,9 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
         const soNovos = notificacaoSoParaAppsNovos(notificacao.tipo, notificacao.agendamento?.papel);
         realtime.to(salas).emit(soNovos ? EVENTO_NOTIFICACAO_EQUIPE : EVENTO_NOTIFICACAO_JAA, { notificacao });
       }
+        return;
+      case "agenda-atualizada":
+        realtime.to(salas).emit(EVENTO_AGENDA_ATUALIZADA, { agendamentoId: evento.agendamentoId });
         return;
       case "mensagens-lidas":
         realtime.to(salas).emit(EVENTO_MENSAGENS_LIDAS, {

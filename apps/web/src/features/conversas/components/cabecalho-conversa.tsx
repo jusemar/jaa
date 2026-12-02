@@ -26,7 +26,10 @@ export function CabecalhoConversa({
   aoAbrirPerfil,
   inicio,
   bloqueada = false,
+  subtitulo,
 }: {
+  // Uma linha fixa no lugar da atividade (ex.: o segmento da empresa durante o agendamento).
+  subtitulo?: string | undefined;
   // Tocar no nome ou na foto abre o perfil daquela identidade. Ausente = cabeçalho só informativo.
   aoAbrirPerfil?: (() => void) | undefined;
   // Antes do avatar, só na janela larga (ex.: reabrir o painel lateral recolhido).
@@ -115,18 +118,20 @@ export function CabecalhoConversa({
           */}
           <p
             data-atividade={
-              digitando ? "digitando" : (presenca ?? "desconhecida")
+              subtitulo ? "subtitulo" : digitando ? "digitando" : (presenca ?? "desconhecida")
             }
             aria-live="polite"
-            className={`flex min-h-4 items-center gap-1.5 truncate text-xs ${digitando || presenca === "online" ? "text-marca" : "text-conteudo-suave"}`}
+            className={`flex min-h-4 items-center gap-1.5 truncate text-xs ${!subtitulo && (digitando || presenca === "online") ? "text-marca" : "text-conteudo-suave"}`}
           >
-            {(digitando || presenca === "online") && (
+            {!subtitulo && (digitando || presenca === "online") && (
               <span
                 aria-hidden
                 className="h-1.5 w-1.5 shrink-0 rounded-full bg-marca"
               />
             )}
-            {digitando
+            {subtitulo
+              ? subtitulo
+              : digitando
               ? "digitando…"
               : descricaoPresenca
                 ? presenca === "online"

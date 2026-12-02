@@ -10,7 +10,7 @@ import { gravarCardDoAgendamento, publicarCardDoAgendamento, type DependenciasCa
 import { serializarAgendamento } from "../lib/serializar-agendamento.js";
 import {
   buscarAgendamentoComPartes,
-  buscarAgendamentoPorTentativa,
+  buscarAgendamentoExternoPorTentativa, buscarAgendamentoPorTentativa,
   ehPessoaComConta,
   inserirAgendamento,
   nomesDasIdentidades,
@@ -72,7 +72,13 @@ async function serializar(banco: Banco, agendamentoId: string, agora: Date, pape
  * As DUAS partes e quem está marcando. Cliente marcando online: o cliente é a sessão. Profissional
  * agendando o cliente (combinou direto com ele): o profissional é a sessão e o cliente vem do pedido.
  */
-type Partes = { clienteIdentidadeId: string; profissionalIdentidadeId: string; quemMarca: PapelNoAgendamento };
+type Partes = {
+  // null = cliente SEM conta no Jaaa (só quem administra marca assim): nada de card, aviso ou contato com ele.
+  clienteIdentidadeId: string | null;
+  clienteExterno?: { nome: string; telefone: string | null } | undefined;
+  profissionalIdentidadeId: string;
+  quemMarca: PapelNoAgendamento;
+};
 
 type Entrada = { idCliente: string; servicoId: string; inicio: Date; observacao: string | null; retornoDeId?: string | null };
 
@@ -114,7 +120,18 @@ export async function agendarClienteComoProfissional(
 ): Promise<ResultadoConfirmarAgendamento> {
   const lidos = agendarClienteEntradaSchema.safeParse(dadosRecebidos);
   if (!lidos.success) return { tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." };
-  const { idCliente, clienteIdentidadeId, servicoId, inicio, observacao, retornoDeId } = lidos.data;
+  const { idCliente, clienteIdentidadeId, clienteExterno, servicoId, inicio, observacao, retornoDeId } = lidos.data;
+  if (clienteExterno) {
+    // Sem conta: retorno é pelo cliente com conta (o atendimento sem conta não tem como ser "o mesmo cliente").
+    if (retornoDeId) return { tipo: "dados-invalidos", mensagem: "O retorno é para clientes com conta no Jaaa." };
+    return confirmarEDepois(
+      dependencias,
+      { clienteIdentidadeId: null, clienteExterno, profissionalIdentidadeId, quemMarca: "profissional" },
+      { idCliente, servicoId, inicio: new Date(inicio), observacao: observacao ?? null },
+      opcoes,
+    );
+  }
+  if (!clienteIdentidadeId) return { tipo: "dados-invalidos", mensagem: "Escolha o cliente." };
   if (retornoDeId && !(await retornoValido(dependencias.banco, retornoDeId, clienteIdentidadeId, { papel: "profissional", identidadeId: profissionalIdentidadeId }))) {
     return { tipo: "dados-invalidos", mensagem: "O retorno precisa partir de um atendimento concluído deste cliente." };
   }
@@ -137,7 +154,7 @@ export async function retornoValido(banco: Banco, retornoDeId: string, clienteId
 async function confirmarEDepois(dependencias: DependenciasCard, partes: Partes, entrada: Entrada, opcoes: Opcoes): Promise<ResultadoConfirmarAgendamento> {
   const resultado = await confirmar(dependencias, partes, entrada, opcoes);
   // Repetição legítima da mesma tentativa também passa aqui: se o contato falhou na primeira vez, é agora.
-  if (resultado.tipo === "criado" || resultado.tipo === "ja-existente") {
+  if ((resultado.tipo === "criado" || resultado.tipo === "ja-existente") && partes.clienteIdentidadeId) {
     await registrarClienteNosContatosDoProfissional(dependencias.banco, resultado.agendamento.profissional.identidadeId, partes.clienteIdentidadeId);
   }
   return resultado;
@@ -167,21 +184,26 @@ async function confirmar(
   { agora = new Date(), operadorUsuarioId }: Opcoes,
 ): Promise<ResultadoConfirmarAgendamento> {
   const { banco } = dependencias;
-  const { clienteIdentidadeId, profissionalIdentidadeId, quemMarca } = partes;
+  const { clienteIdentidadeId, clienteExterno, profissionalIdentidadeId, quemMarca } = partes;
   const { idCliente, servicoId } = entrada;
   // Quem marca: autor do histórico, "remetente" do card; a OUTRA parte recebe o aviso.
-  const autorIdentidadeId = quemMarca === "cliente" ? clienteIdentidadeId : profissionalIdentidadeId;
+  const autorIdentidadeId = quemMarca === "cliente" && clienteIdentidadeId ? clienteIdentidadeId : profissionalIdentidadeId;
+  // A mesma tentativa: com conta, pelo cliente; sem conta, dentro da agenda do serviço.
+  const porTentativa = async (executor: Banco | Parameters<Parameters<Banco["transaction"]>[0]>[0], agendaId: string | null) =>
+    clienteIdentidadeId ? buscarAgendamentoPorTentativa(executor, clienteIdentidadeId, idCliente) : agendaId ? buscarAgendamentoExternoPorTentativa(executor, agendaId, idCliente) : null;
 
-  const existente = await buscarAgendamentoPorTentativa(banco, clienteIdentidadeId, idCliente);
+  const existente = clienteIdentidadeId ? await porTentativa(banco, null) : null;
   if (existente) return repeticao(banco, existente, partes, entrada, agora);
+  let agendaDaTentativa: string | null = null;
 
   try {
-    const gravado = await banco.transaction(async (transacao): Promise<{ criadoId: string; aviso: Awaited<ReturnType<typeof avisarParte>> } | { repetida: AgendamentoRegistro } | null> => {
+    const gravado = await banco.transaction(async (transacao): Promise<{ criadoId: string; aviso: Awaited<ReturnType<typeof avisarParte>> | null } | { repetida: AgendamentoRegistro } | null> => {
       const antes = await buscarServicoAgendavel(transacao, profissionalIdentidadeId, servicoId);
       if (!antes) return null;
       await travarAgenda(transacao, antes.agendaId);
+      agendaDaTentativa = antes.agendaId;
       // Duplo clique: a MESMA tentativa pode ter acabado de ser gravada por quem estava na frente da fila.
-      const irma = await buscarAgendamentoPorTentativa(transacao, clienteIdentidadeId, idCliente);
+      const irma = await porTentativa(transacao, antes.agendaId);
       if (irma) return { repetida: irma };
       // Relido DEPOIS da trava: o que vale é o estado de agora, não o de antes da fila.
       const servico = await buscarServicoAgendavel(transacao, profissionalIdentidadeId, servicoId);
@@ -193,6 +215,8 @@ async function confirmar(
       const { antecedenciaAlteracaoClienteMinutos } = await lerConfiguracaoAgenda(transacao, servico.agendaId);
       const id = await inserirAgendamento(transacao, {
         clienteIdentidadeId,
+        clienteExternoNome: clienteIdentidadeId ? null : (clienteExterno?.nome ?? null),
+        clienteExternoTelefone: clienteIdentidadeId ? null : (clienteExterno?.telefone ?? null),
         inicio: entrada.inicio,
         fim: new Date(entrada.inicio.getTime() + servico.duracaoMinutos * 60_000),
         servicoNome: servico.nome,
@@ -207,6 +231,8 @@ async function confirmar(
       }, { servicoOferecidoId: servico.id });
       // O histórico começa junto, na MESMA transação: não existe agendamento sem o evento de criação.
       await registrarEvento(transacao, { agendamentoId: id, evento: "confirmado", autorIdentidadeId, autorPapel: quemMarca });
+      // Cliente sem conta: não há conversa, card, aviso nem contato — só o atendimento na agenda.
+      if (!clienteIdentidadeId) return { criadoId: id, aviso: null };
       const card = await gravarCardDoAgendamento(transacao, { agendamentoId: id, clienteIdentidadeId, profissionalIdentidadeId, idCliente, operadorUsuarioId, remetenteIdentidadeId: autorIdentidadeId });
       if (card === "bloqueado") throw new ComunicacaoBloqueada();
       const nomes = await nomesDasIdentidades(transacao, [clienteIdentidadeId, profissionalIdentidadeId]);
@@ -223,15 +249,18 @@ async function confirmar(
     });
     if (!gravado) return { tipo: "servico-nao-encontrado" };
     if ("repetida" in gravado) return repeticao(banco, gravado.repetida, partes, entrada, agora);
-    await publicarCardDoAgendamento(dependencias, gravado.criadoId, "criado");
-    publicarAvisos(dependencias.eventosMensagens, [gravado.aviso]);
+    if (gravado.aviso) {
+      await publicarCardDoAgendamento(dependencias, gravado.criadoId, "criado");
+      publicarAvisos(dependencias.eventosMensagens, [gravado.aviso]);
+    }
     return { tipo: "criado", agendamento: await serializar(banco, gravado.criadoId, agora, quemMarca) };
   } catch (erro) {
     if (erro instanceof ComunicacaoBloqueada) return { tipo: "comunicacao-bloqueada" };
     if (erro instanceof HorarioIndisponivel || restricaoViolada(erro, "23P01") === RESTRICAO_CONFLITO) return { tipo: "horario-indisponivel" };
     // A mesma tentativa chegou duas vezes ao mesmo tempo: a segunda devolve o que a primeira criou.
-    if (restricaoViolada(erro, "23505") === RESTRICAO_TENTATIVA) {
-      const criado = await buscarAgendamentoPorTentativa(banco, clienteIdentidadeId, idCliente);
+    const unica = restricaoViolada(erro, "23505");
+    if (unica === RESTRICAO_TENTATIVA || unica === "agendamentos_id_cliente_externo_unico") {
+      const criado = await porTentativa(banco, agendaDaTentativa);
       if (criado) return repeticao(banco, criado, partes, entrada, agora);
     }
     throw erro;

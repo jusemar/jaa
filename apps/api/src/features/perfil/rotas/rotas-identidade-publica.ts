@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { buscarEmpresaPublicaPorIdentidade } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
 import { buscarIdentidadeContatavelPorNomeUsuario } from "../../identidades/repositorios/repositorio-identidades.js";
 import { listarProdutosDisponiveisDaEmpresa } from "../../produtos/repositorios/repositorio-produtos.js";
+import { empresaTemCapacidade } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 import type { ArmazenamentoDeArquivos } from "../../../lib/armazenamento/armazenamento-arquivos.js";
 import { buscarPerfil } from "../repositorios/repositorio-perfil.js";
 
@@ -37,7 +38,8 @@ export function registrarRotasIdentidadePublica(servidor: FastifyInstance, depen
     const paraDesconhecido = (visibilidade: typeof perfil.preferencias.visibilidadeFoto) => podeVer({ visibilidade, ehContato: false, excecao: null });
     const ehEmpresa = perfil.tipo === "empresarial";
     const empresa = ehEmpresa ? await buscarEmpresaPublicaPorIdentidade(banco, perfil.identidadeId) : null;
-    const temCardapio = empresa ? (await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId)).length > 0 : false;
+    // Só com o recurso de catálogo ligado (mesma regra do catálogo público): produto parado num recurso desligado não conta.
+    const temCardapio = empresa && (await empresaTemCapacidade(banco, empresa.empresaId, "catalogo")) ? (await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId)).length > 0 : false;
 
     const publica: IdentidadePublica = {
       identidadeId: perfil.identidadeId,

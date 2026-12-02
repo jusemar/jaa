@@ -31,6 +31,7 @@ export function Folha({
   aoVoltar,
   rotuloVoltar,
   rodape,
+  larga = false,
 }: {
   rotulo: string;
   aoFechar: () => void;
@@ -41,6 +42,8 @@ export function Folha({
   aoVoltar?: (() => void) | undefined;
   rotuloVoltar?: string | undefined;
   rodape?: ReactNode;
+  // Painel lateral mais largo (md+), para conteúdo em grade como a semana de horários.
+  larga?: boolean;
 }) {
   // O portal só existe no navegador.
   const [montada, setMontada] = useState(false);
@@ -88,7 +91,7 @@ export function Folha({
         aria-modal="true"
         aria-label={rotulo}
         onClick={(evento) => evento.stopPropagation()}
-        className="painel-entrando relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-superficie shadow-suave md:h-dvh md:max-h-none md:w-[26rem] md:max-w-[90vw] md:rounded-none md:border-l md:border-borda"
+        className={`painel-entrando relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-superficie shadow-suave md:h-dvh md:max-h-none ${larga ? "md:w-[34rem]" : "md:w-[26rem]"} md:max-w-[90vw] md:rounded-none md:border-l md:border-borda`}
       >
         {/* Alça: sinal visual de folha no celular (o fechar de verdade é o X, o Esc e o fundo). */}
         <span aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-borda md:hidden" />

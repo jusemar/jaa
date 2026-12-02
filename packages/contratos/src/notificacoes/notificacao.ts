@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { formatarCentavos } from "../financeiro/regras.ts";
+import { formaAcertoSchema, formatarCentavos, type FormaAcerto } from "../financeiro/regras.ts";
 import { papelNoAgendamentoSchema } from "../agendamentos/agendamento.ts";
 import { ladoVinculoSchema } from "../equipe/vinculo-profissional.ts";
 
@@ -91,6 +91,8 @@ export const dadosNotificacaoVinculoSchema = z
     // Financeiro: o que a outra parte registrou na conta do vínculo.
     lancamento: z.enum(["acerto", "ajuste", "estorno"]).optional(),
     valorCentavos: z.number().int().optional(),
+    // Pagamento (acerto): como foi feito, FORA do Jaaa (campo novo; avisos antigos não têm).
+    forma: formaAcertoSchema.optional(),
     // Pedido de correção da conta: feito, aceito ou recusado pela outra parte.
     correcao: z.enum(["pedida", "aceita", "recusada"]).optional(),
   })
@@ -156,6 +158,8 @@ export type MarcarNotificacoesLidasEntrada = z.input<typeof marcarNotificacoesLi
 const quando = (data: string, hora: string) => `${data.slice(8, 10)}/${data.slice(5, 7)} às ${hora}`;
 const falta = (minutos: number) => (minutos % 60 !== 0 ? `Faltam ${minutos} minutos.` : minutos === 60 ? "Falta 1 hora." : `Faltam ${minutos / 60} horas.`);
 
+const COMO_FOI_PAGO: Record<FormaAcerto, string> = { pix: "via Pix", dinheiro: "em dinheiro", transferencia: "por transferência", outro: "" };
+
 /** Título e texto do aviso de VÍNCULO. */
 export function textoNotificacaoVinculo(tipo: TipoNotificacaoVinculo, dados: DadosNotificacaoVinculo): { titulo: string; texto: string } {
   switch (tipo) {
@@ -169,10 +173,15 @@ export function textoNotificacaoVinculo(tipo: TipoNotificacaoVinculo, dados: Dad
       return { titulo: "Proposta recusada", texto: `${dados.outraParteNome} recusou a proposta.` };
     case "vinculo_financeiro": {
       const valor = formatarCentavos(dados.valorCentavos ?? 0);
-      if (dados.correcao === "pedida") return { titulo: "Pedido de correção", texto: `${dados.outraParteNome} pediu uma correção de ${valor} na conta. Sua resposta é necessária.` };
-      if (dados.correcao) return { titulo: "Pedido de correção", texto: `${dados.outraParteNome} ${dados.correcao === "aceita" ? "aceitou" : "recusou"} a correção de ${valor}.` };
-      const nome = dados.lancamento === "acerto" ? "um acerto" : dados.lancamento === "estorno" ? "um estorno" : "um ajuste";
-      return { titulo: "Conta do vínculo", texto: `${dados.outraParteNome} registrou ${nome} de ${valor}.` };
+      // Para quem usa, toda correção é um AJUSTE (o "estorno" é só como o histórico guarda a reversão).
+      if (dados.correcao === "pedida") return { titulo: "Pedido de ajuste", texto: `${dados.outraParteNome} pediu um ajuste de ${valor} na conta. Só vale se você aceitar.` };
+      if (dados.correcao) return { titulo: dados.correcao === "aceita" ? "Ajuste aceito" : "Ajuste recusado", texto: `${dados.outraParteNome} ${dados.correcao === "aceita" ? "aceitou" : "recusou"} o ajuste de ${valor}.` };
+      // Pagamento registrado por quem deve: um REGISTRO do que foi pago fora do Jaaa (não verificado por banco).
+      if (dados.lancamento === "acerto") {
+        const para = dados.lado === "profissional" ? "para você" : "para a empresa";
+        return { titulo: "Pagamento registrado", texto: `${dados.outraParteNome} registrou um pagamento de ${valor} ${para}${dados.forma ? ` ${COMO_FOI_PAGO[dados.forma]}` : ""}.`.replace(/ \./, ".") };
+      }
+      return { titulo: "Ajuste registrado", texto: `${dados.outraParteNome} registrou um ajuste de ${valor} na conta.` };
     }
     case "vinculo_encerrado":
       return dados.negociacao

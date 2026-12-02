@@ -1,0 +1,45 @@
+import { StyleSheet } from "react-native";
+import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
+
+// Estilos do "contratar um serviço" no app: só os tokens do tema (cores, espaços, raios, alvo de toque).
+export const estilos = StyleSheet.create({
+  tela: { backgroundColor: Cores.superficie, flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
+  centro: { textAlign: "center" },
+  linha: { alignItems: "center", flexDirection: "row", gap: Espaco.dois },
+  entre: { alignItems: "center", flexDirection: "row", gap: Espaco.dois, justifyContent: "space-between" },
+  conteudo: { gap: Espaco.cinco, padding: Espaco.quatro, paddingBottom: Espaco.seis },
+  etapa: { gap: Espaco.dois },
+  lista: { gap: Espaco.dois },
+  card: { alignItems: "center", backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: Raio.bloco, borderWidth: 1, flexDirection: "row", gap: Espaco.tres, minHeight: 56, paddingHorizontal: Espaco.tres, paddingVertical: Espaco.dois },
+  // Seleção oficial do Design System (`selecionadoFundo` + borda da marca), a mesma do cardápio e do carrinho.
+  ativo: { backgroundColor: Cores.selecionadoFundo, borderColor: Cores.marca },
+  iconeServico: { alignItems: "center", backgroundColor: Cores.superficieSuave, borderRadius: 18, height: 36, justifyContent: "center", width: 36 },
+  preco: { alignItems: "flex-end" },
+  indicador: { alignItems: "center", backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: 10, borderWidth: 2, height: 20, justifyContent: "center", width: 20 },
+  indicadorAtivo: { backgroundColor: Cores.marca, borderColor: Cores.marca },
+  campo: { backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, color: Cores.conteudo, fontSize: 16, minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.tres },
+  trilho: { gap: Espaco.dois, paddingRight: Espaco.quatro },
+  cardProfissional: { alignItems: "center", backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: Raio.bloco, borderWidth: 1, gap: 2, paddingBottom: Espaco.tres, paddingHorizontal: Espaco.dois, paddingTop: Espaco.tres, width: 128 },
+  indicadorCanto: { position: "absolute", right: Espaco.dois, top: Espaco.dois },
+  avatarQualquer: { alignItems: "center", backgroundColor: Cores.superficieSuave, borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
+  seta: { alignItems: "center", height: ALTURA_TOQUE, justifyContent: "center", width: ALTURA_TOQUE },
+  desabilitado: { opacity: 0.3 },
+  dia: { alignItems: "center", backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, height: 64, justifyContent: "center", width: 56 },
+  diaSemHorario: { backgroundColor: Cores.superficieSuave, borderColor: "transparent", opacity: 0.5 },
+  diaSoFila: { backgroundColor: Cores.superficie, borderColor: Cores.conteudoSuave, borderStyle: "dashed" },
+  virada: { alignItems: "center", backgroundColor: Cores.superficieSuave, borderRadius: Raio.compacto, height: 64, justifyContent: "center", width: 24 },
+  periodo: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", minHeight: ALTURA_TOQUE },
+  horarios: { flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },
+  horario: { alignItems: "center", backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, justifyContent: "center", minHeight: ALTURA_TOQUE, width: "22.5%" },
+  // Dia e horário escolhidos: verde FORTE com texto branco (contraste 6,4:1), como o tema documenta.
+  marcado: { backgroundColor: Cores.marcaForte, borderColor: Cores.marcaForte },
+  caixaMarcada: { backgroundColor: Cores.marca, borderColor: Cores.marca },
+  bloco: { backgroundColor: Cores.superficieSuave, borderColor: Cores.borda, borderRadius: Raio.bloco, borderWidth: 1, gap: Espaco.dois, padding: Espaco.quatro },
+  resumo: { borderTopColor: Cores.borda, borderTopWidth: StyleSheet.hairlineWidth, gap: Espaco.dois, paddingTop: Espaco.tres },
+  acoesResumo: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: Espaco.tres },
+  caixa: { alignItems: "center", borderColor: Cores.borda, borderRadius: 4, borderWidth: 1.5, height: 18, justifyContent: "center", width: 18 },
+  observacao: { borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, color: Cores.conteudo, fontSize: 16, minHeight: 64, paddingHorizontal: Espaco.tres, paddingVertical: Espaco.dois, textAlignVertical: "top" },
+  confirmado: { alignItems: "center", backgroundColor: Cores.marcaSuave, borderColor: Cores.marca, borderRadius: Raio.bloco, borderWidth: 1, gap: Espaco.tres, paddingHorizontal: Espaco.quatro, paddingVertical: Espaco.seis },
+  confirmadoIcone: { alignItems: "center", backgroundColor: Cores.marca, borderRadius: 28, height: 56, justifyContent: "center", width: 56 },
+});

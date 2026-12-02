@@ -547,6 +547,34 @@
       "when": 1795065855996,
       "tag": "0077_endereco_principal",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795817523803,
+      "tag": "0078_cliente_sem_conta",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795993651603,
+      "tag": "0079_ajuste_ligado_ao_lancamento",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795998352567,
+      "tag": "0080_ajuste_de_remuneracao",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796008373745,
+      "tag": "0081_ajuste_de_remuneracao_da_conta",
+      "breakpoints": true
     }
   ]
 }

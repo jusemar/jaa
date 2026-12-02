@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { dataLocalSchema } from "../pedidos/periodo-pedidos.ts";
 import { diasDisponiveisServicoSchema } from "../profissionais/disponibilidade.ts";
+import { clienteExternoEntradaSchema, clienteExternoSchema } from "./cliente-externo.ts";
 import { etapaDoAtendimento, eventoHistoricoOperacionalSchema, operacaoAtendimentoSchema, observacaoInternaSchema, podeConcluir, podeMarcarNaoCompareceu } from "./atendimento.ts";
 
 /*
@@ -132,6 +133,7 @@ export const confirmarAgendamentoEntradaSchema = z
 
 export type ConfirmarAgendamentoEntrada = z.input<typeof confirmarAgendamentoEntradaSchema>;
 
+
 /**
  * O PROFISSIONAL agenda um cliente (`POST /profissional/agendamentos`): combinou direto com ele e marca
  * na própria Agenda. Mesmo agendamento confirmado de sempre; o profissional vem da SESSÃO e o cliente é
@@ -140,18 +142,23 @@ export type ConfirmarAgendamentoEntrada = z.input<typeof confirmarAgendamentoEnt
 export const agendarClienteEntradaSchema = z
   .object({
     idCliente: z.uuid(),
-    clienteIdentidadeId: z.uuid(),
+    // Cliente com conta no Jaaa…
+    clienteIdentidadeId: z.uuid().optional(),
+    // …OU sem conta (campo novo; exatamente um dos dois).
+    clienteExterno: clienteExternoEntradaSchema.optional(),
     servicoId: z.uuid(),
     inicio: z.iso.datetime({ offset: true }),
     observacao: observacaoAgendamentoSchema.optional(),
     // "Agendar retorno": o atendimento concluído de onde este nasceu.
     retornoDeId: z.uuid().optional(),
   })
-  .strict();
+  .strict()
+  .refine((dados) => (dados.clienteIdentidadeId === undefined) !== (dados.clienteExterno === undefined), "Escolha o cliente: com conta no Jaaa ou sem conta.");
 
 export type AgendarClienteEntrada = z.input<typeof agendarClienteEntradaSchema>;
 
 export const parteAgendamentoSchema = z.object({ identidadeId: z.uuid(), nomeExibicao: z.string(), nomeUsuario: z.string() }).strict();
+
 const parteSchema = parteAgendamentoSchema;
 
 /**
@@ -172,7 +179,13 @@ export const agendamentoSchema = z
     servico: z.object({ nome: z.string(), precoCentavos: z.number().int(), duracaoMinutos: z.number().int() }).strict(),
     atividade: z.object({ nome: z.string() }).strict(),
     profissional: parteSchema,
+    /*
+     * Com conta: a identidade do cliente. SEM conta (marcado pela recepção ou pelo profissional): o mesmo formato,
+     * com o id do agendamento e @usuario vazio — e o nome/telefone de verdade em `clienteExterno`.
+     */
     cliente: parteSchema,
+    // Campo novo (apps antigos o ignoram). Cliente sem conta no Jaaa: nada de conversa, aviso ou contato com ele.
+    clienteExterno: clienteExternoSchema.nullable().optional(),
     // Marcado por uma EMPRESA (vínculo profissional ↔ empresa): qual. null = atendimento direto com o profissional.
     empresa: parteSchema.nullable().optional(),
     observacao: z.string().nullable(),

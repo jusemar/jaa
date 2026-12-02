@@ -11,6 +11,7 @@ import { gravarCardDoAgendamento, publicarCardDoAgendamento, type DependenciasCa
 import { serializarAgendamento } from "../../agendamentos/lib/serializar-agendamento.js";
 import {
   buscarAgendamentoComPartes,
+  buscarAgendamentoExternoPorTentativa,
   buscarAgendamentoPorTentativa,
   ehPessoaComConta,
   inserirAgendamento,
@@ -52,7 +53,15 @@ export type ResultadoAgendarNaEquipe =
   | { tipo: "cliente-nao-encontrado" };
 
 type Entrada = { idCliente: string; ofertaId: string; inicio: Date; observacao: string | null; aceitaOutroProfissional?: boolean | undefined; retornoDeId?: string | null | undefined };
-type Partes = { empresaId: string; empresaIdentidadeId: string; clienteIdentidadeId: string; quemMarca: Extract<PapelNoAgendamento, "cliente" | "empresa">; operadorUsuarioId?: string | undefined };
+type Partes = {
+  empresaId: string;
+  empresaIdentidadeId: string;
+  // null = cliente SEM conta (só a recepção marca assim): nada de card, aviso ou contato com ele.
+  clienteIdentidadeId: string | null;
+  clienteExterno?: { nome: string; telefone: string | null } | undefined;
+  quemMarca: Extract<PapelNoAgendamento, "cliente" | "empresa">;
+  operadorUsuarioId?: string | undefined;
+};
 
 class HorarioIndisponivel extends Error {}
 class ConsigoMesmo extends Error {}
@@ -115,17 +124,19 @@ export async function agendarClienteNaEquipe(dependencias: DependenciasCard, usu
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-equipe"))) return { tipo: "nao-encontrado" };
   const lidos = agendarClienteNaEquipeEntradaSchema.safeParse(dadosRecebidos);
   if (!lidos.success) return { tipo: "dados-invalidos", mensagem: lidos.error.issues[0]?.message ?? "Dados inválidos." };
-  const { idCliente, clienteIdentidadeId, ofertaId, inicio, observacao, aceitaOutroProfissional, retornoDeId } = lidos.data;
-  // Cliente = PESSOA com conta (nem empresa, nem visitante). Sem conta, ninguém é criado aqui.
-  if (!(await ehPessoaComConta(banco, clienteIdentidadeId))) return { tipo: "cliente-nao-encontrado" };
+  const { idCliente, clienteExterno, ofertaId, inicio, observacao, aceitaOutroProfissional, retornoDeId } = lidos.data;
+  const clienteIdentidadeId = lidos.data.clienteIdentidadeId ?? null;
+  // Cliente = PESSOA com conta (nem empresa, nem visitante) OU sem conta (só nome/telefone; ninguém é criado).
+  if (clienteIdentidadeId && !(await ehPessoaComConta(banco, clienteIdentidadeId))) return { tipo: "cliente-nao-encontrado" };
+  if (!clienteIdentidadeId && retornoDeId) return { tipo: "dados-invalidos", mensagem: "O retorno é para clientes com conta no Jaaa." };
   const empresa = await identidadeDaEmpresa(banco, empresaId);
   if (!empresa) return { tipo: "nao-encontrado" };
-  if (retornoDeId && !(await retornoValido(banco, retornoDeId, clienteIdentidadeId, { papel: "empresa", identidadeId: empresa.id }))) {
+  if (clienteIdentidadeId && retornoDeId && !(await retornoValido(banco, retornoDeId, clienteIdentidadeId, { papel: "empresa", identidadeId: empresa.id }))) {
     return { tipo: "dados-invalidos", mensagem: "O retorno precisa partir de um atendimento concluído deste cliente." };
   }
   return confirmar(
     dependencias,
-    { empresaId, empresaIdentidadeId: empresa.id, clienteIdentidadeId, quemMarca: "empresa", operadorUsuarioId: usuarioId },
+    { empresaId, empresaIdentidadeId: empresa.id, clienteIdentidadeId, clienteExterno, quemMarca: "empresa", operadorUsuarioId: usuarioId },
     { idCliente, ofertaId, inicio: new Date(inicio), observacao: observacao ?? null, aceitaOutroProfissional, retornoDeId: retornoDeId ?? null },
     agora,
   );
@@ -133,20 +144,25 @@ export async function agendarClienteNaEquipe(dependencias: DependenciasCard, usu
 
 async function confirmar(dependencias: DependenciasCard, partes: Partes, entrada: Entrada, agora: Date): Promise<ResultadoAgendarNaEquipe> {
   const { banco } = dependencias;
-  const { clienteIdentidadeId, empresaIdentidadeId, quemMarca } = partes;
-  const autorIdentidadeId = quemMarca === "cliente" ? clienteIdentidadeId : empresaIdentidadeId;
+  const { clienteIdentidadeId, clienteExterno, empresaIdentidadeId, quemMarca } = partes;
+  const autorIdentidadeId = quemMarca === "cliente" && clienteIdentidadeId ? clienteIdentidadeId : empresaIdentidadeId;
+  // A mesma tentativa: com conta, pelo cliente; sem conta, dentro da agenda física do profissional.
+  const porTentativa = (executor: Executor, agendaId: string | null) =>
+    clienteIdentidadeId ? buscarAgendamentoPorTentativa(executor, clienteIdentidadeId, entrada.idCliente) : agendaId ? buscarAgendamentoExternoPorTentativa(executor, agendaId, entrada.idCliente) : Promise.resolve(null);
+  let agendaDaTentativa: string | null = null;
 
-  const existente = await buscarAgendamentoPorTentativa(banco, clienteIdentidadeId, entrada.idCliente);
+  const existente = clienteIdentidadeId ? await porTentativa(banco, null) : null;
   if (existente) return repeticao(banco, existente, partes, entrada, agora);
 
   let avisos: Array<NotificacaoRegistro | null> = [];
   try {
-    const gravado = await banco.transaction(async (transacao): Promise<{ criadoId: string } | { repetida: AgendamentoRegistro } | null> => {
+    const gravado = await banco.transaction(async (transacao): Promise<{ criadoId: string; semConta?: boolean } | { repetida: AgendamentoRegistro } | null> => {
       const antes = await buscarOfertaVigente(transacao, partes.empresaId, entrada.ofertaId);
       if (!antes) return null;
       // A agenda FÍSICA da pessoa: a mesma fila de qualquer marcação com ela, por qualquer caminho.
       await travarAgenda(transacao, antes.agendaId);
-      const irma = await buscarAgendamentoPorTentativa(transacao, clienteIdentidadeId, entrada.idCliente);
+      agendaDaTentativa = antes.agendaId;
+      const irma = await porTentativa(transacao, antes.agendaId);
       if (irma) return { repetida: irma };
       const oferta = await buscarOfertaVigente(transacao, partes.empresaId, entrada.ofertaId);
       if (!oferta) return null;
@@ -162,6 +178,8 @@ async function confirmar(dependencias: DependenciasCard, partes: Partes, entrada
         transacao,
         {
           clienteIdentidadeId,
+          clienteExternoNome: clienteIdentidadeId ? null : (clienteExterno?.nome ?? null),
+          clienteExternoTelefone: clienteIdentidadeId ? null : (clienteExterno?.telefone ?? null),
           inicio: entrada.inicio,
           fim: new Date(entrada.inicio.getTime() + oferta.duracaoMinutos * 60_000),
           servicoNome: oferta.nome,
@@ -178,6 +196,13 @@ async function confirmar(dependencias: DependenciasCard, partes: Partes, entrada
         { vinculoId: oferta.vinculoId, servicoVinculoId: oferta.id, agendaId: oferta.agendaId },
       );
       await registrarEvento(transacao, { agendamentoId: id, evento: "confirmado", autorIdentidadeId, autorPapel: quemMarca });
+      const resumoSemConta = { id, inicio: entrada.inicio, fusoHorario: oferta.fusoHorario, servicoNome: oferta.nome };
+      if (!clienteIdentidadeId) {
+        // Sem conta: só o profissional fica sabendo; não há conversa, card nem contato com o cliente.
+        const profissional = { identidadeId: oferta.profissional.identidadeId, nomeExibicao: oferta.profissional.nomeExibicao };
+        avisos = [await avisarParte(transacao, { agendamento: resumoSemConta, para: "profissional", destinatario: profissional, outraParte: { identidadeId: id, nomeExibicao: clienteExterno?.nome ?? "" }, tipo: "agendamento_novo", chave: "novo" })];
+        return { criadoId: id, semConta: true };
+      }
       const card = await gravarCardDoAgendamento(transacao, {
         agendamentoId: id,
         clienteIdentidadeId,
@@ -203,18 +228,19 @@ async function confirmar(dependencias: DependenciasCard, partes: Partes, entrada
     });
     if (!gravado) return { tipo: "oferta-nao-encontrada" };
     if ("repetida" in gravado) return repeticao(banco, gravado.repetida, partes, entrada, agora);
-    await publicarCardDoAgendamento(dependencias, gravado.criadoId, "criado");
+    if (!gravado.semConta) await publicarCardDoAgendamento(dependencias, gravado.criadoId, "criado");
     publicarAvisos(dependencias.eventosMensagens, avisos);
     // Quem marca na empresa vira contato DA EMPRESA (como no pedido); efeito secundário, fora da transação.
-    await garantirContato(banco, empresaIdentidadeId, clienteIdentidadeId).catch(() => undefined);
+    if (clienteIdentidadeId) await garantirContato(banco, empresaIdentidadeId, clienteIdentidadeId).catch(() => undefined);
     return { tipo: "criado", agendamento: await serializar(banco, gravado.criadoId, quemMarca, agora) };
   } catch (erro) {
     if (erro instanceof ComunicacaoBloqueada) return { tipo: "comunicacao-bloqueada" };
     if (erro instanceof ConsigoMesmo) return { tipo: "dados-invalidos", mensagem: "Você não pode agendar um horário com você mesmo." };
     const restricao = restricaoViolada(erro, "23P01") ?? restricaoViolada(erro, "23514");
     if (erro instanceof HorarioIndisponivel || restricao === RESTRICAO_CONFLITO || restricao === RESTRICAO_VINCULO) return { tipo: "horario-indisponivel" };
-    if (restricaoViolada(erro, "23505") === RESTRICAO_TENTATIVA) {
-      const criado = await buscarAgendamentoPorTentativa(banco, clienteIdentidadeId, entrada.idCliente);
+    const unica = restricaoViolada(erro, "23505");
+    if (unica === RESTRICAO_TENTATIVA || unica === "agendamentos_id_cliente_externo_unico") {
+      const criado = await porTentativa(banco, agendaDaTentativa);
       if (criado) return repeticao(banco, criado, partes, entrada, agora);
     }
     throw erro;

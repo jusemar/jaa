@@ -1,6 +1,6 @@
 "use client";
 
-import { rotuloEtapa } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { SeloEstado } from "@/features/atendimentos/components/selo-estado";
 import { ROTULO_STATUS_AGENDAMENTO, formatarDuracaoMinutos, horarioLocal, type Agendamento, type StatusAgendamento } from "@jaa/contratos";
 import type { ReactNode } from "react";
 import { IconeSetaBaixo } from "@/components/ui/icones";
@@ -72,7 +72,7 @@ export function SeloStatusAgenda({ status }: { status: StatusAgendamento }) {
  * Um agendamento na Agenda: a hora em destaque (e até quando), uma barra de estado, quem é o cliente,
  * o selo e o serviço · duração · preço. A observação do cliente, se houver, numa linha.
  */
-export function LinhaAgendamento({ agendamento, aoAbrir }: { agendamento: Agendamento; aoAbrir: () => void }) {
+export function LinhaAgendamento({ agendamento, aoAbrir, comProfissional = false }: { agendamento: Agendamento; aoAbrir: () => void; comProfissional?: boolean }) {
   const inativo = agendamento.status === "cancelado" || agendamento.status === "nao_compareceu";
   const ate = horarioLocal(new Date(agendamento.fim), agendamento.fusoHorario).hora;
   return (
@@ -90,12 +90,14 @@ export function LinhaAgendamento({ agendamento, aoAbrir }: { agendamento: Agenda
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex flex-wrap items-center gap-2">
           <span className={`font-semibold ${agendamento.status === "cancelado" ? "text-conteudo-suave line-through" : "text-conteudo"}`}>{agendamento.cliente.nomeExibicao}</span>
-          <SeloStatusAgenda status={agendamento.status} />
-          {rotuloEtapa(agendamento.operacao?.etapa, "profissional") && <span data-etapa-agenda className="text-xs font-semibold text-marca">{rotuloEtapa(agendamento.operacao?.etapa, "profissional")}</span>}
+          {/* Um selo só, com texto + ícone + cor: agendado, cliente chegou, em atendimento, concluído… */}
+          <SeloEstado agendamento={agendamento} />
         </span>
         <span className="truncate text-sm text-conteudo-suave">
           {agendamento.servico.nome} · {formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)} · {formatarPrecoCentavos(agendamento.servico.precoCentavos)}
         </span>
+        {/* Agenda unificada da empresa: quem atende (ou "agenda da empresa", nos diretos). */}
+        {comProfissional && <span className="truncate text-xs text-conteudo-suave">{agendamento.papel === "empresa" ? `Com ${agendamento.profissional.nomeExibicao}` : "Agenda da empresa"}</span>}
         {agendamento.observacao && <span className="truncate text-xs italic text-conteudo-suave">“{agendamento.observacao}”</span>}
       </span>
     </button>

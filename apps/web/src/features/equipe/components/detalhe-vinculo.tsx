@@ -1,20 +1,39 @@
 "use client";
 
-import { NOME_MODELO_VINCULO, ROTULO_STATUS_PROPOSTA, formatarDuracaoMinutos, type DetalheVinculo, type PropostaVinculo, type ServicoParaProposta } from "@jaa/contratos";
-import { useCallback, useEffect, useState } from "react";
+import { NOME_MODELO_VINCULO, ROTULO_STATUS_PROPOSTA, type CondicoesFinanceiras, type DetalheVinculo, type PropostaVinculo, type ServicoParaProposta } from "@jaa/contratos";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { IconeVoltar } from "@/components/ui/icones";
 import { Aviso, Botao, Carregando, Cartao, CampoTexto, Selo } from "@/components/ui/primitivos";
 import { frasesDasCondicoes } from "@/features/financeiro/lib/financeiro";
+import { AvatarIdentidade } from "@/components/avatar-identidade";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { encerrarVinculo, obterVinculo, proporCondicoes, responderProposta, servicosParaProposta, type LadoDaTela } from "../lib/api-equipe";
-import { outraParteDoVinculo, rascunhoInicial, situacaoDoVinculo, textoDaGrade } from "../lib/equipe";
+import { alteracoesDaProposta, avisoDaMinhaProposta, linhasDaGrade, outraParteDoVinculo, propostaSoDeHorarios, rascunhoInicial, situacaoDoVinculo } from "../lib/equipe";
+import { AlteracoesPropostas } from "./alteracoes-propostas";
+import { DemonstrativoServicos } from "./demonstrativo-servicos";
+import { ProporHorarios } from "./propor-horarios";
 import { EditorProposta } from "./editor-proposta";
+import { ServicosDaEmpresa } from "./servicos-da-empresa";
+import { useAvisosDaEquipe } from "../hooks/use-avisos-da-equipe";
 
 const quando = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
 
 /** As condições de UMA versão: modelo, serviços com preço/duração deste vínculo e a grade. */
-export function CondicoesDaProposta({ proposta, titulo }: { proposta: PropostaVinculo; titulo: string }) {
+export function CondicoesDaProposta({
+  proposta,
+  titulo,
+  financeiroHerdado = null,
+  acaoHorarios,
+}: {
+  proposta: PropostaVinculo;
+  titulo: string;
+  // Proposta sem condições financeiras HERDA as que estão em vigor (regra do vínculo): a previsão usa essas.
+  financeiroHerdado?: CondicoesFinanceiras | null;
+  // Condições em vigor: o caminho para propor horários novos (vira proposta; vale depois do aceite).
+  acaoHorarios?: ReactNode;
+}) {
+  const financeiro = proposta.financeiro ?? financeiroHerdado;
   return (
     <Cartao className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -23,22 +42,24 @@ export function CondicoesDaProposta({ proposta, titulo }: { proposta: PropostaVi
           Versão {proposta.versao} · {NOME_MODELO_VINCULO[proposta.modelo]}
         </span>
       </div>
-      <ul className="flex flex-col divide-y divide-borda">
-        {proposta.servicos.map((servico) => (
-          <li key={servico.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-            <span className="min-w-0 [overflow-wrap:anywhere] text-conteudo">
-              {servico.nome} <span className="text-xs text-conteudo-suave">· {servico.origem === "empresa" ? "da empresa" : "do profissional"}</span>
-            </span>
-            <span className="shrink-0 text-conteudo-suave">
-              {formatarPrecoCentavos(servico.precoCentavos)} · {formatarDuracaoMinutos(servico.duracaoMinutos)}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="text-sm text-conteudo">
-        <span className="text-conteudo-suave">Horários: </span>
-        {textoDaGrade(proposta.periodos)}
-      </p>
+      {/* Quanto cada parte recebe por serviço (previsão pela regra da conclusão), para os dois lados, antes e depois do aceite. */}
+      <DemonstrativoServicos servicos={proposta.servicos} condicoes={financeiro} herdadas={!proposta.financeiro && financeiro !== null} />
+      <div data-horarios-do-vinculo className="flex flex-wrap items-start justify-between gap-2 rounded-jaa-compacto bg-superficie-suave/60 p-3">
+        <div className="flex min-w-0 flex-col gap-1 text-sm text-conteudo">
+          <span className="font-medium">Horários neste vínculo</span>
+          {proposta.periodos.length === 0 && <span className="text-conteudo-suave">Sem horários combinados</span>}
+          {/* Compacto: dias seguidos com os mesmos períodos juntos ("Seg–Sex · 09:00–18:00"). */}
+          <ul className="flex flex-col gap-0.5">
+            {linhasDaGrade(proposta.periodos).map((linha) => (
+              <li key={linha.dias} data-linha-grade className="flex flex-wrap gap-x-2">
+                <span className="min-w-16 font-semibold">{linha.dias}</span>
+                <span className="text-conteudo-suave">· {linha.horarios}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {acaoHorarios}
+      </div>
       {proposta.financeiro && (
         <ul data-condicoes-financeiras className="flex flex-col gap-0.5 rounded-jaa-compacto bg-superficie-suave p-2 text-sm text-conteudo">
           {frasesDasCondicoes(proposta.financeiro, proposta.servicos).map((frase) => (
@@ -61,11 +82,14 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const [servicos, setServicos] = useState<ServicoParaProposta[] | null>(null);
+  const [gerenciandoServicos, setGerenciandoServicos] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [encerrando, setEncerrando] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [aviso, setAviso] = useState<string | null>(null);
+  // Aviso de uma ação feita aqui; o da MINHA proposta é derivado do estado dela (muda com o realtime, sem F5).
+  const [aviso, setAviso] = useState<{ tipo: "texto"; texto: string } | { tipo: "proposta"; propostaId: string } | null>(null);
+  const [propondoHorarios, setPropondoHorarios] = useState(false);
 
   const buscar = useCallback(() => obterVinculo(lado, vinculoId), [lado, vinculoId]);
   const adotar = useCallback(
@@ -78,6 +102,10 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
     [],
   );
   const carregar = useCallback(async () => adotar(await buscar()), [buscar, adotar]);
+  // O outro lado respondeu ESTE vínculo (ou a conexão voltou): o detalhe acompanha sem F5.
+  useAvisosDaEquipe((id) => {
+    if (id === null || id === vinculoId) void carregar();
+  });
 
   useEffect(() => {
     let ativo = true;
@@ -89,16 +117,25 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
     };
   }, [buscar, adotar]);
 
-  async function abrirEditor() {
+  async function abrirEditor(reler = false) {
     setErroAcao(null);
     setEditando(true);
-    if (servicos) return;
+    if (servicos && !reler) return;
     const resposta = await servicosParaProposta(lado, { vinculoId });
     if (resposta.ok) setServicos(resposta.dados.servicos);
     else setErroAcao(resposta.mensagem);
   }
 
-  async function executar(acao: () => ReturnType<typeof obterVinculo>, sucesso: string) {
+  // Confirmações (aceita, recusada…) somem sozinhas; "aguardando" fica enquanto for verdade.
+  const textoAviso = !aviso || !detalhe ? null : aviso.tipo === "texto" ? { texto: aviso.texto, final: true } : avisoDaMinhaProposta(detalhe, aviso.propostaId);
+  const avisoFinal = textoAviso?.final ? textoAviso.texto : null;
+  useEffect(() => {
+    if (!avisoFinal) return;
+    const relogio = setTimeout(() => setAviso(null), 6000);
+    return () => clearTimeout(relogio);
+  }, [avisoFinal]);
+
+  async function executar(acao: () => ReturnType<typeof obterVinculo>, sucesso: string | "proposta") {
     setOcupado(true);
     setErroAcao(null);
     const resposta = await acao();
@@ -111,7 +148,9 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
     }
     setDetalhe(resposta.dados);
     setEditando(false);
-    setAviso(sucesso);
+    setPropondoHorarios(false);
+    const enviada = resposta.dados.vinculo.pendente?.id;
+    setAviso(sucesso === "proposta" ? (enviada ? { tipo: "proposta", propostaId: enviada } : null) : { tipo: "texto", texto: sucesso });
     aoMudar();
     return true;
   }
@@ -124,37 +163,37 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
   const pode = (acao: (typeof vinculo.acoes)[number]) => vinculo.acoes.includes(acao);
   const pendente = vinculo.pendente;
   const daOutraParte = pendente && pendente.autor !== vinculo.lado;
+  // Só horários: o lado precisa poder propor no MESMO modelo da versão em vigor (o resto não muda).
+  const podeProporHorarios = vinculo.status === "ativo" && pode("propor") && !daOutraParte && vinculo.vigente !== null && vinculo.modelosPermitidos.includes(vinculo.vigente.modelo);
 
-  return (
-    <div data-detalhe-vinculo={vinculo.id} data-status={vinculo.status} className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <Botao aparencia="discreto" onClick={aoVoltar} className="-ml-2 !px-2" data-voltar-vinculos>
-          <IconeVoltar className="h-4 w-4" /> Voltar
-        </Botao>
-      </div>
-      <header className="flex flex-col gap-1">
-        <h2 className="text-lg font-bold text-conteudo [overflow-wrap:anywhere]">{outro.nomeExibicao}</h2>
-        <p className="text-sm text-conteudo-suave">@{outro.nomeUsuario}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <Selo tom={situacao.suaVez ? "atencao" : vinculo.status === "ativo" ? "marca" : "neutro"}>{situacao.texto}</Selo>
-          {vinculo.ativadoEm && <span className="text-xs text-conteudo-suave">Ativo desde {quando(vinculo.ativadoEm)}</span>}
-          {vinculo.finalizadoEm && <span className="text-xs text-conteudo-suave">Finalizado em {quando(vinculo.finalizadoEm)}</span>}
-        </div>
-        {vinculo.motivo && <p className="text-sm text-conteudo-suave">Motivo: {vinculo.motivo}</p>}
-      </header>
+  if (propondoHorarios && vinculo.vigente) {
+    return (
+      <ProporHorarios
+        vigente={vinculo.vigente}
+        outraParte={lado.lado === "empresa" ? "o profissional" : "a empresa"}
+        enviando={ocupado}
+        erro={erroAcao}
+        aoCancelar={() => {
+          setPropondoHorarios(false);
+          setErroAcao(null);
+        }}
+        aoEnviar={(periodos) => {
+          const vigente = vinculo.vigente;
+          if (vigente) void executar(() => proporCondicoes(lado, vinculo.id, { ...propostaSoDeHorarios(vigente, periodos), emRespostaA: pendente?.id ?? null }), "proposta");
+        }}
+      />
+    );
+  }
 
-      {aviso && <Aviso>{aviso}</Aviso>}
-      {erroAcao && !editando && <Aviso tom="erro">{erroAcao}</Aviso>}
-
-      {vinculo.vigente && <CondicoesDaProposta proposta={vinculo.vigente} titulo={vinculo.status === "ativo" ? "Condições em vigor" : "Últimas condições"} />}
-
-      {pendente && !editando && (
-        <section aria-label="Proposta em aberto" className="flex flex-col gap-2">
-          <CondicoesDaProposta proposta={pendente} titulo={daOutraParte ? "Proposta para você responder" : "Sua proposta (aguardando resposta)"} />
+  const propostaNaMesa = pendente && !editando && (
+    <section aria-label="Proposta em aberto" className="flex flex-col gap-2">
+          {/* Vínculo ativo: primeiro O QUE MUDA em relação ao que vale hoje; a proposta inteira continua logo abaixo. */}
+          {vinculo.status === "ativo" && vinculo.vigente && <AlteracoesPropostas alteracoes={alteracoesDaProposta(vinculo.vigente, pendente, formatarPrecoCentavos)} />}
+          <CondicoesDaProposta proposta={pendente} titulo={daOutraParte ? "Proposta para você responder" : "Sua proposta (aguardando resposta)"} financeiroHerdado={vinculo.vigente?.financeiro ?? null} />
           {vinculo.status === "ativo" && <p className="text-xs text-conteudo-suave">Enquanto esta proposta não for aceita, valem as condições em vigor.</p>}
           <div className="flex flex-wrap gap-2">
             {pode("aceitar") && (
-              <Botao data-aceitar-proposta carregando={ocupado} onClick={() => void executar(() => responderProposta(lado, vinculo.id, "aceitar", pendente.id), "Proposta aceita. As condições já valem.")}>
+              <Botao data-aceitar-proposta carregando={ocupado} onClick={() => void executar(() => responderProposta(lado, vinculo.id, "aceitar", pendente.id), "Proposta aceita. As novas condições já estão em vigor.")}>
                 Aceitar
               </Botao>
             )}
@@ -175,7 +214,70 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
             )}
           </div>
         </section>
+  );
+
+  return (
+    <div data-detalhe-vinculo={vinculo.id} data-status={vinculo.status} className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <Botao aparencia="discreto" onClick={aoVoltar} className="-ml-2 !px-2" data-voltar-vinculos>
+          <IconeVoltar className="h-4 w-4" /> Voltar
+        </Botao>
+      </div>
+      <header className="flex flex-col gap-1">
+        <div className="flex items-center gap-3">
+          {/* A foto que quem vê pode ver (decidida no servidor); sem foto, as iniciais. */}
+          <AvatarIdentidade identidade={{ identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, tipo: lado.lado === "empresa" ? "pessoal" : "empresarial" }} fotoUrl={outro.fotoUrl ?? null} tamanho="medio" />
+          <div className="flex min-w-0 flex-col">
+            <h2 className="text-lg font-bold text-conteudo [overflow-wrap:anywhere]">{outro.nomeExibicao}</h2>
+            <p className="text-sm text-conteudo-suave">@{outro.nomeUsuario}</p>
+          </div>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          <Selo tom={situacao.suaVez ? "atencao" : vinculo.status === "ativo" ? "marca" : "neutro"}>{situacao.texto}</Selo>
+          {vinculo.ativadoEm && <span className="text-xs text-conteudo-suave">Ativo desde {quando(vinculo.ativadoEm)}</span>}
+          {vinculo.finalizadoEm && <span className="text-xs text-conteudo-suave">Finalizado em {quando(vinculo.finalizadoEm)}</span>}
+        </div>
+        {vinculo.motivo && <p className="text-sm text-conteudo-suave">Motivo: {vinculo.motivo}</p>}
+      </header>
+
+      {textoAviso && (
+        <div data-aviso-vinculo role="status">
+          <Aviso>{textoAviso.texto}</Aviso>
+        </div>
       )}
+      {erroAcao && !editando && <Aviso tom="erro">{erroAcao}</Aviso>}
+
+      {/* Proposta PARA quem vê: primeiro o que mudou e as respostas; as condições em vigor ficam logo abaixo. */}
+      {daOutraParte && propostaNaMesa}
+      {vinculo.vigente && (
+        <CondicoesDaProposta
+          proposta={vinculo.vigente}
+          titulo={vinculo.status === "ativo" ? "Condições em vigor" : "Últimas condições"}
+          acaoHorarios={
+            podeProporHorarios && !editando ? (
+              <Botao
+                data-propor-horarios
+                aparencia="secundario"
+                className="!min-h-9"
+                onClick={() => {
+                  setErroAcao(null);
+                  setPropondoHorarios(true);
+                }}
+              >
+                Propor novos horários
+              </Botao>
+            ) : null
+          }
+        />
+      )}
+      {vinculo.vigente && vinculo.status === "ativo" && (
+        <p className="text-xs text-conteudo-suave">
+          Mudar horários, serviços, preços ou comissão vira uma nova proposta: vale depois que {lado.lado === "empresa" ? "o profissional" : "a empresa"} aceitar, e os atendimentos já marcados
+          não mudam. Para um dia específico (folga, imprevisto), use “Imprevisto” na {lado.lado === "empresa" ? "Agenda da empresa" : "sua Agenda"}.
+        </p>
+      )}
+
+      {!daOutraParte && propostaNaMesa}
 
       {editando && (
         <Cartao className="p-4">
@@ -187,8 +289,9 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
               textoEnviar={daOutraParte ? "Enviar contraproposta" : "Enviar proposta"}
               enviando={ocupado}
               erro={erroAcao}
-              aoEnviar={(condicoes) => void executar(() => proporCondicoes(lado, vinculo.id, { ...condicoes, emRespostaA: pendente?.id ?? null }), "Proposta enviada. Aguardando resposta.")}
+              aoEnviar={(condicoes) => void executar(() => proporCondicoes(lado, vinculo.id, { ...condicoes, emRespostaA: pendente?.id ?? null }), "proposta")}
               aoCancelar={() => setEditando(false)}
+              aoGerenciarServicos={() => setGerenciandoServicos(true)}
             />
           ) : erroAcao ? (
             <Aviso tom="erro">{erroAcao}</Aviso>
@@ -231,6 +334,15 @@ export function DetalheVinculoTela({ lado, vinculoId, aoVoltar, aoMudar }: { lad
         </ol>
       </section>
 
+      {gerenciandoServicos && (
+        <ServicosDaEmpresa
+          lado={lado.lado}
+          aoFechar={() => {
+            setGerenciandoServicos(false);
+            void abrirEditor(true);
+          }}
+        />
+      )}
       {encerrando && (
         <DialogoConfirmacao
           titulo={vinculo.status === "ativo" ? "Encerrar vínculo?" : "Encerrar negociação?"}

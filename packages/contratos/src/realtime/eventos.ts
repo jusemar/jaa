@@ -115,6 +115,18 @@ export type EventoNotificacaoJaa = z.infer<typeof eventoNotificacaoJaaSchema>;
 export const EVENTO_NOTIFICACAO_EQUIPE = "notificacao:equipe";
 
 /**
+ * A OPERAÇÃO de um atendimento mudou (chegou, iniciou, concluiu, não compareceu, cancelou, reagendou, desconto,
+ * extra, troca), emitido após o commit só para quem ADMINISTRA aquele atendimento: o dono da agenda (o
+ * profissional) e, quando foi marcado pela empresa, a identidade da empresa. EFÊMERO: não é aviso nem fica
+ * guardado — só diz "releia"; o dado continua vindo pelo HTTP (quem estava fora relê ao reconectar).
+ */
+export const EVENTO_AGENDA_ATUALIZADA = "agenda:atualizada";
+
+export const eventoAgendaAtualizadaSchema = z.object({ agendamentoId: z.uuid() });
+
+export type EventoAgendaAtualizada = z.infer<typeof eventoAgendaAtualizadaSchema>;
+
+/**
  * Status do PEDIDO mudou (empresa avançou ou cancelou), emitido após o commit. Vai só para as
  * identidades com relação real com o pedido: o cliente dono e a identidade da empresa.
  * NÃO é mensagem: não cria mensagem nova, não reordena a conversa e não altera não lidas — o cliente
@@ -288,6 +300,7 @@ export interface EventosRealtimeServidorParaCliente {
   [EVENTO_NOTIFICACAO_NOVA_MENSAGEM]: (evento: EventoNotificacaoNovaMensagem) => void;
   [EVENTO_NOTIFICACAO_JAA]: (evento: EventoNotificacaoJaa) => void;
   [EVENTO_NOTIFICACAO_EQUIPE]: (evento: EventoNotificacaoJaa) => void;
+  [EVENTO_AGENDA_ATUALIZADA]: (evento: EventoAgendaAtualizada) => void;
   [EVENTO_MENSAGENS_ENTREGUES]: (evento: EventoMensagensEntregues) => void;
   [EVENTO_MENSAGENS_LIDAS]: (evento: EventoMensagensLidas) => void;
   [EVENTO_PEDIDO_STATUS_ATUALIZADO]: (evento: EventoPedidoStatusAtualizado) => void;

@@ -1,13 +1,14 @@
 import {
-  CAPACIDADES_COM_TELA,
-  DESCRICAO_CAPACIDADE,
   NOME_SEGMENTO,
-  ROTULO_CAPACIDADE,
+  descricaoCapacidade,
+  organizarRecursos,
+  rotuloCapacidade,
   type CapacidadeEmpresa,
   type CatalogoTiposEmpresa,
   type Empresa,
   type SegmentoEmpresa,
 } from "@jaa/contratos";
+import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { Botao } from "@/components/ui/botao";
@@ -25,8 +26,14 @@ import { erroDaDescricao } from "../lib/criacao-empresa";
  * depende dele ou se está em uso (a mensagem dele aparece aqui). Trocar o tipo nunca desliga nada.
  * Cada mudança relê o contexto da conta, para a barra de abas acompanhar.
  */
+/*
+ * (Como na Web) Conforme o TIPO: primeiro o que o segmento usa e o que já está ligado; o resto em "Outros
+ * recursos", recolhido mas disponível. Textos do segmento, e "Onde configurar" para Serviços e Equipe.
+ */
 export function RecursosDaEmpresa({ empresaId }: { empresaId: string }) {
   const { recarregar } = useContextoConta();
+  const router = useRouter();
+  const [mostrarOutros, setMostrarOutros] = useState(false);
   const [empresa, setEmpresa] = useState<Empresa | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [recado, setRecado] = useState<string | null>(null);
@@ -61,6 +68,53 @@ export function RecursosDaEmpresa({ empresaId }: { empresaId: string }) {
 
   if (!empresa) return erro ? <Aviso tom="erro">{erro}</Aviso> : <Carregando />;
 
+  const segmento = empresa.tipo?.segmento ?? null;
+  const { principais, outros } = organizarRecursos(empresa.capacidades, segmento);
+  const linha = (capacidade: CapacidadeEmpresa, indice: number) => {
+    const ligado = empresa.capacidades.includes(capacidade);
+    const rotulo = rotuloCapacidade(capacidade, segmento);
+    return (
+      <View key={capacidade} style={[estilos.blocoRecurso, indice > 0 && estilos.separado]}>
+        <View style={estilos.recurso}>
+          <View style={estilos.flex}>
+            <Texto variante="corpoMedio">{rotulo}</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">
+              {descricaoCapacidade(capacidade, segmento)}
+            </Texto>
+          </View>
+          <Switch
+            value={ligado}
+            disabled={pendente !== null}
+            onValueChange={(ativa) => {
+              setPendente(capacidade);
+              void alterarCapacidadeEmpresa(empresaId, capacidade, ativa).then((resultado) => concluir(resultado, `${rotulo}: ${ativa ? "ligado" : "desligado"}.`));
+            }}
+            trackColor={{ true: Cores.marca, false: Cores.borda }}
+            thumbColor={Cores.superficie}
+            accessibilityLabel={rotulo}
+          />
+        </View>
+        {ligado && capacidade === "agenda" && (
+          <View style={estilos.onde}>
+            <Texto variante="pequenoForte">Onde configurar</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">Ativar a agenda, regras e bloqueios: aba Agenda.</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">Cadastrar, editar, desativar ou remover serviços (preço e duração): Agenda → Serviços.</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">Usar os serviços com profissionais: Equipe → Profissionais (cada vínculo pode ter preço próprio).</Texto>
+            <Botao rotulo="Abrir Agenda" aparencia="secundario" compacto onPress={() => router.navigate("/agenda")} />
+          </View>
+        )}
+        {ligado && capacidade === "equipe" && (
+          <View style={estilos.onde}>
+            <Texto variante="pequenoForte">Onde configurar</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">Convidar profissionais e negociar condições: Equipe → Profissionais.</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">Agenda de todos, fila e comissões: Equipe → Agenda da equipe, Fila e Financeiro.</Texto>
+            <Botao rotulo="Abrir Equipe" aparencia="secundario" compacto onPress={() => router.navigate("/equipe")} />
+          </View>
+        )}
+      </View>
+    );
+  };
+
   return (
     <View style={estilos.bloco}>
       <Secao titulo="Tipo da empresa" descricao="O tipo sugere os recursos. Trocar o tipo nunca desliga um recurso que você já usa.">
@@ -87,30 +141,14 @@ export function RecursosDaEmpresa({ empresaId }: { empresaId: string }) {
         </Cartao>
       </Secao>
 
-      <Secao titulo="Recursos" descricao="O que aparece nas abas da empresa. Desligar não apaga nada: só fecha a área.">
-        <Cartao>
-          {CAPACIDADES_COM_TELA.map((capacidade, indice) => (
-            <View key={capacidade} style={[estilos.recurso, indice > 0 && estilos.separado]}>
-              <View style={estilos.flex}>
-                <Texto variante="corpoMedio">{ROTULO_CAPACIDADE[capacidade]}</Texto>
-                <Texto variante="pequeno" cor="conteudoSuave">
-                  {DESCRICAO_CAPACIDADE[capacidade]}
-                </Texto>
-              </View>
-              <Switch
-                value={empresa.capacidades.includes(capacidade)}
-                disabled={pendente !== null}
-                onValueChange={(ativa) => {
-                  setPendente(capacidade);
-                  void alterarCapacidadeEmpresa(empresaId, capacidade, ativa).then((resultado) => concluir(resultado, `${ROTULO_CAPACIDADE[capacidade]}: ${ativa ? "ligado" : "desligado"}.`));
-                }}
-                trackColor={{ true: Cores.marca, false: Cores.borda }}
-                thumbColor={Cores.superficie}
-                accessibilityLabel={ROTULO_CAPACIDADE[capacidade]}
-              />
-            </View>
-          ))}
-        </Cartao>
+      <Secao titulo="Recursos" descricao={segmento ? `Os recursos mais usados em ${NOME_SEGMENTO[segmento]} aparecem primeiro. Desligar não apaga nada: só fecha a área.` : "O que aparece nas abas da empresa. Desligar não apaga nada: só fecha a área."}>
+        <Cartao>{principais.map(linha)}</Cartao>
+        {outros.length > 0 && (
+          <>
+            <Botao rotulo={mostrarOutros ? "Esconder outros recursos" : `Outros recursos (${outros.length})`} aparencia="discreto" onPress={() => setMostrarOutros((atual) => !atual)} />
+            {mostrarOutros && <Cartao>{outros.map(linha)}</Cartao>}
+          </>
+        )}
       </Secao>
 
       {recado && (
@@ -202,6 +240,8 @@ const estilos = StyleSheet.create({
   bloco: { gap: Espaco.tres },
   cartao: { gap: Espaco.tres, padding: Espaco.quatro },
   linha: { alignItems: "center", flexDirection: "row", gap: Espaco.tres },
+  blocoRecurso: { gap: Espaco.dois, paddingBottom: Espaco.dois },
+  onde: { backgroundColor: Cores.superficieSuave, borderRadius: Raio.bloco, gap: Espaco.um, marginHorizontal: Espaco.quatro, padding: Espaco.tres },
   recurso: { alignItems: "center", flexDirection: "row", gap: Espaco.tres, minHeight: ALTURA_TOQUE + 12, paddingHorizontal: Espaco.quatro, paddingVertical: Espaco.dois },
   separado: { borderTopColor: Cores.borda, borderTopWidth: StyleSheet.hairlineWidth },
   grade: { flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },

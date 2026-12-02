@@ -193,7 +193,8 @@ export function adicionarServicoExtra(dependencias: DependenciasCard, lado: Lado
     const preco = precoCentavos ?? servico.precoCentavos;
     const analise = await extraTemRisco(transacao, atual, servico.duracaoMinutos, agora);
     if (analise.situacao !== "seguro" && !aceitarRisco) throw new Interromper({ tipo: "risco", proximoCompromisso: analise.proximo ? quandoLocal(analise.proximo, agendamento.fusoHorario) : null });
-    const presencial = autorizacao === "presencial";
+    // Cliente sem conta (0078) não responde pelo Jaaa: só existe a autorização presencial.
+    const presencial = autorizacao === "presencial" || agendamento.clienteIdentidadeId === null;
     const extraId = await inserirExtra(transacao, {
       agendamentoId: agendamento.id,
       nome: servico.nome,
@@ -253,7 +254,7 @@ export function anteciparAtendimento(dependencias: DependenciasCard, lado: Lado,
     const analise = await analisarNaAgenda(transacao, await alvoDoAtendimento(transacao, atual), novoInicio, agendamento.duracaoMinutos + agendamento.minutosExtras, agora, agendamento.id);
     if (analise.situacao !== "seguro") throw new Interromper({ tipo: "horario-indisponivel", mensagem: "Esse horário não está livre." });
     // Com o cliente presente (ou o "sim" dele dado ali), resolve na hora; senão, ele responde pelo Jaaa.
-    if (etapa === "chegou" || lida.data.presencial) {
+    if (etapa === "chegou" || lida.data.presencial || agendamento.clienteIdentidadeId === null) {
       await retirarOfertaPendente(transacao, agendamento.id);
       await moverHorario(transacao, agendamento, novoInicio, lado, "Antecipado com o cliente presente");
       return true;
@@ -308,7 +309,8 @@ export function trocarProfissional(dependencias: DependenciasCard, lado: Lado, a
     const destino = base ? await ofertaVigenteDoVinculoParaServico(transacao, lida.data.vinculoId, base) : null;
     // Vínculo de outra empresa ou que não faz este serviço: indistinguível de não habilitado.
     if (!destino || destino.empresaId !== vinculo.empresaId) throw new Interromper({ tipo: "dados-invalidos", mensagem: "Este profissional não está habilitado para este serviço." });
-    if (agendamento.aceitaOutroProfissional || lida.data.presencial) {
+    // Cliente sem conta: combinado na hora (presencial ou por telefone), sem oferta pelo Jaaa.
+    if (agendamento.aceitaOutroProfissional || lida.data.presencial || agendamento.clienteIdentidadeId === null) {
       await retirarOfertaPendente(transacao, agendamento.id);
       const eventoId = await aplicarTroca(transacao, atual, destino, lado, agendamento.aceitaOutroProfissional ? "o cliente aceita qualquer profissional" : "aceite presencial");
       avisos.push(...(await avisarTroca(transacao, atual, destino, eventoId)));

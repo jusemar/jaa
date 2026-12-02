@@ -1,7 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { itensSnapshotFinanceiro, lancamentosFinanceiros, pedidosCorrecaoFinanceira, propostasVinculo, snapshotsFinanceirosAtendimento, vinculosProfissionais } from "@jaa/banco/schema";
 import type { FiltroLancamento } from "@jaa/contratos";
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 export type Transacao = Parameters<Parameters<Banco["transaction"]>[0]>[0];
@@ -49,9 +49,11 @@ export async function totaisPorVinculo(banco: Executor, escopo: SQL, de: string,
       profissional: somaDo(sql`${snapshotsFinanceirosAtendimento.profissionalCentavos}`),
       recebidoEmpresa: somaDo(sql`case when ${snapshotsFinanceirosAtendimento.recebedor} = 'empresa' then ${snapshotsFinanceirosAtendimento.cobradoCentavos} else 0 end`),
       recebidoProfissional: somaDo(sql`case when ${snapshotsFinanceirosAtendimento.recebedor} = 'profissional' then ${snapshotsFinanceirosAtendimento.cobradoCentavos} else 0 end`),
-      // Acerto soma; estorno de acerto desconta o que tinha sido dado como acertado.
-      acertado: sql<string>`coalesce(sum(case when ${lancamentosFinanceiros.tipo} = 'acerto' then abs(${lancamentosFinanceiros.efeitoCentavos}) when ${lancamentosFinanceiros.tipo} = 'estorno' and ${original.tipo} = 'acerto' then -abs(${lancamentosFinanceiros.efeitoCentavos}) else 0 end) filter (where ${noPeriodo}), 0)`,
-      ajustes: sql<string>`coalesce(sum(case when ${lancamentosFinanceiros.tipo} = 'ajuste' or (${lancamentosFinanceiros.tipo} = 'estorno' and ${original.tipo} <> 'acerto') then ${lancamentosFinanceiros.efeitoCentavos} else 0 end) filter (where ${noPeriodo}), 0)`,
+      // Acerto soma; correção de acerto (estorno ou ajuste ligado) mexe no que foi dado como pago, no sentido do original.
+      acertado: sql<string>`coalesce(sum(case when ${lancamentosFinanceiros.tipo} = 'acerto' then abs(${lancamentosFinanceiros.efeitoCentavos}) when ${lancamentosFinanceiros.tipo} in ('estorno', 'ajuste') and ${original.tipo} = 'acerto' then ${lancamentosFinanceiros.efeitoCentavos} * sign(${original.efeitoCentavos}) else 0 end) filter (where ${noPeriodo}), 0)`,
+      ajustes: sql<string>`coalesce(sum(case when ${lancamentosFinanceiros.tipo} in ('ajuste', 'estorno') and coalesce(${original.tipo}::text, '') <> 'acerto' then ${lancamentosFinanceiros.efeitoCentavos} else 0 end) filter (where ${noPeriodo}), 0)`,
+      // Ajuste de remuneração: pagamento por fora que move a divisão (comissão ↔ remuneração) sem mexer no saldo.
+      remuneracao: sql<string>`coalesce(sum(${lancamentosFinanceiros.ajusteRemuneracaoCentavos}) filter (where ${noPeriodo}), 0)`,
       saldoPeriodo: sql<string>`coalesce(sum(${lancamentosFinanceiros.efeitoCentavos}) filter (where ${noPeriodo}), 0)`,
       saldoTotal: sql<string>`coalesce(sum(${lancamentosFinanceiros.efeitoCentavos}), 0)`,
     })
@@ -67,11 +69,11 @@ export async function totaisPorVinculo(banco: Executor, escopo: SQL, de: string,
     bruto: Number(linha.bruto),
     desconto: Number(linha.desconto),
     cobrado: Number(linha.cobrado),
-    comissao: Number(linha.comissao),
-    profissional: Number(linha.profissional),
+    comissao: Number(linha.comissao) - Number(linha.remuneracao),
+    profissional: Number(linha.profissional) + Number(linha.remuneracao),
     recebidoEmpresa: Number(linha.recebidoEmpresa),
     recebidoProfissional: Number(linha.recebidoProfissional),
-    acertado: Number(linha.acertado),
+    acertado: Number(linha.acertado) + Number(linha.remuneracao),
     ajustes: Number(linha.ajustes),
     saldoPeriodo: Number(linha.saldoPeriodo),
     saldoTotal: Number(linha.saldoTotal),
@@ -81,15 +83,16 @@ export async function totaisPorVinculo(banco: Executor, escopo: SQL, de: string,
 /** O filtro dos totais tocáveis: estorno vai junto de quem ele corrige. */
 function doFiltro(filtro: FiltroLancamento | undefined): SQL | undefined {
   if (filtro === "atendimento") return or(eq(lancamentosFinanceiros.tipo, "atendimento"), and(eq(lancamentosFinanceiros.tipo, "estorno"), eq(original.tipo, "atendimento")));
-  if (filtro === "acerto") return or(eq(lancamentosFinanceiros.tipo, "acerto"), and(eq(lancamentosFinanceiros.tipo, "estorno"), eq(original.tipo, "acerto")));
+  // Pagamentos: o acerto, a correção dele e o ajuste de remuneração (que também é um pagamento feito por fora).
+  if (filtro === "acerto") return or(eq(lancamentosFinanceiros.tipo, "acerto"), and(eq(lancamentosFinanceiros.tipo, "estorno"), eq(original.tipo, "acerto")), sql`${lancamentosFinanceiros.ajusteRemuneracaoCentavos} <> 0`);
   if (filtro === "ajuste") return or(eq(lancamentosFinanceiros.tipo, "ajuste"), and(eq(lancamentosFinanceiros.tipo, "estorno"), eq(original.tipo, "ajuste")));
   return undefined;
 }
 
-/** Os lançamentos do período, do mais recente ao mais antigo, com o snapshot, os itens e quanto já foi estornado. */
+/** Os lançamentos do período, do mais recente ao mais antigo, com o snapshot, os itens e a soma (com sinal) do que foi ajustado neles. */
 export async function listarLancamentos(banco: Executor, escopo: SQL, periodo: { de: string; ate: string } | null, filtro: FiltroLancamento | undefined, limite: number, deslocamento: number, apenasId?: string) {
   const linhas = await banco
-    .select({ lancamento: lancamentosFinanceiros, originalTipo: original.tipo, vinculoEmpresaId: vinculosProfissionais.empresaId, aceitoPor: pedidosCorrecaoFinanceira.respondidoPorLado, aceitoEm: pedidosCorrecaoFinanceira.respondidoEm })
+    .select({ lancamento: lancamentosFinanceiros, originalTipo: original.tipo, originalPagador: original.pagador, vinculoEmpresaId: vinculosProfissionais.empresaId, aceitoPor: pedidosCorrecaoFinanceira.respondidoPorLado, aceitoEm: pedidosCorrecaoFinanceira.respondidoEm })
     .from(lancamentosFinanceiros)
     .innerJoin(vinculosProfissionais, eq(vinculosProfissionais.id, lancamentosFinanceiros.vinculoId))
     .leftJoin(original, eq(original.id, lancamentosFinanceiros.originalId))
@@ -104,7 +107,7 @@ export async function listarLancamentos(banco: Executor, escopo: SQL, periodo: {
     ids.length === 0
       ? Promise.resolve([])
       : banco
-          .select({ originalId: lancamentosFinanceiros.originalId, total: sql<string>`sum(abs(${lancamentosFinanceiros.efeitoCentavos}))` })
+          .select({ originalId: lancamentosFinanceiros.originalId, total: sql<string>`sum(${lancamentosFinanceiros.efeitoCentavos} + ${lancamentosFinanceiros.ajusteRemuneracaoCentavos})`, efeitos: sql<string>`sum(${lancamentosFinanceiros.efeitoCentavos})` })
           .from(lancamentosFinanceiros)
           .where(and(isNotNull(lancamentosFinanceiros.originalId), inArray(lancamentosFinanceiros.originalId, ids)))
           .groupBy(lancamentosFinanceiros.originalId),
@@ -143,10 +146,104 @@ export async function inserirLancamento(banco: Executor, dados: typeof lancament
   return linha;
 }
 
-/** Quanto do lançamento já foi estornado (sempre positivo). */
-export async function jaEstornado(banco: Executor, originalId: string): Promise<number> {
-  const [linha] = await banco.select({ total: sql<string>`coalesce(sum(abs(${lancamentosFinanceiros.efeitoCentavos})), 0)` }).from(lancamentosFinanceiros).where(eq(lancamentosFinanceiros.originalId, originalId));
+/** A soma, COM SINAL, do que foi ligado ao lançamento (estornos, ajustes e remuneração): o efetivo é o original mais isso. */
+export async function ajustadoNoLancamento(banco: Executor, originalId: string): Promise<number> {
+  const [linha] = await banco.select({ total: sql<string>`coalesce(sum(${lancamentosFinanceiros.efeitoCentavos} + ${lancamentosFinanceiros.ajusteRemuneracaoCentavos}), 0)` }).from(lancamentosFinanceiros).where(eq(lancamentosFinanceiros.originalId, originalId));
   return Number(linha?.total ?? 0);
+}
+
+/**
+ * A divisão ACUMULADA dos atendimentos recebidos pela empresa no vínculo, base do ajuste da conta: o recebido dos
+ * clientes e a remuneração vigente (originais + o que foi ligado a eles + os ajustes da conta). A mesma conta do banco.
+ */
+export async function remuneracaoDaConta(banco: Executor, vinculoId: string): Promise<{ cobradoCentavos: number; remuneracaoCentavos: number }> {
+  const doVinculo = eq(lancamentosFinanceiros.vinculoId, vinculoId);
+  const [[atendimentos], [ligados], [daConta]] = await Promise.all([
+    banco
+      .select({ cobrado: sql<string>`coalesce(sum(${snapshotsFinanceirosAtendimento.cobradoCentavos}), 0)`, remuneracao: sql<string>`coalesce(sum(${lancamentosFinanceiros.efeitoCentavos}), 0)` })
+      .from(lancamentosFinanceiros)
+      .innerJoin(snapshotsFinanceirosAtendimento, eq(snapshotsFinanceirosAtendimento.id, lancamentosFinanceiros.snapshotId))
+      .where(and(doVinculo, eq(lancamentosFinanceiros.tipo, "atendimento"), eq(snapshotsFinanceirosAtendimento.recebedor, "empresa"))),
+    banco
+      .select({ total: sql<string>`coalesce(sum(${lancamentosFinanceiros.efeitoCentavos} + ${lancamentosFinanceiros.ajusteRemuneracaoCentavos}), 0)` })
+      .from(lancamentosFinanceiros)
+      .innerJoin(original, eq(original.id, lancamentosFinanceiros.originalId))
+      .innerJoin(snapshotsFinanceirosAtendimento, eq(snapshotsFinanceirosAtendimento.id, original.snapshotId))
+      .where(and(doVinculo, eq(snapshotsFinanceirosAtendimento.recebedor, "empresa"))),
+    banco
+      .select({ total: sql<string>`coalesce(sum(${lancamentosFinanceiros.ajusteRemuneracaoCentavos}), 0)` })
+      .from(lancamentosFinanceiros)
+      .where(and(doVinculo, eq(lancamentosFinanceiros.tipo, "ajuste"), isNull(lancamentosFinanceiros.originalId))),
+  ]);
+  return { cobradoCentavos: Number(atendimentos?.cobrado ?? 0), remuneracaoCentavos: Number(atendimentos?.remuneracao ?? 0) + Number(ligados?.total ?? 0) + Number(daConta?.total ?? 0) };
+}
+
+/** Ajuste SOLTO (APK antigo): a soma dos soltos e o recebido de clientes no vínculo, que é o teto deles. */
+export async function limiteDoAjusteSolto(banco: Executor, vinculoId: string): Promise<{ soltosCentavos: number; recebidoCentavos: number }> {
+  const [linha] = await banco
+    .select({
+      soltos: sql<string>`coalesce(sum(${lancamentosFinanceiros.efeitoCentavos}) filter (where ${lancamentosFinanceiros.tipo} = 'ajuste' and ${lancamentosFinanceiros.originalId} is null), 0)`,
+      recebido: sql<string>`coalesce(sum(${snapshotsFinanceirosAtendimento.cobradoCentavos}), 0)`,
+    })
+    .from(lancamentosFinanceiros)
+    .leftJoin(snapshotsFinanceirosAtendimento, eq(snapshotsFinanceirosAtendimento.id, lancamentosFinanceiros.snapshotId))
+    .where(eq(lancamentosFinanceiros.vinculoId, vinculoId));
+  return { soltosCentavos: Number(linha?.soltos ?? 0), recebidoCentavos: Number(linha?.recebido ?? 0) };
+}
+
+/** Os lançamentos (tipo e efeito) dos vínculos do escopo, em ordem de registro: a base do que dá para pagar. */
+export function efeitosEmOrdem(banco: Executor, escopo: SQL) {
+  return banco
+    .select({ vinculoId: lancamentosFinanceiros.vinculoId, tipo: lancamentosFinanceiros.tipo, efeitoCentavos: lancamentosFinanceiros.efeitoCentavos })
+    .from(lancamentosFinanceiros)
+    .innerJoin(vinculosProfissionais, eq(vinculosProfissionais.id, lancamentosFinanceiros.vinculoId))
+    .where(escopo)
+    .orderBy(asc(lancamentosFinanceiros.vinculoId), asc(lancamentosFinanceiros.criadoEm), asc(lancamentosFinanceiros.id));
+}
+
+/**
+ * Quanto o profissional já recebeu, líquido, no vínculo: pagamentos da empresa a ele menos os dele à empresa, as
+ * correções desses pagamentos e os ajustes de remuneração. É o teto de uma devolução.
+ */
+export async function pagoAoProfissional(banco: Executor, vinculoId: string): Promise<number> {
+  const [linha] = await banco
+    .select({
+      total: sql<string>`coalesce(sum(case when ${lancamentosFinanceiros.tipo} = 'acerto' or ${original.tipo} = 'acerto' then -${lancamentosFinanceiros.efeitoCentavos} else 0 end + ${lancamentosFinanceiros.ajusteRemuneracaoCentavos}), 0)`,
+    })
+    .from(lancamentosFinanceiros)
+    .leftJoin(original, eq(original.id, lancamentosFinanceiros.originalId))
+    .where(eq(lancamentosFinanceiros.vinculoId, vinculoId));
+  return Number(linha?.total ?? 0);
+}
+
+/**
+ * Para cada ajuste de remuneração: o atendimento que ele corrige e a remuneração vigente ANTES dele (o original mais
+ * tudo o que foi ligado ao atendimento antes, em ordem de registro). É o "anterior → após" do accordion e do PDF.
+ */
+export async function remuneracaoAntesDosAjustes(banco: Executor, ajustes: readonly LancamentoRegistro[]) {
+  const doAjuste = ajustes.filter((item) => item.ajusteRemuneracaoCentavos !== 0 && item.originalId);
+  const originais = [...new Set(doAjuste.map((item) => item.originalId as string))];
+  const resultado = new Map<string, { snapshotId: string; remuneracaoAntesCentavos: number }>();
+  if (originais.length === 0) return resultado;
+  const [atendimentos, ligados] = await Promise.all([
+    banco.select({ id: lancamentosFinanceiros.id, efeito: lancamentosFinanceiros.efeitoCentavos, snapshotId: lancamentosFinanceiros.snapshotId }).from(lancamentosFinanceiros).where(inArray(lancamentosFinanceiros.id, originais)),
+    banco
+      .select({ id: lancamentosFinanceiros.id, originalId: lancamentosFinanceiros.originalId, valor: sql<string>`${lancamentosFinanceiros.efeitoCentavos} + ${lancamentosFinanceiros.ajusteRemuneracaoCentavos}` })
+      .from(lancamentosFinanceiros)
+      .where(inArray(lancamentosFinanceiros.originalId, originais))
+      .orderBy(asc(lancamentosFinanceiros.criadoEm), asc(lancamentosFinanceiros.id)),
+  ]);
+  for (const ajuste of doAjuste) {
+    const atendimento = atendimentos.find((item) => item.id === ajuste.originalId);
+    if (!atendimento?.snapshotId) continue;
+    let remuneracao = atendimento.efeito;
+    for (const ligado of ligados.filter((item) => item.originalId === ajuste.originalId)) {
+      if (ligado.id === ajuste.id) break;
+      remuneracao += Number(ligado.valor);
+    }
+    resultado.set(ajuste.id, { snapshotId: atendimento.snapshotId, remuneracaoAntesCentavos: remuneracao });
+  }
+  return resultado;
 }
 
 export async function buscarLancamentoDoVinculo(banco: Executor, vinculoId: string, id: string): Promise<LancamentoRegistro | null> {

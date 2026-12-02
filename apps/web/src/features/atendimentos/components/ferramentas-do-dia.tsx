@@ -7,6 +7,8 @@ import { Folha } from "@/components/ui/folha";
 import { Aviso, Botao, Carregando, CampoSelecao, CampoTexto, EstadoVazio, Secao } from "@/components/ui/primitivos";
 import { buscarAgenda } from "@/features/agenda/lib/api-agenda";
 import { EscolherCliente } from "@/features/agendar/components/escolher-cliente";
+import { IdentificarCliente } from "@/features/agendar/components/identificar-cliente";
+import type { ClienteEscolhido } from "@/features/agendar/lib/agendar-cliente";
 import type { ClienteDoAgendar } from "@/features/agendar/lib/fluxo-agendar";
 import { buscarEquipePublica } from "@/features/equipe/lib/api-equipe";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
@@ -69,11 +71,14 @@ function ListaDeOpcoes({ opcoes, aoEscolher }: { opcoes: OpcaoDoDia[] | null; ao
 
 /**
  * ENCAIXAR agora: cliente → serviço → o Jaaa diz se cabe. Cabe: confirma e pronto. Pode atrasar o próximo:
- * o aviso aparece e quem administra decide. O cliente precisa ter conta (nenhuma identidade é inventada).
+ * o aviso aparece e quem administra decide. O cliente tem conta no Jaaa OU não (só nome e telefone; nenhuma
+ * identidade é inventada).
  */
 export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFechar, aoCriar }: { porta: Porta; empresaIdentidadeId: string | null; euIdentidadeId: string; aoFechar: () => void; aoCriar: (agendamento: Agendamento) => void }) {
   const opcoes = useOpcoesDoDia(empresaIdentidadeId);
-  const [cliente, setCliente] = useState<ClienteDoAgendar | null>(null);
+  // Com conta (Contatos/busca) OU sem conta (só nome e telefone): quem chegou sem hora marcada nem sempre tem Jaaa.
+  const [cliente, setCliente] = useState<ClienteEscolhido | null>(null);
+  const [escolha, setEscolha] = useState<ClienteEscolhido | null>(null);
   const [opcao, setOpcao] = useState<OpcaoDoDia | null>(null);
   const [analise, setAnalise] = useState<AnaliseEncaixe | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -97,7 +102,8 @@ export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFec
     if (!cliente || !opcao) return;
     setOcupado(true);
     setErro(null);
-    const resposta = await registrarEncaixe(porta, { idCliente, clienteIdentidadeId: cliente.identidadeId, servicoId: opcao.id, ...(aceitarRisco ? { aceitarRisco } : {}) });
+    const quem = cliente.tipo === "conta" ? { clienteIdentidadeId: cliente.identidadeId } : { clienteExterno: { nome: cliente.nome, ...(cliente.telefone ? { telefone: cliente.telefone } : {}) } };
+    const resposta = await registrarEncaixe(porta, { idCliente, ...quem, servicoId: opcao.id, ...(aceitarRisco ? { aceitarRisco } : {}) });
     setOcupado(false);
     if (resposta.ok) {
       avisar.sucesso("Encaixe registrado");
@@ -115,11 +121,20 @@ export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFec
   return (
     <Folha rotulo="Encaixar" titulo="Encaixar agora" aoFechar={aoFechar} {...(voltar ? { aoVoltar: voltar, rotuloVoltar: "Voltar" } : {})}>
       <div data-fluxo-encaixe className="flex flex-col gap-3 pb-2">
-        {!cliente && <EscolherCliente euIdentidadeId={euIdentidadeId} aoEscolher={setCliente} />}
+        {!cliente && (
+          <>
+            <IdentificarCliente euIdentidadeId={euIdentidadeId} cliente={escolha} aoMudar={setEscolha} />
+            <div className="flex justify-end">
+              <Botao data-continuar-encaixe disabled={!escolha} onClick={() => setCliente(escolha)}>
+                Continuar
+              </Botao>
+            </div>
+          </>
+        )}
         {cliente && !opcao && (
           <>
             <p className="text-sm text-conteudo">
-              Para <span className="font-semibold">{cliente.nomeExibicao}</span>
+              Para <span className="font-semibold">{cliente.nome}</span>
             </p>
             <ListaDeOpcoes opcoes={opcoes} aoEscolher={setOpcao} />
           </>
@@ -128,7 +143,7 @@ export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFec
           <>
             <p className="text-sm text-conteudo">
               <span className="font-semibold">{opcao.nome}</span>
-              {opcao.profissional && ` com ${opcao.profissional}`} para {cliente.nomeExibicao}
+              {opcao.profissional && ` com ${opcao.profissional}`} para {cliente.nome}
               {analise ? ` · ${analise.hora}` : ""}
             </p>
             {!analise && !erro && <Carregando texto="Conferindo a agenda…" />}

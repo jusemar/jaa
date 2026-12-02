@@ -1,5 +1,5 @@
 import { ROTULO_STATUS_AGENDAMENTO, formatarDuracaoMinutos, horarioLocal, type Agendamento, type StatusAgendamento } from "@jaa/contratos";
-import { rotuloEtapa } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { SeloEstado } from "@/features/atendimentos/components/selo-estado";
 import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Icone } from "@/components/ui/icone";
@@ -92,16 +92,18 @@ export function LinhaAgendamento({ agendamento, aberto, aoTocar, children }: { a
             <Texto variante="corpoForte" cor={agendamento.status === "cancelado" ? "conteudoSuave" : "conteudo"} numberOfLines={1} style={agendamento.status === "cancelado" ? estilos.riscado : undefined}>
               {agendamento.cliente.nomeExibicao}
             </Texto>
-            <SeloStatusAgenda status={agendamento.status} />
+            {/* Um selo só, com texto + ícone + cor: agendado, cliente chegou, em atendimento, concluído… */}
+            <SeloEstado agendamento={agendamento} />
           </View>
-          {rotuloEtapa(agendamento.operacao?.etapa, "profissional") && (
-            <Texto variante="pequenoForte" cor="marca">
-              {rotuloEtapa(agendamento.operacao?.etapa, "profissional")}
-            </Texto>
-          )}
           <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
             {agendamento.servico.nome} · {formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)} · {formatarPrecoCentavos(agendamento.servico.precoCentavos)}
           </Texto>
+          {/* Agenda unificada da empresa: quem atende (ou "agenda da empresa", nos diretos). */}
+          {agendamento.empresa !== undefined && agendamento.papel !== "profissional" && (
+            <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
+              Com {agendamento.profissional.nomeExibicao}
+            </Texto>
+          )}
           {agendamento.observacao && (
             <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1} style={estilos.observacao}>
               “{agendamento.observacao}”

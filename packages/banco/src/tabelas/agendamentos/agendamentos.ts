@@ -46,9 +46,14 @@ export const agendamentos = pgTable(
     servicoOferecidoId: uuid(),
     vinculoId: uuid().references(() => vinculosProfissionais.id, { onDelete: "restrict" }),
     servicoVinculoId: uuid(),
-    clienteIdentidadeId: uuid()
-      .notNull()
-      .references(() => identidades.id, { onDelete: "restrict" }),
+    /*
+     * O cliente. Com conta no Jaaa: a identidade dele. SEM conta (0078; marcado pela recepção ou pelo próprio
+     * profissional, presencial ou por telefone): só nome (e telefone opcional), como SNAPSHOT do agendamento —
+     * nenhuma conta, identidade ou cadastro paralelo é criado. Exatamente um dos dois (CHECK abaixo).
+     */
+    clienteIdentidadeId: uuid().references(() => identidades.id, { onDelete: "restrict" }),
+    clienteExternoNome: text(),
+    clienteExternoTelefone: text(),
     inicio: timestamp({ withTimezone: true }).notNull(),
     fim: timestamp({ withTimezone: true }).notNull(),
     status: statusAgendamento().notNull().default("confirmado"),
@@ -118,6 +123,13 @@ export const agendamentos = pgTable(
     // Agenda da Equipe: os atendimentos de cada vínculo por horário.
     index("agendamentos_vinculo_inicio_idx").on(tabela.vinculoId, tabela.inicio).where(sql`${tabela.vinculoId} is not null`),
     uniqueIndex("agendamentos_id_cliente_por_identidade_unico").on(tabela.clienteIdentidadeId, tabela.idCliente),
+    // Cliente sem conta: a mesma tentativa (`id_cliente`) não duplica, dentro da agenda.
+    uniqueIndex("agendamentos_id_cliente_externo_unico").on(tabela.agendaId, tabela.idCliente).where(sql`${tabela.clienteIdentidadeId} is null`),
+    check("agendamentos_cliente_unico", sql`(${tabela.clienteIdentidadeId} is null) = (${tabela.clienteExternoNome} is not null) and (${tabela.clienteExternoTelefone} is null or ${tabela.clienteExternoNome} is not null)`),
+    check(
+      "agendamentos_cliente_externo_valido",
+      sql`(${tabela.clienteExternoNome} is null or (char_length(${tabela.clienteExternoNome}) between 1 and 80 and ${tabela.clienteExternoNome} = btrim(${tabela.clienteExternoNome}))) and (${tabela.clienteExternoTelefone} is null or ${tabela.clienteExternoTelefone} ~ '^\\+55[0-9]{10,11}$')`,
+    ),
     // Ocupação do perfil (disponibilidade e conflito): só o que ainda prende o horário.
     index("agendamentos_perfil_inicio_ativos_idx").on(tabela.perfilId, tabela.inicio).where(sql`${tabela.status} <> 'cancelado'`),
     // A mesma ocupação, pela agenda (as fases seguintes leem por aqui).

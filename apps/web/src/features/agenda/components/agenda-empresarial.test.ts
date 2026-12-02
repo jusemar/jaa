@@ -107,7 +107,7 @@ describe("troca de identidade sem vazar Agenda", () => {
   const app = fonte("../../../components/navegacao/app-jaa.tsx");
 
   it("a área Agenda e o Perfil REMONTAM por identidade: estado novo (carregando), nunca o da anterior", () => {
-    assert.ok(app.includes("<AreaAgenda key={`${ativa.identidadeId}:${secaoAgendaPedida ?? \"agenda\"}`}"));
+    assert.ok(/<AreaAgenda\s+key=\{`\$\{ativa\.identidadeId\}:\$\{secaoAgendaPedida \?\? "agenda"\}`\}/.test(app));
     assert.ok(app.includes("key={`${ativa.identidadeId}:${visitante ? \"visitante\" : \"conta\"}`}"));
     // O hook nasce "carregando" e descarta a resposta de quem já saiu da tela.
     const hook = fonte("../hooks/use-agenda-da-identidade.ts");

@@ -3,6 +3,11 @@ import { describe, it } from "node:test";
 import { capacidadesDaEmpresaOperavel, segmentoDaEmpresaOperavel } from "../identidades/identidade-operavel.ts";
 import { criarEmpresaEntradaSchema } from "./empresa.ts";
 import {
+  CAPACIDADES_COM_TELA,
+  DESCRICAO_CAPACIDADE,
+  descricaoCapacidade,
+  organizarRecursos,
+  rotuloCapacidade,
   CAPACIDADES_EMPRESA,
   CAPACIDADES_SEM_TIPO,
   capacidadesNaCriacao,
@@ -113,3 +118,23 @@ describe("leitura tolerante no cliente", () => {
     assert.equal(segmentoDaEmpresaOperavel({ segmento: "servicos" }), "servicos");
   });
 });
+
+describe("recursos conforme o tipo (só apresentação)", () => {
+  it("serviços priorizam agenda e equipe; alimentação, cardápio, pedidos e entrega; ligados aparecem sempre", () => {
+    assert.deepEqual(organizarRecursos(["agenda", "equipe"], "servicos"), { principais: ["agenda", "equipe"], outros: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "retirada"] });
+    assert.ok(organizarRecursos(["agenda", "catalogo"], "servicos").principais.includes("catalogo"), "barbearia que vende produtos: o recurso ligado continua à vista");
+    assert.deepEqual(organizarRecursos(["catalogo", "pedidos", "entrega"], "alimentacao").outros, ["agenda", "equipe"]);
+    assert.deepEqual(organizarRecursos([], null).outros, [], "sem tipo: tudo à vista");
+  });
+
+  it("textos sem comida fora da alimentação; equipe não está mais 'em breve' e tem chave na tela", () => {
+    for (const capacidade of CAPACIDADES_COM_TELA) {
+      assert.ok(!/prato|sabor|card[aá]pio|comida/i.test(descricaoCapacidade(capacidade, "servicos")), capacidade);
+      assert.ok(!/card[aá]pio/i.test(rotuloCapacidade(capacidade, "servicos")), capacidade);
+    }
+    assert.equal(rotuloCapacidade("catalogo", "alimentacao"), "Produtos / cardápio");
+    assert.ok(CAPACIDADES_COM_TELA.includes("equipe"));
+    assert.ok(Object.values(DESCRICAO_CAPACIDADE).every((texto) => !/em breve/i.test(texto)));
+  });
+});
+

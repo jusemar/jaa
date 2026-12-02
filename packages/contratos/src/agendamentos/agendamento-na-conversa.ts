@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { statusAgendamentoSchema, type StatusAgendamento } from "./agendamento.ts";
+import { statusAgendamentoSchema, type Agendamento, type StatusAgendamento } from "./agendamento.ts";
 import { ROTULO_ETAPA_ATENDIMENTO, etapaAtendimentoSchema, type EtapaAtendimento } from "./atendimento.ts";
 import { formatarCentavos } from "../financeiro/regras.ts";
 
@@ -76,3 +76,87 @@ export const quandoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, 
  */
 export const papelNoCardAgendamento = (resumo: Pick<ResumoAgendamentoNaConversa, "clienteIdentidadeId" | "viaEmpresa">, identidadeAtualId: string): "cliente" | "profissional" | "empresa" =>
   resumo.clienteIdentidadeId === identidadeAtualId ? "cliente" : resumo.viaEmpresa ? "empresa" : "profissional";
+
+/* ---------- Card inteligente: o MESMO modelo de apresentação na Web e no app ---------- */
+
+const DIAS_DA_SEMANA = ["Domingo", "Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado"];
+
+/** "35 minutos", "1 hora", "1h30" — a duração por extenso no card. */
+export function duracaoPorExtenso(minutos: number): string {
+  if (minutos < 60) return `${minutos} ${minutos === 1 ? "minuto" : "minutos"}`;
+  const horas = Math.floor(minutos / 60);
+  const resto = minutos % 60;
+  if (resto === 0) return `${horas} ${horas === 1 ? "hora" : "horas"}`;
+  return `${horas}h${String(resto).padStart(2, "0")}`;
+}
+
+export type TomCardAgendamento = "confirmado" | "andamento" | "concluido" | "cancelado" | "falta";
+
+export interface ModeloCardAgendamento {
+  titulo: string;
+  tom: TomCardAgendamento;
+  servico: string;
+  // "02/12/2026" e "Quarta-feira"; "10h15" e "35 minutos".
+  data: string;
+  diaDaSemana: string;
+  hora: string;
+  duracao: string;
+  // Cancelado: data riscada (o compromisso não vale mais), sem nenhuma ação de confirmação.
+  riscado: boolean;
+  /*
+   * O VALOR, sem presumir pagamento: "Pagamento registrado" só com a conclusão que registrou o pagamento
+   * (`cobranca.situacao = "pago"`); "Total" (concluído com extra, sem registro) e "A pagar" (desconto/extra)
+   * vêm do servidor; senão é o "Valor do serviço" contratado.
+   */
+  valor: { rotulo: string; valor: string; detalhe: string | null };
+}
+
+const ROTULO_VALOR = { pago: "Pagamento registrado", a_pagar: "A pagar", total: "Total do atendimento" } as const;
+
+/** O card de agendamento, pronto para desenhar, a partir do resumo que já vem na mensagem (estado ATUAL). */
+export function modeloCardAgendamento(resumo: ResumoAgendamentoNaConversa): ModeloCardAgendamento {
+  const andamento = resumo.etapa === "chegou" || resumo.etapa === "em_atendimento";
+  const tom: TomCardAgendamento = resumo.status === "confirmado" ? (andamento ? "andamento" : "confirmado") : resumo.status === "concluido" ? "concluido" : resumo.status === "cancelado" ? "cancelado" : "falta";
+  const { cobranca } = resumo;
+  return {
+    titulo: tituloCardAgendamento(resumo.status, resumo.etapa),
+    tom,
+    servico: resumo.servicoNome,
+    data: `${resumo.data.slice(8, 10)}/${resumo.data.slice(5, 7)}/${resumo.data.slice(0, 4)}`,
+    diaDaSemana: DIAS_DA_SEMANA[new Date(`${resumo.data}T12:00:00Z`).getUTCDay()] ?? "",
+    hora: resumo.hora.replace(":", "h"),
+    duracao: duracaoPorExtenso(resumo.duracaoMinutos),
+    riscado: resumo.status === "cancelado",
+    valor: cobranca
+      ? {
+          rotulo: ROTULO_VALOR[cobranca.situacao],
+          valor: formatarCentavos(cobranca.valorCentavos),
+          detalhe: cobranca.descontoCentavos > 0 ? `Valor original ${formatarCentavos(cobranca.valorCentavos + cobranca.descontoCentavos)}, desconto de ${formatarCentavos(cobranca.descontoCentavos)}` : null,
+        }
+      : { rotulo: "Valor do serviço", valor: formatarCentavos(resumo.precoCentavos), detalhe: null },
+  };
+}
+
+export type LinhaDetalheCard = { rotulo: string; valor: string };
+
+/**
+ * "MAIS DETALHES", conforme QUEM VÊ (o detalhe vem da rota do agendamento, que já respeita o lado de cada um).
+ * Só o que o card ainda não mostra e é pertinente: cliente vê empresa e profissional; profissional vê cliente e
+ * empresa; empresa vê cliente e profissional. Observação: cliente e profissional. Nunca comissão, remuneração
+ * ou valores internos (o detalhe nem é lido para isso).
+ */
+export function detalhesDoCardAgendamento(agendamento: Pick<Agendamento, "profissional" | "cliente" | "clienteExterno" | "empresa" | "observacao">, papel: "cliente" | "profissional" | "empresa", contraparte?: string): LinhaDetalheCard[] {
+  const cliente = agendamento.clienteExterno?.nome ?? agendamento.cliente.nomeExibicao;
+  const empresa = agendamento.empresa?.nomeExibicao ?? null;
+  // Sem empresa, o profissional É o prestador (agenda própria); com empresa e o mesmo nome, é a agenda da empresa.
+  const profissional = empresa && agendamento.profissional.nomeExibicao !== empresa ? agendamento.profissional.nomeExibicao : !empresa ? agendamento.profissional.nomeExibicao : null;
+  const linhas: (LinhaDetalheCard | null)[] =
+    papel === "cliente"
+      ? [empresa ? { rotulo: "Empresa", valor: empresa } : null, profissional ? { rotulo: "Profissional", valor: profissional } : null]
+      : papel === "profissional"
+        ? [{ rotulo: "Cliente", valor: cliente }, empresa ? { rotulo: "Empresa", valor: empresa } : null]
+        : [{ rotulo: "Cliente", valor: cliente }, profissional ? { rotulo: "Profissional", valor: profissional } : null];
+  const observacao = papel !== "empresa" && agendamento.observacao?.trim() ? { rotulo: "Observação", valor: agendamento.observacao.trim() } : null;
+  // A contraparte já está no cabeçalho do card: não se repete nos detalhes.
+  return [...linhas, observacao].filter((linha): linha is LinhaDetalheCard => linha !== null && !(linha.rotulo !== "Observação" && linha.valor === contraparte));
+}

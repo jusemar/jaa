@@ -32,6 +32,35 @@ export function normalizarSlugEmpresa(valor: string): string {
   return valor.trim().toLowerCase();
 }
 
+/*
+ * ENDEREÇO PÚBLICO DA EMPRESA = o LINK DO JAA (`<site>/@usuario`), que já funciona para pessoas e empresas.
+ * A rota `/loja/<slug>` NÃO existe (loja pública é etapa futura): o slug continua guardado, único no banco,
+ * mas quem cria não precisa inventá-lo — o servidor o DERIVA do @usuario (`slugsCandidatosDoNomeUsuario`)
+ * e, se já estiver em uso por outra empresa, tenta as variações seguintes. Clientes antigos que ainda
+ * enviam o slug continuam funcionando.
+ */
+export function slugsCandidatosDoNomeUsuario(nomeUsuario: string, quantidade = 10): string[] {
+  const base = nomeUsuario
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const raiz = base.length >= SLUG_EMPRESA_TAMANHO_MINIMO ? base.slice(0, SLUG_EMPRESA_TAMANHO_MAXIMO - 3) : `empresa-${base || "jaa"}`;
+  const candidatos = [raiz, ...Array.from({ length: quantidade - 1 }, (_, indice) => `${raiz}-${indice + 2}`)];
+  return candidatos.filter((candidato) => slugEmpresaSchema.safeParse(candidato).success);
+}
+
+// Situação de um @usuario escolhido para a empresa (só para orientar quem cria; o servidor confere de novo).
+export const situacaoNomeUsuarioEmpresaSchema = z.enum(["disponivel", "em-uso", "invalido"]);
+export type SituacaoNomeUsuarioEmpresa = z.infer<typeof situacaoNomeUsuarioEmpresaSchema>;
+export const disponibilidadeNomeUsuarioEmpresaSchema = z.object({
+  nomeUsuario: z.string(),
+  situacao: situacaoNomeUsuarioEmpresaSchema,
+  // Motivo legível quando não está disponível.
+  mensagem: z.string().nullable(),
+});
+export type DisponibilidadeNomeUsuarioEmpresa = z.infer<typeof disponibilidadeNomeUsuarioEmpresaSchema>;
+
 export const slugEmpresaSchema = z
   .string()
   .transform(normalizarSlugEmpresa)
@@ -61,7 +90,8 @@ export const criarEmpresaEntradaSchema = z.object({
   nome: nomeEmpresaSchema,
   // @usuario da identidade empresarial: mesmo espaço único dos @usuario pessoais.
   nomeUsuario: nomeUsuarioSchema,
-  slug: slugEmpresaSchema,
+  // Opcional: sem ele, o servidor deriva do @usuario (o endereço público de verdade é o Link do Jaa).
+  slug: slugEmpresaSchema.optional(),
   /*
    * TIPO (opcional só por compatibilidade: o app 0.7.0 cria sem tipo e recebe `CAPACIDADES_SEM_TIPO`).
    * "Outro" exige `tipoDescricao` (conferido no servidor, que conhece o tipo). `capacidadesExtras` = o

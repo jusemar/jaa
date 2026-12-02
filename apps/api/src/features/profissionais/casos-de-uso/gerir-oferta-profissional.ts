@@ -43,6 +43,10 @@ const RESTRICAO_NOME_REPETIDO = "servicos_oferecidos_nome_por_atividade_unico";
 const RESTRICAO_PALAVRA_REPETIDA = "palavras_chave_perfil_unica";
 // FKs RESTRICT dos agendamentos para o serviço reservado: pelo perfil (quando há) e pela agenda (sempre).
 export const RESTRICOES_SERVICO_COM_AGENDAMENTO: ReadonlySet<string | null | undefined> = new Set(["agendamentos_servico_do_perfil_fk", "agendamentos_servico_da_agenda_fk"]);
+// Também com RESTRICT: o serviço numa PROPOSTA de vínculo (condições versionadas, nunca apagadas) ou numa entrada
+// da FILA DE ESPERA. Sem tratar, a exclusão terminava em erro 500; o caminho continua sendo desativar. O nome
+// da fila é o que o PostgreSQL guardou (truncado em 63 caracteres).
+export const RESTRICOES_SERVICO_EM_USO: ReadonlySet<string | null | undefined> = new Set(["servicos_proposta_vinculo_servico_fk", "entradas_fila_espera_servico_oferecido_id_servicos_oferecidos_i"]);
 
 function invalido(erro: { issues: Array<{ message: string }> }): DadosInvalidos {
   return { tipo: "dados-invalidos", mensagem: erro.issues[0]?.message ?? "Dados inválidos." };
@@ -122,7 +126,7 @@ export async function excluirServicoOferecido(
   servicoPerfilId: string,
   servicoOferecidoId: string,
   via: Via = "perfil",
-): Promise<{ tipo: "excluido" } | SemDonoDaAtividade | SemAtividade | SemServicoOferecido | { tipo: "servico-com-agendamentos" }> {
+): Promise<{ tipo: "excluido" } | SemDonoDaAtividade | SemAtividade | SemServicoOferecido | { tipo: "servico-com-agendamentos" } | { tipo: "servico-em-uso" }> {
   try {
     return await banco.transaction(async (transacao) => {
       const atividade = await atividadeDoDono(transacao, identidadeId, servicoPerfilId, via);
@@ -130,7 +134,9 @@ export async function excluirServicoOferecido(
       return (await removerServicoOferecido(transacao, servicoPerfilId, servicoOferecidoId)) ? { tipo: "excluido" } : { tipo: "servico-oferecido-nao-encontrado" };
     });
   } catch (erro) {
-    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricaoViolada(erro, "23001"))) return { tipo: "servico-com-agendamentos" };
+    const restricao = restricaoViolada(erro, "23001");
+    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricao)) return { tipo: "servico-com-agendamentos" };
+    if (RESTRICOES_SERVICO_EM_USO.has(restricao)) return { tipo: "servico-em-uso" };
     throw erro;
   }
 }

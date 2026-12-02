@@ -10,21 +10,25 @@ import {
   detalheVinculoSchema,
   financeiroDoAgendamentoSchema,
   formatarCentavos,
+  MOTIVO_PADRAO_AJUSTE,
   lancamentoFinanceiroSchema,
   linkDemonstrativoSchema,
+  pendenciasPagaveisSchema,
   listaLancamentosSchema,
   listaPedidosCorrecaoSchema,
   pedidoCorrecaoSchema,
   resumoAgendamentoNaConversaSchema,
   respostaAgendaDaIdentidadeSchema,
   somarDias,
+  textoNotificacaoVinculo,
+  dadosNotificacaoVinculoSchema,
   type CondicoesFinanceiras,
   type DemonstrativoFinanceiro,
   type DetalheVinculo,
   type LancamentoFinanceiro,
   type RegraComissao,
 } from "@jaa/contratos";
-import { eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { cancelarAgendamento, encerrarAgendamento, type Lado } from "../src/features/agendamentos/casos-de-uso/gerir-agendamento.js";
 import { adicionarServicoExtra, iniciarAtendimento, registrarChegada, responderServicoExtra, trocarProfissional } from "../src/features/atendimentos/casos-de-uso/operar-atendimento.js";
 import { registrarAcerto, type ContextoFinanceiro } from "../src/features/financeiro/casos-de-uso/conta-do-vinculo.js";
@@ -110,7 +114,21 @@ const SERVICOS_JOAO = () => [
 ];
 
 /** Uma condição nova entra pelo mecanismo de sempre: a empresa propõe, o João aceita. */
+/*
+ * Condição ANTIGA "o profissional recebe do cliente": desde 2026-11-29 nenhuma proposta NOVA pode trazê-la (o servidor
+ * recusa), mas vínculos que já a aceitaram continuam valendo. Para seguir testando esses vínculos, a versão é aceita
+ * pela API e regravada no banco DESCARTÁVEL como era antes da regra (triggers suspensos só nesta transação).
+ */
+async function tornarCondicaoAntiga(propostaId: string) {
+  await ctx.banco.transaction(async (transacao) => {
+    await transacao.execute(sql`set local session_replication_role = replica`);
+    await transacao.execute(sql`update condicoes_financeiras_proposta set recebedor = 'profissional' where proposta_id = ${propostaId}`);
+  });
+}
+
 async function combinar(financeiro: CondicoesFinanceiras | undefined, excecoes: Partial<Record<"corte" | "barba" | "quimica", RegraComissao>> = {}) {
+  const antiga = financeiro?.recebedor === "profissional";
+  if (financeiro && antiga) financeiro = { ...financeiro, recebedor: "empresa" };
   const servicos = SERVICOS_JOAO().map((servico) => {
     const nome = servico.servicoId === ids.corte ? "corte" : servico.servicoId === ids.barba ? "barba" : "quimica";
     const comissao = excecoes[nome];
@@ -120,6 +138,7 @@ async function combinar(financeiro: CondicoesFinanceiras | undefined, excecoes: 
     await ok(dora, "POST", `/empresas/${empresa.a.id}/equipe/vinculos/${ids.vinculoJoao}/propostas`, { emRespostaA: null, modelo: "empresa", servicos, periodos: TERCA, ...(financeiro ? { financeiro } : {}) }),
   );
   const aceito = detalheVinculoSchema.parse(await ok(joao, "POST", `/vinculos/${ids.vinculoJoao}/aceitar`, { propostaId: proposta.vinculo.pendente?.id }));
+  if (antiga && aceito.vinculo.vigente) await tornarCondicaoAntiga(aceito.vinculo.vigente.id);
   const oferta = (id: string) => aceito.vinculo.vigente?.servicos.find((servico) => servico.servicoId === id)?.id ?? "";
   ofertasJoao = { corte: oferta(ids.corte), barba: oferta(ids.barba), quimica: oferta(ids.quimica) };
   return aceito;
@@ -498,7 +517,7 @@ describe("acertos, ajustes e estornos", () => {
     assert.equal(contaDo(await demonstrativoEmpresa(), ids.vinculoJoao).saldoTotal.aPagarCentavos, 50);
   });
   it("23. acerto total zera; depois não há o que acertar", async () => {
-    assert.equal((await acertar("profissional", acerto(50, { forma: "dinheiro", observacao: "Em mãos" }))).status, 201);
+    assert.equal((await acertar("empresa", acerto(50, { forma: "dinheiro", observacao: "Em mãos" }))).status, 201);
     assert.equal(await saldoJoao(), 0);
     assert.equal((await acertar("empresa", acerto(1))).corpo.codigo, "SEM_SALDO_PENDENTE");
   });
@@ -515,14 +534,16 @@ describe("acertos, ajustes e estornos", () => {
     await combinar(condicoes(VINTE, { recebedor: "profissional" }));
     await atendimentoConcluido("pix");
     assert.equal(await saldoJoao(), -2000);
-    const lancamento = lancamentoFinanceiroSchema.parse((await acertar("profissional", acerto(2000))).corpo);
-    assert.equal(lancamento.pagador, "profissional");
+    // Só a empresa registra; quem pagou continua sendo quem devia.
+    assert.equal((await acertar("profissional", acerto(2000))).status, 403);
+    const lancamento = lancamentoFinanceiroSchema.parse((await acertar("empresa", acerto(2000))).corpo);
+    assert.deepEqual([lancamento.pagador, lancamento.autor], ["profissional", "empresa"]);
     assert.equal(await saldoJoao(), 0);
     await combinar(condicoes(VINTE));
   });
-  it("22. ajuste: motivo obrigatório, autoria registrada e só a favor do OUTRO lado", async () => {
-    const semMotivo = await chamar(dora, "POST", `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}/ajustes`, { idCliente: randomUUID(), valorCentavos: 100, aFavorDe: "profissional" });
-    assert.equal(semMotivo.status, 400);
+  it("22. ajuste: motivo curto recusado (em branco vira o padrão), autoria registrada e só a favor do OUTRO lado", async () => {
+    const motivoCurto = await chamar(dora, "POST", `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}/ajustes`, { idCliente: randomUUID(), valorCentavos: 100, aFavorDe: "profissional", motivo: "ok" });
+    assert.equal(motivoCurto.status, 400);
     const aMeuFavor = await chamar(dora, "POST", `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}/ajustes`, { idCliente: randomUUID(), valorCentavos: 100, aFavorDe: "empresa", motivo: "Quero pagar menos" });
     assert.equal(aMeuFavor.corpo.codigo, "AJUSTE_NAO_PERMITIDO", "ninguém apaga a própria dívida sozinho");
     const antes = await saldoJoao();
@@ -540,10 +561,9 @@ describe("acertos, ajustes e estornos", () => {
     assert.equal(await saldoJoao(), antes - 2000);
     const original = (await lancamentosJoao()).find((item: LancamentoFinanceiro) => item.tipo === "atendimento" && item.valorCentavos === 2000 && item.estornadoCentavos === 0);
     assert.ok(original);
-    assert.equal(original.podeEstornar, false, "para o João, reduziria a dívida dele");
+    assert.deepEqual([original.podeEstornar, original.podePedirEstorno], [false, false], "o profissional só acompanha");
     const doJoao = await chamar(joao, "POST", `/financeiro/vinculos/${ids.vinculoJoao}/lancamentos/${original.id}/estorno`, { idCliente: randomUUID(), motivo: "Não devo" });
-    assert.equal(doJoao.corpo.codigo, "AJUSTE_NAO_PERMITIDO");
-    assert.equal(original.podePedirEstorno, true, "mas ele pode pedir o aceite da empresa");
+    assert.deepEqual([doJoao.status, doJoao.corpo.codigo], [403, "IDENTIDADE_NAO_AUTORIZADA"]);
     const semMotivo = await chamar(dora, "POST", `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}/lancamentos/${original.id}/estorno`, { idCliente: randomUUID() });
     assert.equal(semMotivo.status, 400);
     const estorno = lancamentoFinanceiroSchema.parse(await ok(dora, "POST", `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}/lancamentos/${original.id}/estorno`, { idCliente: randomUUID(), motivo: "Atendimento refeito sem custo" }));
@@ -557,15 +577,14 @@ describe("acertos, ajustes e estornos", () => {
     assert.equal((await chamar(dora, "POST", `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}/lancamentos/${estorno.id}/estorno`, { idCliente: randomUUID(), motivo: "Estorno do estorno" })).corpo.codigo, "ESTORNO_INVALIDO");
     await combinar(condicoes(VINTE));
   });
-  it("estorno parcial e contestar um acerto do outro lado", async () => {
+  it("o profissional não contesta nem estorna um pagamento: só acompanha (403, nada muda)", async () => {
     await atendimentoConcluido("pix");
     const saldo = await saldoJoao();
-    const acertoFalso = lancamentoFinanceiroSchema.parse((await acertar("empresa", acerto(saldo))).corpo);
+    const pagamento = lancamentoFinanceiroSchema.parse((await acertar("empresa", acerto(saldo))).corpo);
     assert.equal(await saldoJoao(), 0);
-    const parcial = lancamentoFinanceiroSchema.parse(await ok(joao, "POST", `/financeiro/vinculos/${ids.vinculoJoao}/lancamentos/${acertoFalso.id}/estorno`, { idCliente: randomUUID(), valorCentavos: 1000, motivo: "Recebi menos" }));
-    assert.equal(parcial.valorCentavos, 1000);
-    assert.equal(await saldoJoao(), 1000);
-    await acertar("empresa", acerto(1000));
+    const tentativa = await chamar(joao, "POST", `/financeiro/vinculos/${ids.vinculoJoao}/lancamentos/${pagamento.id}/estorno`, { idCliente: randomUUID(), valorCentavos: 1000, motivo: "Recebi menos" });
+    assert.equal(tentativa.status, 403);
+    assert.equal(await saldoJoao(), 0);
   });
   it("o banco recusa estorno que passa do original, mesmo por fora da regra", async () => {
     const [qualquer] = await ctx.banco.select().from(lancamentosFinanceiros).where(eq(lancamentosFinanceiros.tipo, "ajuste"));
@@ -582,65 +601,34 @@ describe("correção com concordância das partes", () => {
   const empresaVinculo = () => `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}`;
   const joaoVinculo = () => `/financeiro/vinculos/${ids.vinculoJoao}`;
 
-  it("quem quer reduzir a própria dívida pede; nada muda até o OUTRO lado aceitar", async () => {
+  it("a empresa pede; o profissional só acompanha: não aceita, não recusa, não retira nem pede (403); nada muda", async () => {
     await atendimentoConcluido("pix");
     const antes = await saldoJoao();
     assert.ok(antes > 500);
-    const pedido = pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 500, motivo: "Valor lançado a maior" }));
-    assert.equal(pedido.situacao, "pendente");
-    assert.equal(pedido.por, "empresa");
+    const pedido = pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 500, motivo: "Lançado a maior" }));
+    assert.deepEqual([pedido.situacao, pedido.por, pedido.podeRetirar], ["pendente", "empresa", true]);
     assert.equal(await saldoJoao(), antes, "pendente não mexe na conta");
     const avisos = await ctx.banco.select().from(notificacoes).where(eq(notificacoes.chave, `correcao:${pedido.id}:pedida`));
-    assert.equal(avisos[0]?.identidadeId, joao.identidadeId);
-    assert.equal(pedido.podeRetirar, true);
+    assert.equal(avisos[0]?.identidadeId, joao.identidadeId, "o profissional é avisado");
     assert.equal((await chamar(dora, "POST", `${empresaVinculo()}/pedidos-correcao/${pedido.id}/aceitar`)).corpo.codigo, "PEDIDO_CORRECAO_INVALIDO", "autoaprovação é recusada");
     assert.equal((await chamar(edu, "POST", `/empresas/${empresa.b.id}/financeiro/vinculos/${ids.vinculoJoao}/pedidos-correcao/${pedido.id}/aceitar`)).status, 404, "outra empresa não responde");
-    assert.equal((await chamar(bia, "POST", `/financeiro/vinculos/${ids.vinculoJoao}/pedidos-correcao/${pedido.id}/aceitar`)).status, 404, "outro profissional não responde");
-    const vistos = listaPedidosCorrecaoSchema.parse(await ok(joao, "GET", "/financeiro/pedidos-correcao")).itens;
-    assert.equal(vistos.find((item) => item.id === pedido.id)?.podeResponder, true);
-    const aceito = pedidoCorrecaoSchema.parse(await ok(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${pedido.id}/aceitar`));
-    assert.equal(aceito.situacao, "aceito");
-    assert.equal(await saldoJoao(), antes - 500, "aceito, vira lançamento compensatório");
-    // Repetir o aceite não duplica.
-    await ok(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${pedido.id}/aceitar`);
-    assert.equal(await saldoJoao(), antes - 500);
-    const lancamento = (await lancamentosJoao(`${ampla()}&tipo=ajuste`)).find((item) => item.tipo === "ajuste" && item.motivo === "Valor lançado a maior");
-    assert.equal(lancamento?.autor, "empresa");
-    assert.equal(lancamento?.aceitoPor, "profissional");
-    assert.ok(lancamento?.aceitoEm);
+    const visto = listaPedidosCorrecaoSchema.parse(await ok(joao, "GET", "/financeiro/pedidos-correcao")).itens.find((item) => item.id === pedido.id);
+    assert.deepEqual([visto?.podeResponder, visto?.podeRetirar], [false, false]);
+    for (const acao of ["aceitar", "recusar", "retirar"]) assert.equal((await chamar(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${pedido.id}/${acao}`)).status, 403, acao);
+    assert.equal((await chamar(joao, "POST", `${joaoVinculo()}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 100, motivo: "Quero pedir" })).status, 403);
+    assert.equal(await saldoJoao(), antes);
+    assert.equal(pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao/${pedido.id}/retirar`)).situacao, "retirado");
   });
 
-  it("recusar e retirar não mexem na conta; retry do pedido não duplica", async () => {
+  it("retry do pedido não duplica; outro conteúdo com o mesmo id é recusado", async () => {
     const antes = await saldoJoao();
-    const idCliente = randomUUID();
-    const corpo = { tipo: "ajuste", idCliente, valorCentavos: 100, motivo: "Tentativa de correção" };
+    const corpo = { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 100, motivo: "Tentativa de ajuste" };
     const [a, b] = await Promise.all([chamar(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, corpo), chamar(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, corpo)]);
     assert.deepEqual([a.status, b.status].sort(), [200, 201]);
     assert.equal(a.corpo.id, b.corpo.id);
     assert.equal((await chamar(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { ...corpo, valorCentavos: 200 })).corpo.codigo, "ID_CLIENTE_REUTILIZADO");
-    const recusado = pedidoCorrecaoSchema.parse(await ok(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${a.corpo.id}/recusar`));
-    assert.equal(recusado.situacao, "recusado");
-    assert.equal((await chamar(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${a.corpo.id}/aceitar`)).corpo.codigo, "PEDIDO_CORRECAO_INVALIDO", "resposta é uma só");
-    const outro = pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { ...corpo, idCliente: randomUUID() }));
-    assert.equal((await chamar(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${outro.id}/retirar`)).corpo.codigo, "PEDIDO_CORRECAO_INVALIDO", "só quem pediu retira");
-    assert.equal(pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao/${outro.id}/retirar`)).situacao, "retirado");
+    assert.equal(pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao/${a.corpo.id}/retirar`)).situacao, "retirado");
     assert.equal(await saldoJoao(), antes);
-  });
-
-  it("corrigir um atendimento lançado a maior: a empresa pede o estorno, o profissional aceita, o original fica", async () => {
-    await atendimentoConcluido("pix");
-    const antes = await saldoJoao();
-    const original = (await listaLancamentosEmpresa()).find((item) => item.tipo === "atendimento" && item.valorCentavos === 8000 && item.estornadoCentavos === 0);
-    assert.ok(original);
-    assert.equal(original.podeEstornar, false);
-    assert.equal(original.podePedirEstorno, true);
-    const pedido = pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { tipo: "estorno", idCliente: randomUUID(), originalId: original.id, valorCentavos: 3000, motivo: "Serviço cobrado a maior" }));
-    assert.equal((await chamar(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { tipo: "estorno", idCliente: randomUUID(), originalId: original.id, motivo: "Outro pedido igual" })).corpo.codigo, "PEDIDO_CORRECAO_INVALIDO", "um em aberto por lançamento");
-    await ok(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${pedido.id}/aceitar`);
-    assert.equal(await saldoJoao(), antes - 3000);
-    const relido = (await listaLancamentosEmpresa()).find((item) => item.id === original.id);
-    assert.equal(relido?.valorCentavos, 8000, "o original continua igual");
-    assert.equal(relido?.estornadoCentavos, 3000);
   });
 
   it("furo fechado: quem deu um crédito não o desfaz sozinho, e o banco recusa mesmo por fora da regra", async () => {
@@ -658,31 +646,104 @@ describe("correção com concordância das partes", () => {
     await acertar("empresa", acerto(await saldoJoao()));
   });
 
-  it("acerto por engano: contestar o do outro é direto; desfazer o próprio que favorece pede aceite", async () => {
-    await atendimentoConcluido("pix");
-    const saldo = await saldoJoao();
-    const doRecebedor = lancamentoFinanceiroSchema.parse((await acertar("profissional", acerto(saldo))).corpo);
-    assert.equal(doRecebedor.podeEstornar, false, "o João disse que recebeu; desfazer aumenta o que ele tem a receber");
-    assert.equal(doRecebedor.podePedirEstorno, true);
-    const naEmpresa = (await listaLancamentosEmpresa("acerto")).find((item) => item.id === doRecebedor.id);
-    assert.equal(naEmpresa?.podeEstornar, true, "quem paga pode reconhecer que não pagou");
-    const pedido = pedidoCorrecaoSchema.parse(await ok(joao, "POST", `${joaoVinculo()}/pedidos-correcao`, { tipo: "estorno", idCliente: randomUUID(), originalId: doRecebedor.id, motivo: "Registrei antes de receber" }));
-    await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao/${pedido.id}/aceitar`);
-    assert.equal(await saldoJoao(), saldo);
-    await acertar("empresa", acerto(saldo));
-  });
-
   it("o banco recusa alterar ou apagar um pedido já respondido", async () => {
     const pedido = pedidoCorrecaoSchema.parse(await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 100, motivo: "Para testar o banco" }));
-    await ok(joao, "POST", `${joaoVinculo()}/pedidos-correcao/${pedido.id}/recusar`);
+    await ok(dora, "POST", `${empresaVinculo()}/pedidos-correcao/${pedido.id}/retirar`);
     await recusadoPeloBanco(ctx.banco.update(pedidosCorrecaoFinanceira).set({ situacao: "aceito" }).where(eq(pedidosCorrecaoFinanceira.id, pedido.id)), /só recebe a resposta/);
     await recusadoPeloBanco(ctx.banco.delete(pedidosCorrecaoFinanceira).where(eq(pedidosCorrecaoFinanceira.id, pedido.id)), /não é apagado/);
   });
 
   it("a empresa B não alcança o vínculo da empresa A; cliente não tem rota", async () => {
     assert.equal((await chamar(edu, "POST", `/empresas/${empresa.b.id}/financeiro/vinculos/${ids.vinculoJoao}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 1, motivo: "Tentativa" })).status, 404);
-    assert.equal((await chamar(lia, "POST", `/financeiro/vinculos/${ids.vinculoJoao}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 1, motivo: "Tentativa" })).status, 404);
+    assert.equal((await chamar(lia, "POST", `/financeiro/vinculos/${ids.vinculoJoao}/pedidos-correcao`, { tipo: "ajuste", idCliente: randomUUID(), valorCentavos: 1, motivo: "Tentativa" })).status, 403, "comando de profissional: 403 igual para qualquer vínculo");
     assert.deepEqual(listaPedidosCorrecaoSchema.parse(await ok(lia, "GET", "/financeiro/pedidos-correcao")).itens, []);
+  });
+});
+
+describe("ajuste de remuneração da conta: pagamento por fora, sem escolher atendimento, sem dívida nova", () => {
+  const acerto = (valorCentavos: number) => ({ idCliente: randomUUID(), valorCentavos, data: hoje(), forma: "pix" });
+  const empresaVinculo = () => `/empresas/${empresa.a.id}/financeiro/vinculos/${ids.vinculoJoao}`;
+  const ajustar = (corpo: Record<string, unknown>, pessoa: Pessoa = dora) => chamar(pessoa, "POST", `${pessoa === dora ? empresaVinculo() : `/financeiro/vinculos/${ids.vinculoJoao}`}/ajuste-remuneracao`, { idCliente: randomUUID(), ...corpo });
+  const pagavelEmpresa = async () => pendenciasPagaveisSchema.parse(await ok(dora, "GET", `/empresas/${empresa.a.id}/financeiro/pendencias`)).itens.find((item) => item.vinculoId === ids.vinculoJoao);
+  const totaisEmpresa = async () => contaDo(await demonstrativoEmpresa(), ids.vinculoJoao);
+  const totaisDoJoao = async () => contaDo(await demonstrativoJoao(), ids.vinculoJoao);
+
+  before(async () => {
+    // Conta zerada, um corte de R$ 100 recebido pela empresa (R$ 80 do João, R$ 20 de comissão) e pago ao João.
+    const saldo = await saldoJoao();
+    if (saldo !== 0) await acertar("empresa", acerto(Math.abs(saldo)));
+    await atendimentoConcluido("pix");
+    await acertar("empresa", acerto(await saldoJoao()));
+    assert.equal(await saldoJoao(), 0);
+    const [empresaT, joaoT] = [await totaisEmpresa(), await totaisDoJoao()];
+    assert.ok(empresaT.comissaoCentavos > 0 && joaoT.acertadoCentavos > 0);
+  });
+
+  it("cenário aprovado: pagou mais 10 por fora → comissão −10, remuneração +10, pago +10, nada a pagar, um lançamento novo", async () => {
+    const [antesEmpresa, antesJoao] = [await totaisEmpresa(), await totaisDoJoao()];
+    const doVinculo = () => ctx.banco.select().from(lancamentosFinanceiros).where(eq(lancamentosFinanceiros.vinculoId, ids.vinculoJoao)).orderBy(asc(lancamentosFinanceiros.id));
+    const lancamentosAntes = await doVinculo();
+    const resposta = await ajustar({ valorCentavos: 1000, sentido: "aumentar" });
+    assert.equal(resposta.status, 201, JSON.stringify(resposta.corpo));
+    const ajuste = lancamentoFinanceiroSchema.parse(resposta.corpo);
+    assert.deepEqual([ajuste.tipo, ajuste.valorCentavos, ajuste.efeitoParaMimCentavos, ajuste.pagador, ajuste.aFavorDe, ajuste.originalId, ajuste.atendimento, ajuste.motivo, ajuste.autor], ["ajuste", 1000, 0, "empresa", "profissional", null, null, MOTIVO_PADRAO_AJUSTE, "empresa"]);
+    assert.equal(await saldoJoao(), 0, "pagamento e obrigação andam juntos");
+    const [depoisEmpresa, depoisJoao] = [await totaisEmpresa(), await totaisDoJoao()];
+    assert.equal(depoisEmpresa.comissaoCentavos, antesEmpresa.comissaoCentavos - 1000);
+    assert.equal(depoisEmpresa.acertadoCentavos, antesEmpresa.acertadoCentavos + 1000);
+    assert.equal(depoisJoao.liquidoProfissionalCentavos, antesJoao.liquidoProfissionalCentavos + 1000);
+    assert.equal(depoisJoao.acertadoCentavos, antesJoao.acertadoCentavos + 1000);
+    assert.equal(depoisEmpresa.recebidoEmpresaCentavos, antesEmpresa.recebidoEmpresaCentavos, "o recebido do cliente não muda");
+    assert.deepEqual([depoisEmpresa.saldoTotal, depoisEmpresa.ajustesCentavos], [{ aReceberCentavos: 0, aPagarCentavos: 0 }, antesEmpresa.ajustesCentavos]);
+    assert.deepEqual(await pagavelEmpresa(), { vinculoId: ids.vinculoJoao, aPagarCentavos: 0, aReceberCentavos: 0 }, "nenhum 'Pagar'");
+    const lancamentosDepois = await doVinculo();
+    assert.deepEqual(lancamentosDepois.map((item) => item.id), [...lancamentosAntes.map((item) => item.id), ajuste.id], "um lançamento novo");
+    assert.deepEqual(lancamentosDepois.slice(0, -1), lancamentosAntes, "os anteriores não mudam");
+    assert.equal((await lancamentosJoao(`${ampla()}&tipo=acerto`)).filter((item) => item.id === ajuste.id).length, 1, "no filtro de pagamentos");
+    const [aviso] = await ctx.banco.select().from(notificacoes).where(eq(notificacoes.chave, `lancamento:${ajuste.id}`));
+    assert.equal(aviso?.identidadeId, joao.identidadeId, "o João é avisado, sem precisar confirmar");
+  });
+
+  it("devolução de R$ 5: comissão +5, remuneração −5, pago −5, nada a pagar; +5 para a empresa, −5 para o profissional", async () => {
+    const [antesEmpresa, antesJoao] = [await totaisEmpresa(), await totaisDoJoao()];
+    const devolucao = lancamentoFinanceiroSchema.parse((await ajustar({ valorCentavos: 500, sentido: "reduzir", motivo: "Devolveu em dinheiro" })).corpo);
+    assert.deepEqual([devolucao.pagador, devolucao.aFavorDe, devolucao.motivo], ["profissional", "empresa", "Devolveu em dinheiro"]);
+    const [depoisEmpresa, depoisJoao] = [await totaisEmpresa(), await totaisDoJoao()];
+    assert.deepEqual([depoisEmpresa.comissaoCentavos, depoisEmpresa.acertadoCentavos, depoisEmpresa.recebidoEmpresaCentavos], [antesEmpresa.comissaoCentavos + 500, antesEmpresa.acertadoCentavos - 500, antesEmpresa.recebidoEmpresaCentavos]);
+    assert.deepEqual([depoisJoao.liquidoProfissionalCentavos, depoisJoao.acertadoCentavos], [antesJoao.liquidoProfissionalCentavos - 500, antesJoao.acertadoCentavos - 500]);
+    assert.equal(await saldoJoao(), 0);
+  });
+
+  it("limites acumulados: aumentar até a comissão da conta, reduzir até o que o profissional recebeu; valor inválido é recusado", async () => {
+    for (const valorCentavos of [0, -100, 10.5]) assert.equal((await ajustar({ valorCentavos, sentido: "aumentar" })).status, 400, String(valorCentavos));
+    // Tetos por cima (a conta do João acumula atendimentos de outros testes, alguns recebidos por ele): passar deles
+    // sempre passa do limite real, que só conta os atendimentos recebidos pela empresa.
+    const conta = await totaisEmpresa();
+    const disponivelAumentar = conta.comissaoCentavos;
+    const disponivelReduzir = Math.min(conta.liquidoProfissionalCentavos, conta.acertadoCentavos);
+    const acima = await ajustar({ valorCentavos: disponivelAumentar + 1, sentido: "aumentar" });
+    assert.deepEqual([acima.status, acima.corpo.codigo], [409, "AJUSTE_NAO_PERMITIDO"], JSON.stringify(acima.corpo));
+    assert.match(String(acima.corpo.mensagem), /limite da conta com João/);
+    assert.equal((await ajustar({ valorCentavos: disponivelReduzir + 1, sentido: "reduzir" })).status, 409);
+    assert.equal(await saldoJoao(), 0);
+  });
+
+  it("só a empresa registra: o profissional recebe 403; motivo até 100; repetir não duplica", async () => {
+    const doJoao = await ajustar({ valorCentavos: 100, sentido: "reduzir" }, joao);
+    assert.deepEqual([doJoao.status, doJoao.corpo.codigo], [403, "IDENTIDADE_NAO_AUTORIZADA"]);
+    assert.equal((await chamar(edu, "POST", `/empresas/${empresa.b.id}/financeiro/vinculos/${ids.vinculoJoao}/ajuste-remuneracao`, { idCliente: randomUUID(), valorCentavos: 100, sentido: "aumentar" })).status, 404);
+    assert.equal((await ajustar({ valorCentavos: 100, sentido: "aumentar", motivo: "x".repeat(101) })).status, 400);
+    const corpo = { idCliente: randomUUID(), valorCentavos: 100, sentido: "aumentar", motivo: "x".repeat(100) };
+    const [a, b] = await Promise.all([ajustar(corpo), ajustar(corpo)]);
+    assert.deepEqual([a.status, b.status].sort(), [200, 201]);
+    assert.equal(a.corpo.id, b.corpo.id);
+    assert.equal((await ajustar({ ...corpo, valorCentavos: 200 })).corpo.codigo, "ID_CLIENTE_REUTILIZADO");
+  });
+
+  it("o banco recusa ajuste de remuneração da conta fora do limite acumulado", async () => {
+    const base = { vinculoId: ids.vinculoJoao, tipo: "ajuste" as const, efeitoCentavos: 0, referencia: hoje(), motivo: "Por fora", autorLado: "empresa" as const, autorIdentidadeId: empresa.a.identidadeId };
+    const { comissaoCentavos } = await totaisEmpresa();
+    await recusadoPeloBanco(ctx.banco.insert(lancamentosFinanceiros).values({ ...base, idCliente: randomUUID(), ajusteRemuneracaoCentavos: comissaoCentavos + 1 }), /fora do limite da conta/);
   });
 });
 
@@ -728,7 +789,7 @@ describe("privacidade", () => {
     const consulta = `vinculoId=${ids.vinculoBia}&${ampla()}`;
     assert.equal((await chamar(joao, "GET", `/financeiro/demonstrativo?${consulta}`)).status, 404);
     assert.equal((await chamar(joao, "GET", `/financeiro/lancamentos?${consulta}`)).corpo.itens !== undefined && listaLancamentosSchema.parse((await chamar(joao, "GET", `/financeiro/lancamentos?${consulta}`)).corpo).itens.length, 0);
-    assert.equal((await chamar(joao, "POST", `/financeiro/vinculos/${ids.vinculoBia}/acertos`, { idCliente: randomUUID(), valorCentavos: 1, data: hoje(), forma: "pix" })).status, 404);
+    assert.equal((await chamar(joao, "POST", `/financeiro/vinculos/${ids.vinculoBia}/acertos`, { idCliente: randomUUID(), valorCentavos: 1, data: hoje(), forma: "pix" })).status, 403, "o profissional não registra, em vínculo nenhum");
     const doSalao = demonstrativoFinanceiroSchema.parse(await ok(edu, "GET", `/empresas/${empresa.b.id}/financeiro/demonstrativo?${ampla()}`));
     assert.deepEqual(doSalao.vinculos.map((conta) => conta.vinculoId), [ids.vinculoJoaoB], "o Salão não vê a conta do João na Barbearia");
     assert.equal((await chamar(edu, "GET", `/empresas/${empresa.a.id}/financeiro/demonstrativo`)).status, 404);
@@ -832,10 +893,13 @@ describe("demonstrativo e PDF", () => {
     const texto = resposta.rawPayload.toString("latin1");
     assert.ok(texto.startsWith("%PDF-1.4"));
     assert.ok(texto.trimEnd().endsWith("%%EOF"));
-    for (const valor of [tela.totais.brutoCentavos, tela.totais.descontosCentavos, tela.totais.comissaoCentavos, tela.totais.liquidoProfissionalCentavos, tela.totais.acertadoCentavos, tela.totais.aReceberCentavos, tela.totais.saldoTotal.aReceberCentavos]) {
+    const valores = [tela.totais.brutoCentavos, tela.totais.comissaoCentavos, tela.totais.liquidoProfissionalCentavos, tela.totais.acertadoCentavos, tela.totais.aReceberCentavos, tela.totais.saldoTotal.aReceberCentavos];
+    if (tela.totais.descontosCentavos > 0) valores.push(tela.totais.descontosCentavos);
+    for (const valor of valores.filter((centavos) => centavos > 0)) {
       assert.ok(texto.includes(formatarCentavos(valor)), `${formatarCentavos(valor)} no PDF`);
     }
-    assert.ok(texto.includes(`Atendimentos conclu\xeddos: ${tela.totais.atendimentos}`));
+    assert.ok(texto.includes("(Atendimentos conclu\xeddos)") && texto.includes(`(${tela.totais.atendimentos}) Tj`));
+    assert.ok(texto.includes("SALDO EM ABERTO HOJE"));
     assert.ok(texto.includes("Lia"), "com os lançamentos");
     assert.ok(!texto.includes("Bia:"), "sem nada de outro vínculo");
   });
@@ -895,7 +959,7 @@ describe("concorrência e idempotência", () => {
     assert.ok(saldo > 0);
     const [a, b] = await Promise.all([
       acertar("empresa", { idCliente: randomUUID(), valorCentavos: saldo, data: hoje(), forma: "pix" }),
-      acertar("profissional", { idCliente: randomUUID(), valorCentavos: saldo, data: hoje(), forma: "pix" }),
+      acertar("empresa", { idCliente: randomUUID(), valorCentavos: saldo, data: hoje(), forma: "pix" }),
     ]);
     assert.deepEqual([a.status, b.status].sort(), [201, 409]);
     assert.equal(await saldoJoao(), 0);
@@ -914,6 +978,70 @@ describe("concorrência e idempotência", () => {
     const contexto: ContextoFinanceiro = { lado: "empresa", usuarioId: "x", identidadeId: empresa.b.identidadeId, empresaId: empresa.b.id };
     const resultado = await registrarAcerto(dep(), contexto, ids.vinculoJoao, { idCliente: randomUUID(), valorCentavos: 1, data: hoje(), forma: "pix" });
     assert.equal(resultado.tipo, "nao-encontrado");
+  });
+});
+
+describe("nova regra: no atendimento pela empresa, a EMPRESA recebe; pagamento registrado sem confirmação (2026-11-29)", () => {
+  const propor = (financeiro?: Record<string, unknown>) =>
+    chamar(dora, "POST", `/empresas/${empresa.a.id}/equipe/vinculos/${ids.vinculoJoao}/propostas`, { emRespostaA: null, modelo: "empresa", servicos: SERVICOS_JOAO(), periodos: TERCA, ...(financeiro ? { financeiro } : {}) });
+
+  it("o SERVIDOR recusa proposta nova com o profissional recebendo do cliente (não é só a tela)", async () => {
+    const resposta = await propor(condicoes(VINTE, { recebedor: "profissional" }));
+    assert.equal(resposta.status, 400);
+    assert.equal(resposta.corpo.codigo, "PROPOSTA_INVALIDA");
+    assert.match(String(resposta.corpo.mensagem), /quem recebe do cliente é a empresa/i);
+  });
+
+  it("sem dizer quem recebe (apps novos não perguntam), vale a empresa", async () => {
+    const { recebedor: _semRecebedor, ...semRecebedor } = condicoes(VINTE);
+    const proposta = detalheVinculoSchema.parse((await propor(semRecebedor)).corpo);
+    assert.equal(proposta.vinculo.pendente?.financeiro?.recebedor, "empresa");
+    const aceito = detalheVinculoSchema.parse(await ok(joao, "POST", `/vinculos/${ids.vinculoJoao}/aceitar`, { propostaId: proposta.vinculo.pendente?.id }));
+    assert.equal(aceito.vinculo.vigente?.financeiro?.recebedor, "empresa");
+  });
+
+  it("condição ANTIGA já aceita: continua valendo e é herdada intacta numa proposta só de horários (nada é convertido)", async () => {
+    await combinar(condicoes(VINTE, { recebedor: "profissional" }));
+    const proposta = detalheVinculoSchema.parse((await propor()).corpo);
+    const aceito = detalheVinculoSchema.parse(await ok(joao, "POST", `/vinculos/${ids.vinculoJoao}/aceitar`, { propostaId: proposta.vinculo.pendente?.id }));
+    assert.equal(aceito.vinculo.vigente?.financeiro?.recebedor, "profissional", "só horários não muda quem recebe");
+    await combinar(condicoes(VINTE));
+  });
+
+  it("40%: R$ 40,00 → empresa R$ 16,00, profissional R$ 24,00; pagamento parcial R$ 10,00, restante R$ 14,00, depois zero", async () => {
+    // Zera o que havia antes, para conferir só este atendimento.
+    const antes = await saldoJoao();
+    if (antes > 0) await acertar("empresa", { idCliente: randomUUID(), valorCentavos: antes, data: hoje(), forma: "pix" });
+    const servicosQuarenta = SERVICOS_JOAO().map((servico) => (servico.servicoId === ids.corte ? { ...servico, precoCentavos: 4000 } : servico));
+    const proposta = detalheVinculoSchema.parse(
+      await ok(dora, "POST", `/empresas/${empresa.a.id}/equipe/vinculos/${ids.vinculoJoao}/propostas`, { emRespostaA: null, modelo: "empresa", servicos: servicosQuarenta, periodos: TERCA, financeiro: condicoes({ tipo: "percentual", percentualBp: 4000 }) }),
+    );
+    const aceito = detalheVinculoSchema.parse(await ok(joao, "POST", `/vinculos/${ids.vinculoJoao}/aceitar`, { propostaId: proposta.vinculo.pendente?.id }));
+    ofertasJoao = { ...ofertasJoao, corte: aceito.vinculo.vigente?.servicos.find((servico) => servico.servicoId === ids.corte)?.id ?? "" };
+    const { snapshot } = await atendimentoConcluido("debito");
+    assert.deepEqual([snapshot.cobradoCentavos, snapshot.comissaoCentavos, snapshot.profissionalCentavos, snapshot.recebedor], [4000, 1600, 2400, "empresa"]);
+    assert.equal(await saldoJoao(), 2400);
+
+    // Acima do saldo: recusado no servidor.
+    assert.equal((await acertar("empresa", { idCliente: randomUUID(), valorCentavos: 2401, data: hoje(), forma: "pix" })).corpo.codigo, "ACERTO_MAIOR_QUE_O_SALDO");
+    // Parcial, com duplo clique (mesmo idCliente): um registro só.
+    const parcial = { idCliente: randomUUID(), valorCentavos: 1000, data: hoje(), forma: "pix" };
+    const [a, b] = await Promise.all([acertar("empresa", parcial), acertar("empresa", parcial)]);
+    assert.equal(a.corpo.id, b.corpo.id);
+    assert.equal(await saldoJoao(), 1400, "saldo restante R$ 14,00, sem o profissional confirmar nada");
+    // O profissional é avisado, com valor e forma, e NÃO precisa confirmar.
+    const [aviso] = await ctx.banco.select().from(notificacoes).where(eq(notificacoes.chave, `lancamento:${String(a.corpo.id)}`));
+    assert.equal(aviso?.identidadeId, joao.identidadeId);
+    const texto = textoNotificacaoVinculo("vinculo_financeiro", dadosNotificacaoVinculoSchema.parse(aviso?.dados));
+    assert.match(texto.texto, /registrou um pagamento de R\$ 10,00 para você via Pix\.$/);
+    // O pagamento aparece UMA vez para cada lado (o mesmo lançamento, duas perspectivas).
+    const doJoao = (await lancamentosJoao(`${ampla()}&tipo=acerto`)).filter((item: LancamentoFinanceiro) => item.id === a.corpo.id);
+    assert.equal(doJoao.length, 1);
+    assert.deepEqual([doJoao[0]?.pagador, doJoao[0]?.efeitoParaMimCentavos], ["empresa", -1000]);
+    // O restante quita.
+    assert.equal((await acertar("empresa", { idCliente: randomUUID(), valorCentavos: 1400, data: hoje(), forma: "dinheiro" })).status, 201);
+    assert.equal(await saldoJoao(), 0);
+    await combinar(condicoes(VINTE));
   });
 });
 

@@ -19,6 +19,8 @@ import {
   type ListaVinculos,
   type ProporCondicoesEntrada,
   type ServicosParaProposta,
+  listaAgendamentosPaginadaSchema,
+  type ListaAgendamentosPaginada,
 } from "@jaa/contratos";
 import { requisitarApi, type ResultadoApi } from "@/lib/api";
 import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
@@ -60,8 +62,13 @@ export const servicosParaProposta = (lado: LadoDaTela, alvo: { vinculoId: string
     servicosParaPropostaSchema,
   );
 
-export const agendaDaEquipe = (empresaId: string, de: string, dias: 1 | 7, vinculoId: string | null): Promise<ResultadoApi<AgendaEquipe>> =>
+// Dia (1), semana (7) ou a grade de um mês (28 a 42).
+export const agendaDaEquipe = (empresaId: string, de: string, dias: number, vinculoId: string | null): Promise<ResultadoApi<AgendaEquipe>> =>
   requisitarApi(`/empresas/${empresaId}/equipe/agenda?de=${de}&dias=${dias}${vinculoId ? `&vinculoId=${vinculoId}` : ""}`, agendaEquipeSchema);
+
+/** Agenda UNIFICADA (Próximos/Histórico): atendimentos dos profissionais pela empresa + os diretos da agenda dela. */
+export const listarAgendamentosUnificados = (empresaId: string, situacao: "proximos" | "anteriores", pagina: number, porPagina: number, ordem: "asc" | "desc"): Promise<ResultadoApi<ListaAgendamentosPaginada>> =>
+  requisitarApi(`/empresas/${empresaId}/equipe/agendamentos?situacao=${situacao}&pagina=${pagina}&porPagina=${porPagina}&ordem=${ordem}`, listaAgendamentosPaginadaSchema);
 
 /* ---------- Agendar na empresa ---------- */
 

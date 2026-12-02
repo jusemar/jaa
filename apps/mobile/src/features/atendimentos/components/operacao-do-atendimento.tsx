@@ -149,9 +149,10 @@ export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, ao
               {operacao.financeiro?.podeConcederDesconto && <Botao rotulo="Desconto" aparencia="secundario" compacto onPress={() => setPainel("desconto")} />}
               {operacao.acoes.includes("antecipar") && <Botao rotulo="Antecipar" aparencia="secundario" compacto onPress={() => setPainel("antecipar")} />}
               {operacao.acoes.includes("trocar_profissional") && <Botao rotulo="Trocar profissional" aparencia="secundario" compacto onPress={() => setPainel("trocar")} />}
-              {agendamento.status === "confirmado" && operacao.etapa !== "em_atendimento" && <Botao rotulo="Avisar atraso" aparencia="secundario" compacto disabled={ocupado} onPress={() => void executar(avisarAtraso(porta, agendamento.id))} />}
+              {/* Cliente sem conta não recebe aviso nem tem histórico no Jaaa. */}
+              {agendamento.status === "confirmado" && operacao.etapa !== "em_atendimento" && !agendamento.clienteExterno && <Botao rotulo="Avisar atraso" aparencia="secundario" compacto disabled={ocupado} onPress={() => void executar(avisarAtraso(porta, agendamento.id))} />}
               <Botao rotulo="Observações" aparencia="secundario" compacto onPress={() => setPainel("observacoes")} />
-              <Botao rotulo="Histórico do cliente" aparencia="secundario" compacto onPress={() => setPainel("historico")} />
+              {!agendamento.clienteExterno && <Botao rotulo="Histórico do cliente" aparencia="secundario" compacto onPress={() => setPainel("historico")} />}
             </View>
           )}
         </View>

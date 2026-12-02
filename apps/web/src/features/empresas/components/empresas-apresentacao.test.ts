@@ -26,9 +26,10 @@ const pessoal: IdentidadeOperavel = { tipo: "pessoal", identidadeId: "aaaaaaaa-0
 const empresarial: IdentidadeOperavel = { tipo: "empresarial", identidadeId: pizzaria.identidadeId, nomeExibicao: "Pizzaria BH", nomeUsuario: "pizzariabh", fotoUrl: null, empresa: { id: pizzaria.id, slug: pizzaria.slug, papel: "proprietario", capacidades: ["catalogo", "pedidos", "opcoes_produto", "programacao_semanal", "entrega", "agenda"], segmento: null } };
 
 describe("ListaEmpresas", () => {
-  it("mostra nome, @usuario, endereço futuro da loja, papel e Abrir", () => {
-    const html = renderToStaticMarkup(createElement(ListaEmpresas, { empresas: [pizzaria], aoAbrir: () => {} }));
-    for (const esperado of ["Pizzaria BH", "@pizzariabh", "/loja/pizzaria-bh", "Proprietário", "Abrir"]) assert.ok(texto(html).includes(esperado), esperado);
+  it("mostra nome, @usuario (o endereço público), papel, Detalhes e Administrar — sem a /loja que não existe", () => {
+    const html = renderToStaticMarkup(createElement(ListaEmpresas, { empresas: [pizzaria], aoAbrir: () => {}, aoAdministrar: () => {} }));
+    for (const esperado of ["Pizzaria BH", "@pizzariabh", "Proprietário", "Detalhes", "Administrar"]) assert.ok(texto(html).includes(esperado), esperado);
+    assert.ok(!texto(html).includes("/loja/"));
   });
 
   it("estado vazio", () => {

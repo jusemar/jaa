@@ -3,6 +3,7 @@ import {
   detalheAgendamentoSchema,
   financeiroDoAgendamentoSchema,
   lancamentoFinanceiroSchema,
+  pendenciasPagaveisSchema,
   linkDemonstrativoSchema,
   listaLancamentosSchema,
   listaPedidosCorrecaoSchema,
@@ -13,11 +14,13 @@ import {
   type DetalheAgendamento,
   type FinanceiroDoAgendamento,
   type LancamentoFinanceiro,
+  type PendenciasPagaveis,
   type LinkDemonstrativo,
   type ListaLancamentos,
   type ListaPedidosCorrecao,
   type PedidoCorrecao,
   type RegistrarAcertoEntrada,
+  type RegistrarAjusteDeRemuneracaoEntrada,
   type RegistrarAjusteEntrada,
   type RegistrarEstornoEntrada,
   type SolicitarCorrecaoEntrada,
@@ -48,11 +51,18 @@ export const buscarDemonstrativo = (lado: LadoFinanceiroDaTela, filtro: Consulta
 export const buscarLancamentos = (lado: LadoFinanceiroDaTela, filtro: ConsultaLancamentos): Promise<RespostaApi<ListaLancamentos>> =>
   requisitarApi(`${base(lado)}/lancamentos${consulta(filtro)}`, listaLancamentosSchema);
 
+/** O que dá para pagar em cada vínculo (só atendimentos ainda não pagos; ajuste nunca vira cobrança). */
+export const buscarPendencias = (lado: LadoFinanceiroDaTela): Promise<RespostaApi<PendenciasPagaveis>> => requisitarApi(`${base(lado)}/pendencias`, pendenciasPagaveisSchema);
+
 export const registrarAcerto = (lado: LadoFinanceiroDaTela, vinculoId: string, entrada: RegistrarAcertoEntrada): Promise<RespostaApi<LancamentoFinanceiro>> =>
   requisitarApi(`${base(lado)}/vinculos/${vinculoId}/acertos`, lancamentoFinanceiroSchema, postar(entrada));
 
 export const registrarAjuste = (lado: LadoFinanceiroDaTela, vinculoId: string, entrada: RegistrarAjusteEntrada): Promise<RespostaApi<LancamentoFinanceiro>> =>
   requisitarApi(`${base(lado)}/vinculos/${vinculoId}/ajustes`, lancamentoFinanceiroSchema, postar(entrada));
+
+/** Ajuste da conta com um profissional (só a empresa): pagamento ou devolução feito por fora, sem mexer no saldo. */
+export const registrarAjusteDaConta = (lado: LadoFinanceiroDaTela, vinculoId: string, entrada: RegistrarAjusteDeRemuneracaoEntrada): Promise<RespostaApi<LancamentoFinanceiro>> =>
+  requisitarApi(`${base(lado)}/vinculos/${vinculoId}/ajuste-remuneracao`, lancamentoFinanceiroSchema, postar(entrada));
 
 export const registrarEstorno = (lado: LadoFinanceiroDaTela, vinculoId: string, lancamentoId: string, entrada: RegistrarEstornoEntrada): Promise<RespostaApi<LancamentoFinanceiro>> =>
   requisitarApi(`${base(lado)}/vinculos/${vinculoId}/lancamentos/${lancamentoId}/estorno`, lancamentoFinanceiroSchema, postar(entrada));

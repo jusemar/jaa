@@ -3,7 +3,11 @@ import { describe, it } from "node:test";
 import type { ProfissionalNaAgendaEquipe, PropostaVinculo, ServicoParaProposta, VinculoProfissional } from "@jaa/contratos";
 import {
   adicionarPeriodo,
+  alteracoesDaProposta,
   alternarDia,
+  avisoDaMinhaProposta,
+  linhasDaGrade,
+  propostaSoDeHorarios,
   alternarOferta,
   mudarOferta,
   condicoesDoRascunho,
@@ -126,7 +130,7 @@ describe("o dinheiro na proposta", () => {
     assert.equal(resultado.condicoes.financeiro, undefined);
     assert.equal(resultado.condicoes.servicos[0]?.comissao, undefined);
   });
-  it("combinando: regra padrão, recebedor e exceção por serviço", () => {
+  it("combinando: regra padrão e exceção por serviço; quem recebe do cliente é SEMPRE a empresa (regra nova)", () => {
     const base = alternarOferta(rascunhoInicial(null, ["empresa"]), corte);
     const rascunho = {
       ...mudarOferta(base, corte.id, { excecao: { tipo: "fixo" as const, percentual: "", fixo: "30,00" } }),
@@ -135,7 +139,8 @@ describe("o dinheiro na proposta", () => {
     const resultado = condicoesDoRascunho(rascunho);
     assert.ok(resultado.ok);
     assert.deepEqual(resultado.condicoes.financeiro?.comissao, { tipo: "percentual", percentualBp: 2000 });
-    assert.equal(resultado.condicoes.financeiro?.recebedor, "profissional");
+    // Mesmo vindo "profissional" de uma condição antiga, a proposta NOVA sai com a empresa recebendo.
+    assert.equal(resultado.condicoes.financeiro?.recebedor, "empresa");
     assert.equal(resultado.condicoes.financeiro?.desconto.limitePercentualBp, 1000);
     assert.deepEqual(resultado.condicoes.servicos[0]?.comissao, { tipo: "fixo", valorCentavos: 3000 });
   });
@@ -152,3 +157,52 @@ describe("o dinheiro na proposta", () => {
     assert.equal(resultado.ok, false);
   });
 });
+
+describe("horários compactos, alterações e só horários (2026-11-29)", () => {
+  const reais = (centavos: number) => `R$ ${(centavos / 100).toFixed(2).replace(".", ",")}`;
+  const semana = [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, inicio: "09:00", fim: "18:00" }));
+  const fimDeSemana = [6, 7].map((diaSemana) => ({ diaSemana, inicio: "04:00", fim: "23:59" }));
+
+  it("dias SEGUIDOS com os mesmos períodos ficam juntos; diferentes ou separados, nunca", () => {
+    assert.deepEqual(linhasDaGrade([...semana, ...fimDeSemana]), [
+      { dias: "Seg–Sex", horarios: "09:00–18:00" },
+      { dias: "Sáb–Dom", horarios: "04:00–23:59" },
+    ]);
+    assert.equal(textoDaGrade([...semana, ...fimDeSemana]), "Seg–Sex 09:00–18:00 · Sáb–Dom 04:00–23:59");
+    // Quarta com pausa: quebra a sequência (não junta Seg–Sex por engano).
+    const comPausa = [...semana.filter((periodo) => periodo.diaSemana !== 3), { diaSemana: 3, inicio: "09:00", fim: "12:00" }, { diaSemana: 3, inicio: "14:00", fim: "18:00" }];
+    assert.deepEqual(linhasDaGrade(comPausa).map((linha) => linha.dias), ["Seg–Ter", "Qua", "Qui–Sex"]);
+    assert.equal(linhasDaGrade(comPausa)[1]?.horarios, "09:00–12:00, 14:00–18:00");
+    // Mesmo horário, mas com folga no meio: não vira "Seg–Qua".
+    assert.deepEqual(linhasDaGrade(semana.filter((periodo) => periodo.diaSemana !== 2)).map((linha) => linha.dias), ["Seg", "Qua–Sex"]);
+  });
+
+  it("alterações: dia a dia (antes/depois) e o resto igual numa frase só", () => {
+    const vigente = proposta({ status: "aceita", periodos: semana, financeiro: { comissao: { tipo: "percentual", percentualBp: 4000 }, recebedor: "empresa", desconto: { quem: "ambos", limitePercentualBp: 0 }, periodicidade: "mensal" } });
+    const so = propostaSoDeHorarios(vigente, [...semana, ...fimDeSemana]);
+    // Só horários: mesmo modelo, serviços e preços; sem financeiro (o servidor herda o vigente).
+    assert.equal(so.modelo, vigente.modelo);
+    assert.deepEqual(so.servicos, [{ servicoId: corte.id, precoCentavos: 4500, duracaoMinutos: 40 }]);
+    assert.equal("financeiro" in so, false);
+    const nova = proposta({ ...vigente, id: "00000000-0000-7000-8000-0000000000cc", status: "pendente", periodos: so.periodos, financeiro: null });
+    const alteracoes = alteracoesDaProposta(vigente, nova, reais);
+    assert.deepEqual(alteracoes.dias, [
+      { dia: "Sábado", antes: "Não atende", depois: "04:00–23:59" },
+      { dia: "Domingo", antes: "Não atende", depois: "04:00–23:59" },
+    ]);
+    assert.deepEqual([alteracoes.servicos, alteracoes.financeiroMudou, alteracoes.modeloMudou], [[], false, false]);
+    const outroPreco = alteracoesDaProposta(vigente, { ...nova, servicos: [{ ...vigente.servicos[0]!, precoCentavos: 5000 }] }, reais);
+    assert.deepEqual(outroPreco.servicos, ["Corte: R$ 45,00 → R$ 50,00"]);
+  });
+
+  it("o aviso da minha proposta segue o estado REAL dela (sem F5)", () => {
+    const id = "00000000-0000-7000-8000-0000000000dd";
+    const pendente = { id, autor: "empresa" as const };
+    assert.deepEqual(avisoDaMinhaProposta({ vinculo: { lado: "empresa", pendente: pendente as VinculoProfissional["pendente"] }, propostas: [{ id, status: "pendente" }] }, id), { texto: "Proposta enviada. Aguardando resposta.", final: false });
+    // Aceita do outro lado: a pendente some e a mensagem vira a confirmação (que pode sumir sozinha).
+    assert.deepEqual(avisoDaMinhaProposta({ vinculo: { lado: "empresa", pendente: null }, propostas: [{ id, status: "aceita" }] }, id), { texto: "Proposta aceita. As novas condições já estão em vigor.", final: true });
+    assert.equal(avisoDaMinhaProposta({ vinculo: { lado: "empresa", pendente: null }, propostas: [{ id, status: "recusada" }] }, id)?.final, true);
+    assert.equal(avisoDaMinhaProposta({ vinculo: { lado: "empresa", pendente: null }, propostas: [{ id, status: "retirada" }] }, id), null);
+  });
+});
+

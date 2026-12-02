@@ -5,7 +5,7 @@ import { listarCategorias, type CategoriaComContagem } from "../../produtos/repo
 import { idsDeProdutosPersonalizaveis, listarGruposDisponiveisDoProduto, type GrupoComOpcoes } from "../../produtos/repositorios/repositorio-personalizacao.js";
 import { buscarProdutoDisponivelDaEmpresa, listarProdutosDisponiveisDaEmpresa, type ProdutoRegistro } from "../../produtos/repositorios/repositorio-produtos.js";
 import { buscarEmpresaPublicaPorIdentidade, type EmpresaPublicaRegistro } from "../repositorios/repositorio-empresas-publicas.js";
-import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
+import { capacidadesDaEmpresa, empresaTemCapacidade } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 
 /*
  * Catálogo para CLIENTE (chat, app e futura /loja/<slug>), sem nenhuma autorização administrativa:
@@ -41,9 +41,12 @@ export async function consultarCatalogo(
       modalidades: ModalidadePedido[];
     }
   | { tipo: "empresa-nao-encontrada" }
+  | { tipo: "catalogo-desligado" }
 > {
   const empresa = await buscarEmpresaPublicaPorIdentidade(banco, identidadeId);
   if (!empresa) return { tipo: "empresa-nao-encontrada" };
+  // A capacidade decide (`recursosDaEmpresaParaCliente`): sem `catalogo`, não há catálogo para o cliente.
+  if (!(await empresaTemCapacidade(banco, empresa.empresaId, "catalogo"))) return { tipo: "catalogo-desligado" };
 
   const produtos = await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId);
   const [categorias, personalizaveis, funcionamento, capacidades] = await Promise.all([
@@ -72,9 +75,11 @@ export async function consultarProdutoDoCatalogo(
   | { tipo: "produto"; empresa: EmpresaPublicaRegistro; produto: ProdutoRegistro; grupos: GrupoComOpcoes[]; funcionamento: FuncionamentoPublico }
   | { tipo: "empresa-nao-encontrada" }
   | { tipo: "produto-nao-encontrado" }
+  | { tipo: "catalogo-desligado" }
 > {
   const empresa = await buscarEmpresaPublicaPorIdentidade(banco, identidadeId);
   if (!empresa) return { tipo: "empresa-nao-encontrada" };
+  if (!(await empresaTemCapacidade(banco, empresa.empresaId, "catalogo"))) return { tipo: "catalogo-desligado" };
   // Produto de outra empresa ou indisponível: não encontrado.
   const produto = await buscarProdutoDisponivelDaEmpresa(banco, empresa.empresaId, produtoId);
   if (!produto) return { tipo: "produto-nao-encontrado" };

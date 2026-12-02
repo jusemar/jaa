@@ -1,4 +1,6 @@
 import {
+  recursosPublicosEmpresaSchema,
+  type RecursosPublicosEmpresa,
   catalogoPublicoSchema,
   funcionamentoPublicoSchema,
   modalidadesPublicasSchema,
@@ -30,4 +32,9 @@ export function obterFuncionamento(identidadeEmpresaId: string): Promise<Respost
 // Como a empresa entrega AGORA (entrega/retirada): consulta leve para o checkout de um carrinho já montado.
 export function obterModalidades(identidadeEmpresaId: string): Promise<RespostaApi<ModalidadesPublicas>> {
   return requisitarApi(`/publico/empresas/${encodeURIComponent(identidadeEmpresaId)}/modalidades`, modalidadesPublicasSchema);
+}
+
+// O que a conversa com a empresa oferece (catálogo, carrinho, cardápio ou produtos): regra única do servidor.
+export function obterRecursosDaEmpresa(identidadeEmpresaId: string): Promise<RespostaApi<RecursosPublicosEmpresa>> {
+  return requisitarApi(`/publico/empresas/${encodeURIComponent(identidadeEmpresaId)}/recursos`, recursosPublicosEmpresaSchema);
 }

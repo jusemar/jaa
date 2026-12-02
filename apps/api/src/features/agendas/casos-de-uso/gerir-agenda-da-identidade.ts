@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import { lerConfiguracaoAgenda, listarBloqueiosDesde } from "../../profissionais/repositorios/repositorio-agenda.js";
 import { listarServicosOferecidosDasAtividades, restricaoViolada } from "../../profissionais/repositorios/repositorio-oferta-profissional.js";
 import { buscarPerfilPorIdentidade, definirPermiteAgendamentoDoServico, listarPeriodosDosServicos } from "../../profissionais/repositorios/repositorio-perfis-profissionais.js";
-import { RESTRICOES_SERVICO_COM_AGENDAMENTO } from "../../profissionais/casos-de-uso/gerir-oferta-profissional.js";
+import { RESTRICOES_SERVICO_COM_AGENDAMENTO, RESTRICOES_SERVICO_EM_USO } from "../../profissionais/casos-de-uso/gerir-oferta-profissional.js";
 import {
   ativarAgendaDaIdentidade,
   atualizarAgenda,
@@ -179,7 +179,7 @@ export async function removerAtividadeDaAgenda(
   banco: Banco,
   identidadeId: string,
   atividadeId: string,
-): Promise<{ tipo: "removida" } | SemAgenda | { tipo: "servico-nao-encontrado" } | { tipo: "atividade-do-perfil" } | { tipo: "atividade-com-agendamentos" }> {
+): Promise<{ tipo: "removida" } | SemAgenda | { tipo: "servico-nao-encontrado" } | { tipo: "atividade-do-perfil" } | { tipo: "atividade-com-agendamentos" } | { tipo: "atividade-em-uso" }> {
   try {
     return await banco.transaction(async (transacao) => {
       const dono = await travarDono(transacao, identidadeId, "agenda");
@@ -191,7 +191,9 @@ export async function removerAtividadeDaAgenda(
       return { tipo: "removida" as const };
     });
   } catch (erro) {
-    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricaoViolada(erro, "23001"))) return { tipo: "atividade-com-agendamentos" };
+    const restricao = restricaoViolada(erro, "23001");
+    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricao)) return { tipo: "atividade-com-agendamentos" };
+    if (RESTRICOES_SERVICO_EM_USO.has(restricao)) return { tipo: "atividade-em-uso" };
     throw erro;
   }
 }

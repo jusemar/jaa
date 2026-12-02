@@ -68,9 +68,10 @@ describe("a MESMA Agenda para a empresa (atividade, serviço, horários, regras,
     const area = ler("../../navegacao/components/tela-da-area.tsx");
     assert.ok(area.includes("return pessoa || !ativa.oficial ? <TelaAgenda key={`${ativa.identidadeId}:${secao ?? \"agenda\"}`}"));
     const tela = ler("../components/tela-agenda.tsx");
-    for (const trecho of ['{ id: "atividades", rotulo: "Atividades" }', '{ id: "regras", rotulo: "Regras" }', '{ id: "bloqueios", rotulo: "Bloqueios" }', '{ id: "lembretes", rotulo: "Lembretes" }', "Reativar Agenda"]) assert.ok(tela.includes(trecho), trecho);
-    // "+ Agendar" do dono: a identidade atuante (pessoa ou empresa), não só a pessoal.
-    assert.ok(tela.includes("{agendando && ativa && ("));
+    for (const trecho of ['{ id: "atividades", rotulo: "Serviços" }', '{ id: "regras", rotulo: "Regras" }', '{ id: "bloqueios", rotulo: "Bloqueios" }', '{ id: "lembretes", rotulo: "Lembretes" }', "Reativar Agenda"]) assert.ok(tela.includes(trecho), trecho);
+    // "+ Agendar" do dono: a identidade atuante (pessoa ou empresa), não só a pessoal; com equipe, o da empresa.
+    assert.ok(tela.includes("{agendando && ativa && !equipe && ("));
+    assert.ok(tela.includes("<AgendaUnificada") && tela.includes('porta="equipe"'), "empresa com equipe: agenda unificada e fila da empresa");
     assert.ok(ler("../components/configuracao-agenda.tsx").includes("desativarAgenda()"));
   });
 
@@ -89,8 +90,10 @@ describe("conversa: pessoa agenda uma empresa", () => {
     assert.ok(ler("../../agendar/hooks/use-tem-agenda.ts").includes("resposta.ok && resposta.dados.servicos.length > 0"), "sem agenda/desativada/incompleta: escondido");
   });
 
-  it("o MESMO FluxoAgendar; 'agendar o outro' pela agenda ATIVA da identidade atuante (pessoa ou empresa)", () => {
-    assert.ok(conversa.includes("<FluxoAgendar profissional={{ identidadeId: outro.identidadeId"));
+  it("contratar o outro no fluxo ÚNICO da conversa; 'agendar o outro' pela agenda ATIVA da identidade atuante (pessoa ou empresa)", () => {
+    // 2026-11-30: o cliente contrata no centro da conversa (agenda própria + equipe juntas), sem painel por modalidade.
+    assert.ok(conversa.includes("<ContratarServico prestador={outro}"));
+    assert.ok(!conversa.includes("FluxoAgendarEquipe"));
     assert.ok(conversa.includes("capacidadesDeNavegacao(capacidades, ativa.identidadeId).agendaAtiva"));
     assert.ok(!conversa.includes("FluxoAgendarEmpresa"));
   });

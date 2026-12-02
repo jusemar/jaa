@@ -1,8 +1,14 @@
-import { ROTULO_STATUS_AGENDAMENTO, dataLocalDoInstante, somarDias, type AgendaEquipe, type ServicoParaProposta, type VinculoProfissional } from "@jaa/contratos";
+import { dataLocalDoInstante, horarioLocal, somarDias, type Agendamento, type AgendaEquipe, type IdentidadeVisivel, type PapelNoAgendamento, type ServicoParaProposta, type VinculoProfissional } from "@jaa/contratos";
+import { ListaAgenda } from "@/features/agenda/components/lista-agenda";
+import { AbasAgenda } from "@/features/agenda/components/visual-agenda";
+import { useAgendaAtualizada } from "@/features/agenda/hooks/use-agenda-atualizada";
+import { rotuloMes, semanasDoMes } from "@/features/agendar/lib/fluxo-agendar";
+import { SeloEstado } from "@/features/atendimentos/components/selo-estado";
+import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { AvatarIdentidade } from "@/components/ui/avatar";
 import { Botao } from "@/components/ui/botao";
-import { CampoTexto } from "@/components/ui/campo-texto";
 import { Icone } from "@/components/ui/icone";
 import { Aviso, Carregando, Cartao, EstadoVazio, Secao } from "@/components/ui/superficies";
 import { Tela } from "@/components/ui/tela";
@@ -10,33 +16,33 @@ import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { ModalAgendamento } from "@/features/agendamentos/components/agendamento-na-conversa";
 import { mudarAgendamento } from "@/features/agendamentos/lib/api-agendamentos";
-import { FilaDeEspera, FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
+import { FluxoEncaixe, FluxoImprevisto } from "@/features/atendimentos/components/ferramentas-do-dia";
 import { AreaFinanceiro } from "@/features/financeiro/components/area-financeiro";
 import { executarAcaoPrincipal } from "@/features/atendimentos/components/operacao-do-atendimento";
-import { ROTULO_ACAO_PRINCIPAL, acaoRapida, rotuloEtapa, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
+import { ROTULO_ACAO_PRINCIPAL, acaoRapida, textoAtraso, type AcaoPrincipal } from "@/features/atendimentos/lib/apresentacao-atendimento";
 import { agendaDaEquipe, convidarProfissional, listarVinculos, servicosParaProposta } from "../lib/api-equipe";
-import { datasDaVisao, faixaDoItem, gradeDoDia, itensDoDia, rascunhoInicial, rotuloDiaCurto } from "../lib/equipe";
+import { datasDaVisao, faixaDoItem, gradeDoDia, itensDoDia, rascunhoInicial, rotuloDiaCurto, textoDaGrade } from "../lib/equipe";
 import { EditorProposta } from "./editor-proposta";
-import { FluxoAgendarEquipe } from "./fluxo-agendar-equipe";
+import { EscolherProfissional } from "./escolher-profissional";
+import { ServicosDaEmpresa } from "./servicos-da-empresa";
 import { DetalheVinculoTela, ListaVinculos } from "./vinculos";
+import { useAvisosDaEquipe } from "../hooks/use-avisos-da-equipe";
 
 const FUSO_PADRAO = "America/Sao_Paulo";
 const LADO_PROFISSIONAL = { lado: "profissional" } as const;
 
 /**
- * EQUIPE da empresa (capacidade `equipe`), a mesma da Web: a Agenda da Equipe e os Profissionais (convite,
- * propostas, vínculos). Uma coisa por vez: lista, convite ou um vínculo.
+ * EQUIPE da empresa (capacidade `equipe`), a mesma da Web: os Profissionais (convite, propostas, vínculos) e o
+ * Financeiro. Os atendimentos ficam todos na aba Agenda (unificada). Uma coisa por vez: lista, convite ou um vínculo.
  */
 export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: string; empresaIdentidadeId: string }) {
-  const [aba, setAba] = useState<"agenda" | "fila" | "profissionais" | "financeiro">("agenda");
+  const [aba, setAba] = useState<"profissionais" | "financeiro">("profissionais");
   // Estável entre renders: o detalhe relê o vínculo quando o LADO muda, não a cada pintura.
   const ladoEmpresa = useMemo(() => ({ lado: "empresa" as const, empresaId }), [empresaId]);
   const [vinculos, setVinculos] = useState<VinculoProfissional[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
   const [convidando, setConvidando] = useState(false);
-  const [agendando, setAgendando] = useState(false);
-  const [versao, setVersao] = useState(0);
 
   const buscar = useCallback(() => listarVinculos({ lado: "empresa", empresaId }), [empresaId]);
   const adotar = useCallback(
@@ -49,6 +55,8 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
     [],
   );
   const carregar = useCallback(async () => adotar(await buscar()), [buscar, adotar]);
+  // Aceite, recusa, contraproposta ou encerramento do outro lado: a lista acompanha sem atualizar à mão.
+  useAvisosDaEquipe(() => void carregar());
 
   useEffect(() => {
     let ativo = true;
@@ -61,13 +69,11 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
   }, [buscar, adotar]);
 
   return (
-    <Tela aoAtualizar={() => void carregar().then(() => setVersao((atual) => atual + 1))}>
-      <Secao titulo="Equipe" descricao="Profissionais que atendem pela empresa e a agenda de todos eles.">
+    <Tela aoAtualizar={() => void carregar()}>
+      <Secao titulo="Equipe" descricao="Profissionais que atendem pela empresa e o financeiro com cada um. Os atendimentos ficam na Agenda.">
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={estilos.abasRolagem} contentContainerStyle={estilos.abas} accessibilityRole="tablist">
           {(
             [
-              ["agenda", "Agenda da equipe"],
-              ["fila", "Fila"],
               ["profissionais", "Profissionais"],
               ["financeiro", "Financeiro"],
             ] as const
@@ -91,24 +97,23 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
 
         {aba === "financeiro" && <AreaFinanceiro lado={{ lado: "empresa", empresaId }} />}
 
-        {aba === "agenda" && <AgendaDaEquipe key={versao} empresaId={empresaId} empresaIdentidadeId={empresaIdentidadeId} aoAgendarCliente={() => setAgendando(true)} />}
-
-        {aba === "fila" && <FilaDeEspera porta="equipe" empresaIdentidadeId={empresaIdentidadeId} euIdentidadeId={empresaIdentidadeId} aoAtender={() => setVersao((atual) => atual + 1)} />}
-
         {aba === "profissionais" && aberto && (
           <DetalheVinculoTela
             lado={ladoEmpresa}
             vinculoId={aberto}
             aoVoltar={() => setAberto(null)}
-            aoMudar={() => {
-              void carregar();
-              setVersao((atual) => atual + 1);
-            }}
+            aoMudar={() => void carregar()}
           />
         )}
         {aba === "profissionais" && !aberto && convidando && (
           <ConviteProfissional
             empresaId={empresaId}
+            empresaIdentidadeId={empresaIdentidadeId}
+            vinculos={vinculos}
+            aoAbrirVinculo={(vinculoId) => {
+              setConvidando(false);
+              setAberto(vinculoId);
+            }}
             aoCancelar={() => setConvidando(false)}
             aoConvidar={(vinculoId) => {
               setConvidando(false);
@@ -126,42 +131,73 @@ export function TelaEquipe({ empresaId, empresaIdentidadeId }: { empresaId: stri
           </View>
         )}
       </Secao>
-      {agendando && (
-        <FluxoAgendarEquipe
-          empresaIdentidadeId={empresaIdentidadeId}
-          quem={{ quem: "empresa", empresaId }}
-          euIdentidadeId={empresaIdentidadeId}
-          aoFechar={() => {
-            setAgendando(false);
-            setVersao((atual) => atual + 1);
-          }}
-        />
-      )}
     </Tela>
   );
 }
 
-function ConviteProfissional({ empresaId, aoCancelar, aoConvidar }: { empresaId: string; aoCancelar: () => void; aoConvidar: (vinculoId: string) => void }) {
-  const [nomeUsuario, setNomeUsuario] = useState("");
+/**
+ * (Como na Web) CONVITE: quem vai atender (sugestões por nome ou @usuario) e a primeira proposta. Faltou
+ * serviço? "Serviços da empresa" abre o mesmo cadastro da Agenda por cima, sem perder o que foi preenchido.
+ */
+function ConviteProfissional({
+  empresaId,
+  empresaIdentidadeId,
+  vinculos,
+  aoCancelar,
+  aoConvidar,
+  aoAbrirVinculo,
+}: {
+  empresaId: string;
+  empresaIdentidadeId: string;
+  vinculos: readonly VinculoProfissional[] | null;
+  aoCancelar: () => void;
+  aoConvidar: (vinculoId: string) => void;
+  aoAbrirVinculo: (vinculoId: string) => void;
+}) {
+  const [pessoa, setPessoa] = useState<IdentidadeVisivel | null>(null);
   const [servicos, setServicos] = useState<{ para: string; lista: ServicoParaProposta[] } | null>(null);
+  const [gerenciandoServicos, setGerenciandoServicos] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
-  const usuario = nomeUsuario.trim().replace(/^@/, "");
 
-  async function continuar() {
+  const carregarServicos = useCallback(
+    async (nomeUsuario: string) => {
+      const resposta = await servicosParaProposta({ lado: "empresa", empresaId }, { nomeUsuario });
+      if (resposta.ok) setServicos({ para: nomeUsuario, lista: resposta.dados.servicos });
+      else setErro(resposta.mensagem);
+    },
+    [empresaId],
+  );
+
+  function escolher(escolhida: IdentidadeVisivel) {
     setErro(null);
-    const resposta = await servicosParaProposta({ lado: "empresa", empresaId }, { nomeUsuario: usuario });
-    if (resposta.ok) setServicos({ para: usuario, lista: resposta.dados.servicos });
-    else setErro(resposta.mensagem);
+    setPessoa(escolhida);
+    setServicos(null);
+    void carregarServicos(escolhida.nomeUsuario);
   }
 
   return (
     <Cartao style={estilos.coluna}>
       <Texto variante="subtitulo">Convidar profissional</Texto>
-      <CampoTexto rotulo="@usuario do profissional" placeholder="@usuario" autoCapitalize="none" autoCorrect={false} value={nomeUsuario} onChangeText={setNomeUsuario} onSubmitEditing={() => void continuar()} />
-      {!servicos && <Botao rotulo="Continuar" aparencia="secundario" disabled={usuario.length < 3} onPress={() => void continuar()} />}
+      {!pessoa ? (
+        <EscolherProfissional euIdentidadeId={empresaIdentidadeId} vinculos={vinculos} aoEscolher={escolher} aoAbrirVinculo={aoAbrirVinculo} />
+      ) : (
+        <View style={estilos.escolhido}>
+          <AvatarIdentidade identidade={pessoa} />
+          <View style={estilos.flex}>
+            <Texto variante="corpoMedio" numberOfLines={1}>
+              {pessoa.nomeExibicao}
+            </Texto>
+            <Texto variante="pequeno" cor="conteudoSuave" numberOfLines={1}>
+              @{pessoa.nomeUsuario}
+            </Texto>
+          </View>
+          <Botao rotulo="Trocar" aparencia="discreto" compacto disabled={enviando} onPress={() => setPessoa(null)} />
+        </View>
+      )}
       {erro && !servicos && <Aviso tom="erro">{erro}</Aviso>}
-      {servicos && servicos.para === usuario && (
+      {pessoa && !servicos && !erro && <Carregando texto="Carregando os serviços…" />}
+      {pessoa && servicos && servicos.para === pessoa.nomeUsuario && (
         <EditorProposta
           servicos={servicos.lista}
           modelosPermitidos={["empresa", "negociado"]}
@@ -169,10 +205,11 @@ function ConviteProfissional({ empresaId, aoCancelar, aoConvidar }: { empresaId:
           textoEnviar="Enviar convite"
           enviando={enviando}
           erro={erro}
+          aoGerenciarServicos={() => setGerenciandoServicos(true)}
           aoCancelar={aoCancelar}
           aoEnviar={(condicoes) => {
             setEnviando(true);
-            void convidarProfissional(empresaId, { nomeUsuario: usuario, ...condicoes }).then((resposta) => {
+            void convidarProfissional(empresaId, { nomeUsuario: pessoa.nomeUsuario, ...condicoes }).then((resposta) => {
               setEnviando(false);
               if (resposta.ok) aoConvidar(resposta.dados.vinculo.id);
               else setErro(resposta.mensagem);
@@ -181,81 +218,155 @@ function ConviteProfissional({ empresaId, aoCancelar, aoConvidar }: { empresaId:
         />
       )}
       {!servicos && <Botao rotulo="Cancelar" aparencia="discreto" onPress={aoCancelar} />}
+      {gerenciandoServicos && pessoa && (
+        <ServicosDaEmpresa
+          aoFechar={() => {
+            setGerenciandoServicos(false);
+            void carregarServicos(pessoa.nomeUsuario);
+          }}
+        />
+      )}
     </Cartao>
   );
 }
 
-/** Dia ou semana; todos ou um profissional; os da empresa completos, o resto só "Indisponível". */
-function AgendaDaEquipe({ empresaId, empresaIdentidadeId, aoAgendarCliente }: { empresaId: string; empresaIdentidadeId: string; aoAgendarCliente: () => void }) {
-  const [visao, setVisao] = useState<1 | 7>(1);
-  const [de, setDe] = useState(() => dataLocalDoInstante(new Date(), FUSO_PADRAO));
+type VisaoAgenda = "dia" | "semana" | "mes" | "proximos" | "anteriores";
+const VISOES: readonly (readonly [VisaoAgenda, string])[] = [
+  ["dia", "Dia"],
+  ["semana", "Semana"],
+  ["mes", "Mês"],
+  ["proximos", "Próximos"],
+  ["anteriores", "Histórico"],
+];
+const doisDigitos = (numero: number) => String(numero).padStart(2, "0");
+const diasNoMes = (ano: number, mes: number) => new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+const contar = (quantos: number) => (quantos === 0 ? "Nenhum agendamento" : quantos === 1 ? "1 agendamento" : `${quantos} agendamentos`);
+const naoCancelado = (agendamento: Agendamento) => agendamento.status !== "cancelado";
+
+function periodoDaVisao(visao: VisaoAgenda, de: string): { inicio: string; dias: number } {
+  if (visao === "semana") return { inicio: de, dias: 7 };
+  if (visao === "mes") {
+    const ano = Number(de.slice(0, 4));
+    const mes = Number(de.slice(5, 7));
+    return { inicio: `${ano}-${doisDigitos(mes)}-01`, dias: diasNoMes(ano, mes) };
+  }
+  return { inicio: de, dias: 1 };
+}
+
+/**
+ * AGENDA UNIFICADA da empresa (aba Agenda), a mesma da Web: todos os atendimentos feitos por meio dela, por
+ * profissional ("Todos os profissionais" ou um só); a empresa nunca vira "mais um profissional" — os DIRETOS da
+ * agenda dela ficam num bloco à parte. De cada profissional, só o que é DESTA empresa (o resto: "Indisponível",
+ * decidido no servidor). Sincroniza sem puxar: avisos da equipe e `agenda:atualizada`, e ao reconectar.
+ */
+export function AgendaUnificada({ empresaId, empresaIdentidadeId }: { empresaId: string; empresaIdentidadeId: string }) {
+  const hoje = dataLocalDoInstante(new Date(), FUSO_PADRAO);
+  const [visao, setVisao] = useState<VisaoAgenda>("dia");
+  const [de, setDe] = useState(hoje);
   const [vinculoId, setVinculoId] = useState<string | null>(null);
-  const [agenda, setAgenda] = useState<AgendaEquipe | null>(null);
+  const [agenda, setAgenda] = useState<{ chave: string; dados: AgendaEquipe } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
-  const [aberto, setAberto] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<{ id: string; papel: PapelNoAgendamento } | null>(null);
   const [profissionais, setProfissionais] = useState<{ vinculoId: string; nome: string }[]>([]);
   const [encaixando, setEncaixando] = useState(false);
   const [imprevisto, setImprevisto] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [versaoLista, setVersaoLista] = useState(0);
 
-  const buscar = useCallback(() => agendaDaEquipe(empresaId, de, visao, vinculoId), [empresaId, de, visao, vinculoId]);
-  const adotar = useCallback(
-    (resposta: Awaited<ReturnType<typeof buscar>>) => {
-      if (!resposta.ok) return setErro(resposta.mensagem);
-      setErro(null);
-      setAgenda(resposta.dados);
-      if (!vinculoId) setProfissionais(resposta.dados.profissionais.map((pessoa) => ({ vinculoId: pessoa.vinculoId, nome: pessoa.profissional.nomeExibicao })));
-    },
-    [vinculoId],
-  );
-  const carregar = useCallback(async () => adotar(await buscar()), [buscar, adotar]);
+  const emLista = visao === "proximos" || visao === "anteriores";
+  const periodo = periodoDaVisao(visao, de);
+  const chave = `${periodo.inicio}|${periodo.dias}|${vinculoId ?? ""}`;
+
+  const carregar = useCallback(async () => {
+    if (emLista) return;
+    const resposta = await agendaDaEquipe(empresaId, periodo.inicio, periodo.dias, vinculoId);
+    if (!resposta.ok) return setErro(resposta.mensagem);
+    setErro(null);
+    setAgenda({ chave, dados: resposta.dados });
+    if (!vinculoId) setProfissionais(resposta.dados.profissionais.map((pessoa) => ({ vinculoId: pessoa.vinculoId, nome: pessoa.profissional.nomeExibicao })));
+  }, [emLista, empresaId, periodo.inicio, periodo.dias, vinculoId, chave]);
+
+  // Vínculo aceito/encerrado, agendamento novo, chegada/início/conclusão do outro lado: relê na hora.
+  useAvisosDaEquipe(() => {
+    void carregar();
+    setVersaoLista((atual) => atual + 1);
+  }, true);
+  useAgendaAtualizada(() => {
+    void carregar();
+    setVersaoLista((atual) => atual + 1);
+  });
 
   useEffect(() => {
-    let ativo = true;
-    const ler = () =>
-      void buscar().then((resposta) => {
-        if (ativo) adotar(resposta);
-      });
-    ler();
-    // Chegou, atrasou: o dia muda sem que esta tela peça. Relido enquanto ela está aberta.
-    const relogio = setInterval(ler, 30_000);
-    return () => {
-      ativo = false;
-      clearInterval(relogio);
-    };
-  }, [buscar, adotar]);
+    void Promise.resolve().then(carregar);
+    // Só o DIA DE HOJE muda com o relógio (atraso de quem está em atendimento): relido a cada minuto, com o app à vista.
+    if (visao !== "dia" || de !== hoje) return;
+    const relogio = setInterval(() => {
+      if (AppState.currentState === "active") void carregar();
+    }, 60_000);
+    return () => clearInterval(relogio);
+  }, [carregar, visao, de, hoje]);
 
-  async function agir(id: string, acao: AcaoPrincipal) {
-    setOcupado(id);
-    const resposta = await executarAcaoPrincipal(acao, "empresa", id, () => mudarAgendamento("empresa", id, "concluir"));
+  async function agir(agendamento: Agendamento, acao: AcaoPrincipal) {
+    setOcupado(agendamento.id);
+    const papel = agendamento.papel;
+    const resposta = await executarAcaoPrincipal(acao, papel, agendamento.id, () => mudarAgendamento(papel, agendamento.id, "concluir"));
     setOcupado(null);
     if (!resposta.ok) return Alert.alert("Não foi possível concluir", resposta.mensagem);
     void carregar();
   }
 
-  const datas = datasDaVisao(de, visao);
+  const andar = (sentido: 1 | -1) => {
+    if (visao === "mes") {
+      const ano = Number(de.slice(0, 4));
+      const mes = Number(de.slice(5, 7)) + sentido;
+      setDe(mes === 0 ? `${ano - 1}-12-01` : mes === 13 ? `${ano + 1}-01-01` : `${ano}-${doisDigitos(mes)}-01`);
+    } else setDe((atual) => somarDias(atual, sentido * (visao === "semana" ? 7 : 1)));
+  };
+  const titulo = visao === "mes" ? rotuloMes({ ano: Number(de.slice(0, 4)), mes: Number(de.slice(5, 7)) }) : visao === "semana" ? `${rotuloDiaCurto(de)} – ${rotuloDiaCurto(somarDias(de, 6))}` : rotuloDiaCurto(de);
+  const dados = agenda && agenda.chave === chave ? agenda.dados : null;
+  const datas = datasDaVisao(de, visao === "semana" ? 7 : 1);
+  const abrir = (agendamento: Agendamento) => setAberto({ id: agendamento.id, papel: agendamento.papel });
+
+  const itemAgendamento = (agendamento: Agendamento, compacto: boolean) => (
+    <View key={agendamento.id} style={estilos.coluna}>
+      <Pressable accessibilityRole="button" onPress={() => abrir(agendamento)} style={[estilos.item, agendamento.status === "cancelado" ? estilos.itemCancelado : estilos.itemProprio]}>
+        <View style={estilos.linhaEntre}>
+          <Texto variante="corpoForte" style={estilos.flexivel}>
+            {horarioLocal(new Date(agendamento.inicio), agendamento.fusoHorario).hora}–{horarioLocal(new Date(agendamento.fim), agendamento.fusoHorario).hora}
+          </Texto>
+          {!compacto && <Texto variante="corpoForte">{formatarPrecoCentavos(agendamento.servico.precoCentavos)}</Texto>}
+        </View>
+        <Texto variante="pequeno">{agendamento.servico.nome}</Texto>
+        <Texto variante="pequeno" cor="conteudoSuave">
+          {agendamento.cliente.nomeExibicao}
+          {agendamento.clienteExterno ? " · sem conta" : ""}
+        </Texto>
+        <SeloEstado agendamento={agendamento} />
+      </Pressable>
+      {acaoRapida(agendamento) && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[acaoRapida(agendamento) as AcaoPrincipal]} compacto carregando={ocupado === agendamento.id} onPress={() => void agir(agendamento, acaoRapida(agendamento) as AcaoPrincipal)} />}
+    </View>
+  );
 
   return (
     <View style={estilos.coluna}>
-      <View style={estilos.linha}>
-        {([1, 7] as const).map((opcao) => (
-          <Pressable key={opcao} accessibilityRole="button" accessibilityState={{ selected: visao === opcao }} onPress={() => setVisao(opcao)} style={[estilos.chip, visao === opcao && estilos.chipAtivo]}>
-            <Texto variante="corpoMedio" cor={visao === opcao ? "marcaConteudo" : "conteudoSuave"}>
-              {opcao === 1 ? "Dia" : "Semana"}
-            </Texto>
+      <AbasAgenda rotulo="Como ver a agenda" opcoes={VISOES} valor={visao} aoMudar={setVisao} />
+      {!emLista && (
+        <View style={estilos.linha}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Anterior" onPress={() => andar(-1)} style={estilos.navegar}>
+            <Icone nome="voltar" tamanho={18} />
           </Pressable>
-        ))}
-        <Pressable accessibilityRole="button" accessibilityLabel="Anterior" onPress={() => setDe((atual) => somarDias(atual, -visao))} style={estilos.navegar}>
-          <Icone nome="voltar" tamanho={18} />
-        </Pressable>
-        <Texto variante="corpoForte">{visao === 1 ? rotuloDiaCurto(de) : `${rotuloDiaCurto(de)} – ${rotuloDiaCurto(somarDias(de, 6))}`}</Texto>
-        <Pressable accessibilityRole="button" accessibilityLabel="Próximo" onPress={() => setDe((atual) => somarDias(atual, visao))} style={estilos.navegar}>
-          <Icone nome="seta" tamanho={18} />
-        </Pressable>
-      </View>
-      {profissionais.length > 1 && (
+          <Texto variante="corpoForte" style={estilos.tituloPeriodo}>
+            {titulo.charAt(0).toUpperCase() + titulo.slice(1)}
+          </Texto>
+          <Pressable accessibilityRole="button" accessibilityLabel="Próximo" onPress={() => andar(1)} style={estilos.navegar}>
+            <Icone nome="seta" tamanho={18} />
+          </Pressable>
+          {de !== hoje && visao !== "mes" && <Botao rotulo="Hoje" aparencia="discreto" compacto onPress={() => setDe(hoje)} />}
+        </View>
+      )}
+      {!emLista && profissionais.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={estilos.linha}>
-          {[{ vinculoId: null as string | null, nome: "Todos" }, ...profissionais].map((pessoa) => (
+          {[{ vinculoId: null as string | null, nome: "Todos os profissionais" }, ...profissionais].map((pessoa) => (
             <Pressable key={pessoa.vinculoId ?? "todos"} accessibilityRole="button" accessibilityState={{ selected: vinculoId === pessoa.vinculoId }} onPress={() => setVinculoId(pessoa.vinculoId)} style={[estilos.chip, vinculoId === pessoa.vinculoId && estilos.chipAtivo]}>
               <Texto variante="pequenoMedio" cor={vinculoId === pessoa.vinculoId ? "marcaConteudo" : "conteudoSuave"}>
                 {pessoa.nome}
@@ -264,74 +375,105 @@ function AgendaDaEquipe({ empresaId, empresaIdentidadeId, aoAgendarCliente }: { 
           ))}
         </ScrollView>
       )}
-      <View style={estilos.linha}>
-        <Botao rotulo="Agendar cliente" compacto onPress={aoAgendarCliente} />
-        <Botao rotulo="Encaixar" aparencia="secundario" compacto onPress={() => setEncaixando(true)} />
-        <Botao rotulo="Imprevisto" aparencia="discreto" compacto onPress={() => setImprevisto(true)} />
-      </View>
+      {!emLista && (
+        <View style={estilos.linha}>
+          <Botao rotulo="Encaixar" aparencia="secundario" compacto onPress={() => setEncaixando(true)} />
+          <Botao rotulo="Imprevisto" aparencia="discreto" compacto onPress={() => setImprevisto(true)} />
+        </View>
+      )}
 
-      {erro && <Aviso tom="erro">{erro}</Aviso>}
-      {!agenda && !erro && <Carregando texto="Carregando agenda da equipe…" />}
-      {agenda && agenda.profissionais.length === 0 && <EstadoVazio titulo="Nenhum profissional ativo" descricao="Convide profissionais em “Profissionais”. Quando um vínculo for aceito, a agenda dele aparece aqui." />}
-      {agenda?.profissionais.map((pessoa) => (
-        <Cartao key={pessoa.vinculoId} style={estilos.coluna}>
-          <View style={estilos.linhaEntre}>
-            <Texto variante="corpoForte">{pessoa.profissional.nomeExibicao}</Texto>
-            {pessoa.status !== "ativo" && (
-              <Texto variante="pequeno" cor="conteudoSuave">
-                Vínculo encerrado
-              </Texto>
-            )}
-            {textoAtraso(pessoa.atrasoMinutos, "empresa") && (
-              <Texto variante="pequeno" cor="aviso">
-                {textoAtraso(pessoa.atrasoMinutos, "empresa")}
-              </Texto>
-            )}
-          </View>
-          {datas.map((data) => {
-            const itens = itensDoDia(pessoa, data, agenda.fusoHorario);
-            const grade = gradeDoDia(pessoa.periodos, data);
-            return (
-              <View key={data} style={estilos.dia}>
-                {visao === 7 && <Texto variante="pequenoForte">{rotuloDiaCurto(data)}</Texto>}
-                <Texto variante="pequeno" cor="conteudoSuave">
-                  {grade ? `Atende ${grade}` : "Não atende pela empresa"}
+      {emLista && <ListaAgenda key={`${visao}-${versaoLista}`} situacao={visao} empresaId={empresaId} />}
+      {!emLista && erro && <Aviso tom="erro">{erro}</Aviso>}
+      {!emLista && !dados && !erro && <Carregando texto="Carregando a agenda…" />}
+
+      {dados && visao === "mes" && (
+        <MesUnificado
+          agenda={dados}
+          inicio={periodo.inicio}
+          hoje={hoje}
+          aoAbrirDia={(dia) => {
+            setDe(dia);
+            setVisao("dia");
+          }}
+        />
+      )}
+
+      {dados && (visao === "dia" || visao === "semana") && dados.profissionais.length === 0 && (dados.diretos ?? []).length === 0 && (
+        <EstadoVazio titulo="Nenhum profissional ativo" descricao="Convide profissionais em Equipe → Profissionais. Quando um vínculo for aceito, os atendimentos dele aparecem aqui." />
+      )}
+      {dados &&
+        (visao === "dia" || visao === "semana") &&
+        dados.profissionais.map((pessoa) => {
+          const doPeriodo = datas.flatMap((data) => itensDoDia(pessoa, data, dados.fusoHorario)).flatMap((item) => (item.tipo === "agendamento" && naoCancelado(item.agendamento) ? [item.agendamento] : []));
+          const gradeHoje = visao === "dia" ? gradeDoDia(pessoa.periodos, de) : null;
+          return (
+            <Cartao key={pessoa.vinculoId} style={estilos.coluna}>
+              <View style={estilos.linhaEntre}>
+                {/* Foto do perfil que a empresa pode ver; sem foto, as iniciais (o mesmo avatar do app inteiro). */}
+                <AvatarIdentidade identidade={{ identidadeId: pessoa.profissional.identidadeId, nomeExibicao: pessoa.profissional.nomeExibicao, tipo: "pessoal" }} fotoUrl={pessoa.fotoUrl ?? null} />
+                <View style={estilos.flexivel}>
+                  <Texto variante="corpoForte">{pessoa.profissional.nomeExibicao}</Texto>
+                  <Texto variante="pequeno" cor="conteudoSuave">
+                    {visao === "semana" ? (pessoa.periodos.length > 0 ? `Atende ${textoDaGrade(pessoa.periodos)}` : "Sem horários pela empresa") : gradeHoje ? `Atende ${gradeHoje}` : "Não atende pela empresa neste dia"}
+                  </Texto>
+                </View>
+                <Texto variante="pequenoMedio" cor="conteudoSuave">
+                  {contar(doPeriodo.length)}
                 </Texto>
-                {itens.map((item, indice) =>
-                  item.tipo === "agendamento" ? (
-                    <View key={item.agendamento.id} style={estilos.coluna}>
-                    <Pressable accessibilityRole="button" onPress={() => setAberto(item.agendamento.id)} style={[estilos.item, item.agendamento.status === "cancelado" ? estilos.itemCancelado : estilos.itemProprio]}>
-                      <Texto variante="pequenoForte">{faixaDoItem(item, agenda.fusoHorario)}</Texto>
-                      <Texto variante="pequeno">
-                        {item.agendamento.servico.nome} · {item.agendamento.cliente.nomeExibicao}
-                      </Texto>
-                      {item.agendamento.status !== "confirmado" && (
-                        <Texto variante="pequeno" cor="conteudoSuave">
-                          {ROTULO_STATUS_AGENDAMENTO[item.agendamento.status]}
-                        </Texto>
-                      )}
-                      {rotuloEtapa(item.agendamento.operacao?.etapa, "empresa") && <Texto variante="pequenoForte">{rotuloEtapa(item.agendamento.operacao?.etapa, "empresa")}</Texto>}
-                    </Pressable>
-                    {acaoRapida(item.agendamento) && <Botao rotulo={ROTULO_ACAO_PRINCIPAL[acaoRapida(item.agendamento) as AcaoPrincipal]} compacto carregando={ocupado === item.agendamento.id} onPress={() => void agir(item.agendamento.id, acaoRapida(item.agendamento) as AcaoPrincipal)} />}
-                    </View>
-                  ) : (
-                    <View key={`ocupado-${indice}`} style={[estilos.item, estilos.itemOcupado]}>
-                      <Texto variante="pequeno" cor="conteudoSuave">
-                        {faixaDoItem(item, agenda.fusoHorario)} · Indisponível
-                      </Texto>
-                    </View>
-                  ),
-                )}
               </View>
-            );
-          })}
+              {pessoa.status !== "ativo" && (
+                <Texto variante="pequeno" cor="conteudoSuave">
+                  Vínculo encerrado
+                </Texto>
+              )}
+              {textoAtraso(pessoa.atrasoMinutos, "empresa") && (
+                <Texto variante="pequeno" cor="aviso">
+                  {textoAtraso(pessoa.atrasoMinutos, "empresa")}
+                </Texto>
+              )}
+              {datas.map((data) => {
+                const itens = itensDoDia(pessoa, data, dados.fusoHorario);
+                return (
+                  <View key={data} style={estilos.dia}>
+                    {visao === "semana" && <Texto variante="pequenoForte">{rotuloDiaCurto(data)}</Texto>}
+                    {/* No dia, a contagem do cabeçalho já diz "Nenhum agendamento"; na semana, cada dia diz o seu. */}
+                    {visao === "semana" && itens.length === 0 && (
+                      <Texto variante="pequeno" cor="conteudoSuave">
+                        Nenhum agendamento
+                      </Texto>
+                    )}
+                    {itens.map((item, indice) =>
+                      item.tipo === "agendamento" ? (
+                        itemAgendamento(item.agendamento, visao === "semana")
+                      ) : (
+                        <View key={`ocupado-${indice}`} style={[estilos.item, estilos.itemOcupado]}>
+                          <Texto variante="pequeno" cor="conteudoSuave">
+                            {faixaDoItem(item, dados.fusoHorario)} · Indisponível
+                          </Texto>
+                        </View>
+                      ),
+                    )}
+                  </View>
+                );
+              })}
+            </Cartao>
+          );
+        })}
+      {dados && (visao === "dia" || visao === "semana") && (dados.diretos ?? []).some((agendamento) => datas.includes(agendamento.data)) && (
+        <Cartao style={estilos.coluna}>
+          <Texto variante="corpoForte">Atendimentos da agenda da empresa</Texto>
+          <Texto variante="pequeno" cor="conteudoSuave">
+            Marcados direto na agenda da empresa, sem um profissional da equipe. Continuam com as mesmas ações de sempre.
+          </Texto>
+          {(dados.diretos ?? []).filter((agendamento) => datas.includes(agendamento.data)).map((agendamento) => itemAgendamento(agendamento, false))}
         </Cartao>
-      ))}
+      )}
+
       {encaixando && <FluxoEncaixe porta="equipe" empresaIdentidadeId={empresaIdentidadeId} euIdentidadeId={empresaIdentidadeId} aoFechar={() => setEncaixando(false)} aoCriar={() => void carregar()} />}
       {imprevisto && (
         <FluxoImprevisto
           porta="equipe"
-          hoje={dataLocalDoInstante(new Date(), FUSO_PADRAO)}
+          hoje={hoje}
           profissionais={profissionais}
           aoFechar={() => {
             setImprevisto(false);
@@ -339,14 +481,14 @@ function AgendaDaEquipe({ empresaId, empresaIdentidadeId, aoAgendarCliente }: { 
           }}
           aoAbrirAgendamento={(id) => {
             setImprevisto(false);
-            setAberto(id);
+            setAberto({ id, papel: "empresa" });
           }}
         />
       )}
       {aberto && (
         <ModalAgendamento
-          papel="empresa"
-          agendamentoId={aberto}
+          papel={aberto.papel}
+          agendamentoId={aberto.id}
           aoFechar={() => {
             setAberto(null);
             void carregar();
@@ -354,6 +496,51 @@ function AgendaDaEquipe({ empresaId, empresaIdentidadeId, aoAgendarCliente }: { 
         />
       )}
     </View>
+  );
+}
+
+/** O MÊS: quantos atendimentos (não cancelados) cada dia tem, somando profissionais e diretos. Tocar abre o dia. */
+function MesUnificado({ agenda, inicio, hoje, aoAbrirDia }: { agenda: AgendaEquipe; inicio: string; hoje: string; aoAbrirDia: (data: string) => void }) {
+  const contagem = new Map<string, number>();
+  const somar = (agendamento: Agendamento) => {
+    if (naoCancelado(agendamento)) contagem.set(agendamento.data, (contagem.get(agendamento.data) ?? 0) + 1);
+  };
+  for (const pessoa of agenda.profissionais) for (const item of pessoa.itens) if (item.tipo === "agendamento") somar(item.agendamento);
+  for (const agendamento of agenda.diretos ?? []) somar(agendamento);
+  return (
+    <Cartao style={estilos.coluna}>
+      <View style={estilos.semanaMes}>
+        {["D", "S", "T", "Q", "Q", "S", "S"].map((letra, indice) => (
+          <Texto key={indice} variante="pequenoForte" cor="conteudoSuave" style={estilos.celulaMes}>
+            {letra}
+          </Texto>
+        ))}
+      </View>
+      {semanasDoMes({ ano: Number(inicio.slice(0, 4)), mes: Number(inicio.slice(5, 7)) }).map((semana, linha) => (
+        <View key={linha} style={estilos.semanaMes}>
+          {semana.map((data, posicao) => {
+            if (!data) return <View key={posicao} style={estilos.celulaMes} />;
+            const quantos = contagem.get(data) ?? 0;
+            return (
+              <Pressable
+                key={data}
+                accessibilityRole="button"
+                accessibilityLabel={`${rotuloDiaCurto(data)}: ${contar(quantos)}`}
+                onPress={() => aoAbrirDia(data)}
+                style={[estilos.celulaMes, estilos.diaMes, quantos > 0 && estilos.diaMesComAtendimento, data === hoje && estilos.diaMesHoje]}
+              >
+                <Texto variante="corpoForte">{Number(data.slice(8, 10))}</Texto>
+                {quantos > 0 && (
+                  <Texto variante="mini" cor="marcaSuaveConteudo">
+                    {quantos}
+                  </Texto>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      ))}
+    </Cartao>
   );
 }
 
@@ -375,6 +562,8 @@ export function TelaVinculos() {
     [],
   );
   const carregar = useCallback(async () => adotar(await buscar()), [buscar, adotar]);
+  // A empresa propôs, aceitou ou encerrou: a lista acompanha sem atualizar à mão.
+  useAvisosDaEquipe(() => void carregar());
 
   useEffect(() => {
     let ativo = true;
@@ -427,8 +616,11 @@ export function TelaVinculos() {
 
 const estilos = StyleSheet.create({
   coluna: { gap: Espaco.tres },
+  flex: { flex: 1, minWidth: 0 },
+  escolhido: { alignItems: "center", backgroundColor: Cores.superficieSuave, borderRadius: Raio.bloco, flexDirection: "row", gap: Espaco.tres, padding: Espaco.tres },
   linha: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: Espaco.dois },
-  linhaEntre: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" },
+  linhaEntre: { alignItems: "center", flexDirection: "row", gap: Espaco.dois, justifyContent: "space-between" },
+  flexivel: { flex: 1, minWidth: 0 },
   abas: { borderBottomColor: Cores.borda, borderBottomWidth: 1, flexDirection: "row", gap: Espaco.um, minWidth: "100%" },
   abasRolagem: { flexGrow: 0 },
   aba: { borderBottomColor: "transparent", borderBottomWidth: 2, justifyContent: "center", minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.tres },
@@ -441,4 +633,10 @@ const estilos = StyleSheet.create({
   itemProprio: { backgroundColor: Cores.marcaSuave, borderLeftColor: Cores.marca, borderLeftWidth: 4 },
   itemCancelado: { backgroundColor: Cores.superficieSuave, borderLeftColor: Cores.borda, borderLeftWidth: 4 },
   itemOcupado: { backgroundColor: Cores.superficieSuave },
+  tituloPeriodo: { flexShrink: 1, textAlign: "center" },
+  semanaMes: { flexDirection: "row", gap: Espaco.um },
+  celulaMes: { alignItems: "center", flex: 1, justifyContent: "center", minHeight: 44 },
+  diaMes: { backgroundColor: Cores.superficie, borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1 },
+  diaMesComAtendimento: { backgroundColor: Cores.marcaSuave },
+  diaMesHoje: { borderColor: Cores.ouro, borderWidth: 2 },
 });

@@ -20,7 +20,7 @@ import { and, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import { serializarAgendamento } from "../../agendamentos/lib/serializar-agendamento.js";
 import { buscarAgendaDaIdentidade } from "../../agendas/repositorios/repositorio-agendas.js";
-import { buscarAgendamentoComPartes, fimOcupado, listarBloqueiosEntre } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
+import { fimOcupado, listarAgendamentosComPartes, listarBloqueiosEntre } from "../../agendamentos/repositorios/repositorio-agendamentos.js";
 import { diasComHorarioNoMes, horariosLivresDoServico } from "../../profissionais/casos-de-uso/consultar-disponibilidade.js";
 import { janelaDeDatas } from "../../profissionais/lib/motor-disponibilidade.js";
 import { lerConfiguracaoAgenda } from "../../profissionais/repositorios/repositorio-agenda.js";
@@ -33,6 +33,7 @@ import {
   type OfertaVigenteRegistro,
 } from "../repositorios/repositorio-vinculos.js";
 import { empresaQueAgendaPelaEquipe, motorDaOferta } from "./agendar-na-equipe.js";
+import { resolverFotosVisiveis, type MontarUrlPublica } from "../../perfil/lib/visibilidade-foto.js";
 
 /*
  * AGENDA DA EQUIPE (empresa com `equipe`, permissão `ver-equipe`) e a EQUIPE PÚBLICA (quem agenda).
@@ -46,7 +47,14 @@ import { empresaQueAgendaPelaEquipe, motorDaOferta } from "./agendar-na-equipe.j
 type SemAcesso = { tipo: "nao-encontrado" };
 type DadosInvalidos = { tipo: "dados-invalidos"; mensagem: string };
 
-export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId: string, consulta: unknown, agora = new Date()): Promise<{ tipo: "ok"; agenda: AgendaEquipe } | SemAcesso | DadosInvalidos> {
+export async function agendaDaEquipe(
+  banco: Banco,
+  usuarioId: string,
+  empresaId: string,
+  consulta: unknown,
+  agora = new Date(),
+  urlPublica?: MontarUrlPublica,
+): Promise<{ tipo: "ok"; agenda: AgendaEquipe } | SemAcesso | DadosInvalidos> {
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "ver-equipe"))) return { tipo: "nao-encontrado" };
   const lida = consultaAgendaEquipeSchema.safeParse(consulta);
   if (!lida.success) return { tipo: "dados-invalidos", mensagem: lida.error.issues[0]?.message ?? "Consulta inválida." };
@@ -76,7 +84,8 @@ export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId:
 
   const pessoas = [...new Set(vinculos.map((linha) => linha.profissional.identidadeId))];
   const [detalhados, outros, agendasDasPessoas, propostas] = await Promise.all([
-    Promise.all(proprios.map((item) => buscarAgendamentoComPartes(banco, item.id, { papel: "empresa", identidadeId: empresa.id }))),
+    // Numa consulta só (o mês inteiro pode ter centenas): os ids já vêm escopados nesta empresa.
+    proprios.length === 0 ? Promise.resolve([]) : listarAgendamentosComPartes(banco, inArray(agendamentos.id, proprios.map((item) => item.id)), proprios.length, 0, "asc"),
     // Só QUANDO está ocupado (nada sobre o quê): não cancelados, fora desta empresa.
     pessoas.length === 0
       ? Promise.resolve([])
@@ -106,18 +115,26 @@ export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId:
 
   // Imprevisto da EMPRESA (inteira ou de um profissional): aparece como o tempo em que aquela pessoa não atende por ela.
   const agendaDaEmpresa = await buscarAgendaDaIdentidade(banco, empresa.id);
+  // Agenda UNIFICADA: os atendimentos DIRETOS da empresa (na agenda dela, sem vínculo) — nunca como "profissional".
+  const diretos =
+    agendaDaEmpresa && !vinculoId
+      ? await listarAgendamentosComPartes(banco, and(eq(agendamentos.agendaId, agendaDaEmpresa.id), isNull(agendamentos.vinculoId), lt(agendamentos.inicio, fim), gt(agendamentos.fim, inicio)), 2000, 0, "asc")
+      : [];
   const daEmpresa = new Map(
     await Promise.all(
       vinculos.map(async (linha) => [linha.vinculo.id, agendaDaEmpresa ? bloqueiosComoTrechos({ fuso: agendaDaEmpresa.fusoHorario, trechos: await listarBloqueiosEntre(banco, agendaDaEmpresa.id, somarDias(de, -1), somarDias(ate, 1), linha.vinculo.id) }) : []] as const),
     ),
   );
 
+  // Fotos que a EMPRESA pode ver (mesma regra do perfil público), numa consulta só para todos.
+  const fotos = urlPublica ? await resolverFotosVisiveis(banco, empresa.id, vinculos.map((linha) => linha.profissional.identidadeId), urlPublica) : new Map<string, string>();
   return {
     tipo: "ok",
     agenda: {
       de,
       ate,
       fusoHorario: fuso,
+      ...(agendaDaEmpresa && !vinculoId ? { diretos: diretos.map((linha) => serializarAgendamento(linha, "profissional", agora)) } : {}),
       profissionais: vinculos.map((linha) => {
         const pessoa = linha.profissional.identidadeId;
         const meus: ItemAgendaEquipe[] = detalhados
@@ -139,6 +156,7 @@ export async function agendaDaEquipe(banco: Banco, usuarioId: string, empresaId:
           vinculoId: linha.vinculo.id,
           status: linha.vinculo.status,
           profissional: linha.profissional,
+          fotoUrl: fotos.get(linha.profissional.identidadeId) ?? null,
           periodos: vigente?.periodos ?? [],
           itens: [...meus, ...ocupado].sort((a, b) => inicioDoItem(a).localeCompare(inicioDoItem(b))),
         };
@@ -175,20 +193,25 @@ const ofertaPublica = (oferta: OfertaVigenteRegistro): OfertaPublica => ({
   duracaoMinutos: oferta.duracaoMinutos,
 });
 
+// Ninguém em particular: só fotos com visibilidade "todos".
+const OBSERVADOR_PUBLICO = "00000000-0000-0000-0000-000000000000";
+
 /** Os dois caminhos de quem agenda: por PROFISSIONAL e por SERVIÇO. Só vínculos ativos, versão vigente. */
-export async function equipePublica(banco: Banco, empresaIdentidadeId: string, agora = new Date()): Promise<EquipePublica | null> {
+export async function equipePublica(banco: Banco, empresaIdentidadeId: string, agora = new Date(), urlPublica?: MontarUrlPublica): Promise<EquipePublica | null> {
   const empresa = await empresaQueAgendaPelaEquipe(banco, empresaIdentidadeId);
   if (!empresa) return null;
   const ofertas = await listarOfertasVigentesDaEmpresa(banco, empresa.empresaId);
   if (ofertas.length === 0) return null;
   const profissionais = new Map<string, EquipePublica["profissionais"][number]>();
   const servicos = new Map<string, EquipePublica["servicos"][number]>();
+  // Foto: só a pública para qualquer um (observador desconhecido) — a mesma regra do perfil, sem expor nada a mais.
+  const fotos = urlPublica ? await resolverFotosVisiveis(banco, OBSERVADOR_PUBLICO, ofertas.map((oferta) => oferta.profissional.identidadeId), urlPublica) : new Map<string, string>();
   for (const oferta of ofertas) {
-    const pessoa = { vinculoId: oferta.vinculoId, ...oferta.profissional };
+    const pessoa = { vinculoId: oferta.vinculoId, ...oferta.profissional, fotoUrl: fotos.get(oferta.profissional.identidadeId) ?? null };
     const doProfissional = profissionais.get(oferta.vinculoId) ?? { ...pessoa, ofertas: [] };
     doProfissional.ofertas.push(ofertaPublica(oferta));
     profissionais.set(oferta.vinculoId, doProfissional);
-    const doServico = servicos.get(oferta.servicoId) ?? { servicoId: oferta.servicoId, nome: oferta.nome, descricao: oferta.descricao, ofertas: [] };
+    const doServico = servicos.get(oferta.servicoId) ?? { servicoId: oferta.servicoId, nome: oferta.nome, descricao: oferta.descricao, grupo: oferta.atividadeNome, ofertas: [] };
     doServico.ofertas.push({ ...ofertaPublica(oferta), profissional: pessoa });
     servicos.set(oferta.servicoId, doServico);
   }

@@ -32,10 +32,10 @@ describe("criar empresa: segmento → tipo → o que vai usar", () => {
     assert.deepEqual(capacidadesDaEscolha(salao, true), ["catalogo", "pedidos", "entrega", "agenda", "equipe"]);
   });
 
-  it("'O que você vai usar' em linguagem de gente; equipe aparece como em breve", () => {
-    const itens = itensDoQueVaiUsar(capacidadesDaEscolha(salao, false));
+  it("'O que você vai usar' em linguagem de gente; equipe já existe (nada de 'em breve')", () => {
+    const itens = itensDoQueVaiUsar(capacidadesDaEscolha(salao, false), "servicos");
     assert.deepEqual(itens.map((item) => item.rotulo), ["Serviços e agenda", "Equipe de profissionais"]);
-    assert.deepEqual(itens.map((item) => item.emBreve), [false, true]);
+    assert.deepEqual(itens.map((item) => item.emBreve), [false, false]);
     assert.ok(itensDoQueVaiUsar(capacidadesDaEscolha(pizzaria, false)).every((item) => !item.rotulo.includes("_")));
   });
 

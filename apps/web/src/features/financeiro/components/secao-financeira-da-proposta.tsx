@@ -59,11 +59,14 @@ export function SecaoFinanceiraDaProposta({
       {ligado && (
         <>
           <CamposDaRegra id="comissao-padrao" regra={financeiro.regra} aoMudar={(regra) => aoMudar({ ...financeiro, regra })} />
+          {/* Sem escolha: no atendimento pela empresa, quem recebe do cliente é a empresa (regra do servidor). */}
+          <p data-recebedor-informativo className="rounded-jaa-compacto bg-superficie-suave px-3 py-2 text-sm text-conteudo">
+            <span className="font-medium">Quem recebe do cliente: a empresa.</span> O profissional recebe a parte dele depois, conforme estas condições.
+            {financeiro.recebedor === "profissional" && (
+              <span className="mt-1 block text-xs text-conteudo-suave">Hoje vale a condição anterior (o profissional recebe do cliente). Se esta proposta for aceita, o recebimento passa para a empresa.</span>
+            )}
+          </p>
           <div className="grid gap-2 sm:grid-cols-2">
-            <CampoSelecao id="recebedor" rotulo="Quem recebe do cliente" data-recebedor value={financeiro.recebedor} onChange={(evento) => aoMudar({ ...financeiro, recebedor: evento.target.value as RascunhoFinanceiro["recebedor"] })}>
-              <option value="empresa">A empresa</option>
-              <option value="profissional">O profissional</option>
-            </CampoSelecao>
             <CampoSelecao id="periodicidade" rotulo="Referência de acerto" value={financeiro.periodicidade} onChange={(evento) => aoMudar({ ...financeiro, periodicidade: evento.target.value as RascunhoFinanceiro["periodicidade"] })}>
               {PERIODICIDADES_ACERTO.map((periodicidade) => (
                 <option key={periodicidade} value={periodicidade}>

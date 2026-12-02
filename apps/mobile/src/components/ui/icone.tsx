@@ -47,6 +47,8 @@ const SIMBOLOS = {
   olhoFechado: { ios: "eye.slash", android: "visibility_off", web: "visibility_off" },
   etiqueta: { ios: "tag", android: "sell", web: "sell" },
   calendario: { ios: "calendar", android: "calendar_month", web: "calendar_month" },
+  // Horário e duração (card do agendamento), como o IconeRelogio da Web.
+  relogio: { ios: "clock", android: "schedule", web: "schedule" },
   ajuda: { ios: "questionmark.circle", android: "help", web: "help" },
   copiar: { ios: "doc.on.doc", android: "content_copy", web: "content_copy" },
   grade: { ios: "square.grid.2x2", android: "grid_view", web: "grid_view" },
@@ -56,6 +58,10 @@ const SIMBOLOS = {
   sino: { ios: "bell", android: "notifications", web: "notifications" },
   // Área Profissional (o que a pessoa oferece) e "Mais" (áreas que não couberam na barra).
   maleta: { ios: "briefcase.fill", android: "work", web: "work" },
+  // O que é DA EMPRESA num número (a comissão no financeiro): o prédio, como o building-2 da Web.
+  empresa: { ios: "building.2", android: "domain", web: "domain" },
+  // Serviço de cabelo e barba no "O que vamos fazer hoje?".
+  tesoura: { ios: "scissors", android: "content_cut", web: "content_cut" },
   maisAreas: { ios: "ellipsis.circle", android: "more_horiz", web: "more_horiz" },
   /*
    * LOGÍSTICA — os três papéis de uma entrega, sempre com o MESMO desenho (mapa, rota, pedido):

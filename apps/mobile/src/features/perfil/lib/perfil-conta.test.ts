@@ -56,19 +56,23 @@ describe("senha da conta", () => {
 });
 
 describe("minhas empresas", () => {
-  it("@usuario e endereço da loja começam vazios e nada os deriva do nome (sem exemplo no placeholder)", () => {
+  it("@usuario começa vazio e nada o deriva do nome (sem exemplo no placeholder); não há campo de 'endereço da loja'", () => {
     // O formulário mora no fluxo de criação (segmento → tipo → dados).
     const tela = ler("../../empresas/components/fluxo-criar-empresa.tsx");
     assert.ok(!/sugerirSlug|slugEditado/.test(tela));
-    assert.ok(tela.includes('const [nomeUsuario, setNomeUsuario] = useState("")') && tela.includes('const [slug, setSlug] = useState("")'));
+    assert.ok(tela.includes('const [nomeUsuario, setNomeUsuario] = useState("")'));
+    assert.ok(!tela.includes("setSlug") && !tela.includes('rotulo="Endereço da loja"'), "a rota /loja não existe");
     assert.ok(tela.includes("onChangeText={setNome}"));
     assert.ok(!/placeholder="(@seunegocio|seu-negocio|pizzaria)/.test(tela));
-    assert.ok(tela.includes('placeholder="Usuário da empresa"') && tela.includes('placeholder="Endereço da loja"'));
+    assert.ok(tela.includes('placeholder="Usuário da empresa"'));
+    // O endereço público é o Link do Jaa, explicado como endereço digital, com disponibilidade ao vivo.
+    assert.ok(tela.includes("Link da empresa no Jaaa") && tela.includes("É o endereço digital da empresa, não o endereço físico."));
+    assert.ok(tela.includes("useDisponibilidadeNomeUsuario(nomeUsuario)"));
   });
 
-  it("criar só libera com os três campos preenchidos", () => {
-    assert.equal(formularioEmpresaPronto({ nome: "Pizzaria", nomeUsuario: "pizzariabh", slug: "pizzaria" }), true);
-    assert.equal(formularioEmpresaPronto({ nome: "Pizzaria", nomeUsuario: " ", slug: "pizzaria" }), false);
+  it("criar só libera com nome e @usuario preenchidos", () => {
+    assert.equal(formularioEmpresaPronto({ nome: "Pizzaria", nomeUsuario: "pizzariabh" }), true);
+    assert.equal(formularioEmpresaPronto({ nome: "Pizzaria", nomeUsuario: " " }), false);
   });
 
   it("criar empresa abre em branco: sem valor inicial, sem dado de outra empresa e sem preenchimento automático", () => {
@@ -77,10 +81,10 @@ describe("minhas empresas", () => {
     assert.ok(lista.includes("onPress={abrirFormulario}") && lista.includes("{podeCriar && criando && <FluxoCriarEmpresa"));
     const tela = ler("../../empresas/components/fluxo-criar-empresa.tsx");
     assert.equal(/pizzaria/i.test(tela.replace(/\/\*[\s\S]*?\*\//g, "")), false);
-    for (const estado of ['const [nome, setNome] = useState("")', 'const [slug, setSlug] = useState("")']) assert.ok(tela.includes(estado), estado);
-    assert.equal((tela.match(/\{\.\.\.SEM_PREENCHIMENTO_AUTOMATICO\}/g) ?? []).length, 4);
+    for (const estado of ['const [nome, setNome] = useState("")', 'const [nomeUsuario, setNomeUsuario] = useState("")']) assert.ok(tela.includes(estado), estado);
+    assert.equal((tela.match(/\{\.\.\.SEM_PREENCHIMENTO_AUTOMATICO\}/g) ?? []).length, 3);
     // Placeholders só descrevem o campo, sem exemplo concreto.
-    assert.ok(tela.includes('placeholder="Usuário da empresa"') && tela.includes('placeholder="Endereço da loja"'));
+    assert.ok(tela.includes('placeholder="Usuário da empresa"'));
   });
 
   it("quem já criou uma empresa vê 'Criar empresa' DESATIVADO, com o limite dito abaixo, e não abre o formulário", () => {

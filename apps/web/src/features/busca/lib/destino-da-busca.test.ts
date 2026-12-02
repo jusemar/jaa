@@ -35,10 +35,9 @@ describe("busca Web → agendar: serviço específico", () => {
 });
 
 describe("busca Web → agendar: pelo profissional", () => {
-  it("o Agendar da conversa/perfil continua começando pela escolha do serviço", () => {
-    const chamadas = CONVERSA.match(/abrirAgendar\([^)]*\)/g) ?? [];
-    assert.ok(chamadas.length > 0);
-    assert.ok(chamadas.every((chamada) => !chamada.includes("servicoId")), "sem serviço pré-escolhido");
+  it("o Agendar da conversa começa pela escolha do serviço, na própria conversa (2026-11-30)", () => {
+    assert.ok(CONVERSA.includes("<ContratarServico prestador={outro}"), "o fluxo único abre no centro da conversa");
+    assert.ok(!/abrirAgendar\(/.test(CONVERSA), "sem painel lateral nem serviço pré-escolhido pela conversa");
     assert.ok(!CONVERSA.includes("conversa.agendar"), "o caminho antigo pela conversa saiu");
   });
 });

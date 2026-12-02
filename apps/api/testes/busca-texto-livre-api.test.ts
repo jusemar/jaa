@@ -14,7 +14,10 @@ const CABELEIREIRO = "0199b000-0000-7000-8000-000000000013";
 const MOTOTAXI = "0199b000-0000-7000-8000-000000000012";
 const CORTE_MASCULINO = "0199b000-0000-7000-8000-000000000041";
 
-const LOCAL = { latitude: -19.9191, longitude: -43.9386 };
+// Ponto EXCLUSIVO deste arquivo (Curitiba): os arquivos de teste rodam em paralelo no mesmo banco e
+// dezenas deles criam profissionais ativos no centro de BH — uma busca de 10 km ali também os encontra
+// (corretamente), e a ordem exata conferida aqui deixaria de ser determinística.
+const LOCAL = { latitude: -25.4284, longitude: -49.2733 };
 const aoNorte = (km: number) => ({ latitude: Number((LOCAL.latitude + km * 0.009).toFixed(6)), longitude: LOCAL.longitude });
 
 const ctx = criarAmbienteIntegracao({ telefones: Array.from({ length: 7 }, (_, i) => `+553198711200${i}`), prefixoIp: "198.18.112." });

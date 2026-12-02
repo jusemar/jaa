@@ -14,6 +14,7 @@ import { chaveDoMes, mesesDoCalendario, type DiasComHorario } from "@/features/a
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import { diasParaReagendar, horariosParaReagendar, listarAgendamentos, mudarAgendamento, obterAgendamento, reagendar, type AcaoDeMudanca } from "../lib/api-agendamentos";
 import { ROTULO_ACAO, ROTULO_STATUS_AGENDAMENTO, TOM_STATUS, descreverEvento, outraParte, quandoAgendamento, textoCancelamento, textoPrazoAlteracao } from "../lib/apresentacao-agendamentos";
+import { formatarTelefoneClienteExterno } from "@jaa/contratos";
 
 type Situacao = "proximos" | "anteriores";
 
@@ -180,7 +181,15 @@ export function Detalhe({ papel, agendamentoId, aoMudar }: { papel: PapelNoAgend
   return (
     <View style={estilos.detalhe}>
       {textoCancelamento(agendamento) && <Texto cor="conteudoSuave">{textoCancelamento(agendamento)}</Texto>}
-      <Linha rotulo={papel === "cliente" ? "Profissional" : "Cliente"} valor={`${outra.nomeExibicao} · @${outra.nomeUsuario}`} />
+      {/* Cliente sem conta no Jaaa: sem @usuario; o telefone (se houver) só para quem administra. */}
+      <Linha
+        rotulo={papel === "cliente" ? "Profissional" : "Cliente"}
+        valor={
+          agendamento.clienteExterno && papel !== "cliente"
+            ? `${outra.nomeExibicao} · sem conta no Jaaa${agendamento.clienteExterno.telefone ? ` · ${formatarTelefoneClienteExterno(agendamento.clienteExterno.telefone)}` : ""}`
+            : `${outra.nomeExibicao} · @${outra.nomeUsuario}`
+        }
+      />
       <Linha rotulo="Serviço" valor={`${agendamento.servico.nome} · ${agendamento.atividade.nome}`} />
       <Linha rotulo="Valor" valor={`${formatarPrecoCentavos(agendamento.servico.precoCentavos)} · ${formatarDuracaoMinutos(agendamento.servico.duracaoMinutos)}`} />
       {agendamento.observacao && <Linha rotulo="Observação" valor={agendamento.observacao} />}

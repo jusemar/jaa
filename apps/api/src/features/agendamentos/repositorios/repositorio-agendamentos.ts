@@ -72,6 +72,15 @@ export async function inserirAgendamento(
   return linha.id;
 }
 
+/** Cliente sem conta: a mesma tentativa, dentro da agenda (índice `agendamentos_id_cliente_externo_unico`). */
+export async function buscarAgendamentoExternoPorTentativa(banco: Executor, agendaId: string, idCliente: string): Promise<AgendamentoRegistro | null> {
+  const [linha] = await banco
+    .select()
+    .from(agendamentos)
+    .where(and(eq(agendamentos.agendaId, agendaId), eq(agendamentos.idCliente, idCliente), isNull(agendamentos.clienteIdentidadeId)));
+  return linha ?? null;
+}
+
 export async function buscarAgendamentoPorTentativa(banco: Executor, clienteIdentidadeId: string, idCliente: string): Promise<AgendamentoRegistro | null> {
   const [linha] = await banco
     .select()
@@ -85,7 +94,16 @@ export async function buscarAgendamentoPorTentativa(banco: Executor, clienteIden
 const colunasComPartes = {
   agendamento: agendamentos,
   profissional: { identidadeId: profissional.id, nomeExibicao: profissional.nomeExibicao, nomeUsuario: profissional.nomeUsuario },
-  cliente: { identidadeId: cliente.id, nomeExibicao: cliente.nomeExibicao, nomeUsuario: cliente.nomeUsuario },
+  /*
+   * Cliente SEM conta (0078): o formato de sempre (o APK em uso só conhece este), com o id do PRÓPRIO
+   * agendamento no lugar da identidade (não há identidade; nada a abrir) e @usuario vazio. Quem sabe tratar lê
+   * `clienteExterno` (nome e telefone), que só o lado de quem administra recebe.
+   */
+  cliente: {
+    identidadeId: sql<string>`coalesce(${cliente.id}, ${agendamentos.id})`,
+    nomeExibicao: sql<string>`coalesce(${cliente.nomeExibicao}, ${agendamentos.clienteExternoNome}, '')`,
+    nomeUsuario: sql<string>`coalesce(${cliente.nomeUsuario}, '')`,
+  },
   empresa: { identidadeId: empresa.id, nomeExibicao: empresa.nomeExibicao, nomeUsuario: empresa.nomeUsuario },
   vinculo: { id: vinculosProfissionais.id, empresaId: vinculosProfissionais.empresaId, status: vinculosProfissionais.status },
   // Serviços extras e a oferta pendente, numa subconsulta por linha (sem N+1). Só o que já é público no atendimento.
@@ -138,7 +156,7 @@ function consultaComPartes(banco: Executor) {
     .from(agendamentos)
     .innerJoin(agendas, eq(agendas.id, agendamentos.agendaId))
     .innerJoin(profissional, eq(profissional.id, agendas.identidadeId))
-    .innerJoin(cliente, eq(cliente.id, agendamentos.clienteIdentidadeId))
+    .leftJoin(cliente, eq(cliente.id, agendamentos.clienteIdentidadeId))
     .leftJoin(vinculosProfissionais, eq(vinculosProfissionais.id, agendamentos.vinculoId))
     .leftJoin(empresa, eq(empresa.empresaId, vinculosProfissionais.empresaId));
 }
@@ -173,12 +191,22 @@ export async function travarAgendamento(transacao: Transacao, agendamentoId: str
  * "anteriores" = todo o resto (terminados, cancelados, finalizados), do mais recente ao mais antigo.
  */
 // Quem entra em cada situação: Próximos = confirmados que ainda não terminaram; Anteriores = o resto.
-function filtroDaSituacao(lado: { papel: PapelNoAgendamento; identidadeId: string }, situacao: "proximos" | "anteriores", agora: Date) {
+/*
+ * AGENDA UNIFICADA da empresa: os atendimentos marcados por ela (pelos vínculos) MAIS os diretos da agenda dela.
+ * A rota já conferiu que a conta opera a empresa; cada linha sai com o papel de quem a administra (empresa ou
+ * dona da agenda), então as ações e as portas continuam as de sempre.
+ */
+export type EscopoDaLista = { papel: PapelNoAgendamento; identidadeId: string } | { unificadaDaEmpresa: string };
+
+const escopoDaLista = (escopo: EscopoDaLista): SQL =>
+  "unificadaDaEmpresa" in escopo ? (or(doLado("empresa", escopo.unificadaDaEmpresa), doLado("profissional", escopo.unificadaDaEmpresa)) ?? sql`false`) : doLado(escopo.papel, escopo.identidadeId);
+
+function filtroDaSituacao(lado: EscopoDaLista, situacao: "proximos" | "anteriores", agora: Date) {
   // Com o cliente presente ou em atendimento continua em "próximos", mesmo passando do fim previsto.
   const presente = sql`(${agendamentos.chegadaEm} is not null or ${agendamentos.inicioRealEm} is not null)`;
   const proximos = and(eq(agendamentos.status, "confirmado"), or(gte(agendamentos.fim, agora), presente));
   const anteriores = or(ne(agendamentos.status, "confirmado"), and(lt(agendamentos.fim, agora), sql`not ${presente}`));
-  return and(doLado(lado.papel, lado.identidadeId), situacao === "proximos" ? proximos : anteriores);
+  return and(escopoDaLista(lado), situacao === "proximos" ? proximos : anteriores);
 }
 
 /**
@@ -188,7 +216,7 @@ function filtroDaSituacao(lado: { papel: PapelNoAgendamento; identidadeId: strin
  */
 export async function listarAgendamentosDoLado(
   banco: Executor,
-  lado: { papel: PapelNoAgendamento; identidadeId: string },
+  lado: EscopoDaLista,
   situacao: "proximos" | "anteriores",
   agora: Date,
   limite: number,
@@ -204,7 +232,7 @@ export async function listarAgendamentosDoLado(
 }
 
 /** Quantos agendamentos a mesma lista tem no total (para "página X de Y"). */
-export async function contarAgendamentosDoLado(banco: Executor, lado: { papel: PapelNoAgendamento; identidadeId: string }, situacao: "proximos" | "anteriores", agora: Date): Promise<number> {
+export async function contarAgendamentosDoLado(banco: Executor, lado: EscopoDaLista, situacao: "proximos" | "anteriores", agora: Date): Promise<number> {
   const [linha] = await banco
     .select({ total: count() })
     .from(agendamentos)

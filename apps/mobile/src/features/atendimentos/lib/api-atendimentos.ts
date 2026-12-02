@@ -16,6 +16,7 @@ import {
   type PainelFila,
   type PapelNoAgendamento,
   type ResultadoBloqueioExtraordinario,
+  type RegistrarEncaixeEntrada,
 } from "@jaa/contratos";
 import { requisitarApi, type RespostaApi } from "@/lib/api";
 import { cabecalhosIdentidadeAtuante } from "@/lib/identidade-atuante";
@@ -50,7 +51,8 @@ export const adicionarObservacao = (porta: Porta, id: string, texto: string): Pr
 export const historicoDoCliente = (porta: Porta, clienteId: string, pagina: number): Promise<RespostaApi<HistoricoCliente>> => requisitarApi(`/${porta}/clientes/${clienteId}/historico?pagina=${pagina}`, historicoClienteSchema, get());
 
 export const analisarEncaixe = (porta: Porta, servicoId: string): Promise<RespostaApi<AnaliseEncaixe>> => requisitarApi(`/${porta}/encaixes/analise?servicoId=${servicoId}`, analiseEncaixeSchema, get());
-export const registrarEncaixe = (porta: Porta, entrada: { idCliente: string; clienteIdentidadeId: string; servicoId: string; aceitarRisco?: boolean }): Promise<RespostaApi<Agendamento>> =>
+// Cliente com conta (`clienteIdentidadeId`) OU sem conta (`clienteExterno`: nome e telefone opcional).
+export const registrarEncaixe = (porta: Porta, entrada: RegistrarEncaixeEntrada): Promise<RespostaApi<Agendamento>> =>
   requisitarApi(`/${porta}/encaixes`, agendamentoSchema, post(entrada));
 
 export const registrarImprevisto = (porta: Porta, entrada: { data: string; horaInicio?: string; horaFim?: string; motivo?: string; vinculoId?: string }): Promise<RespostaApi<ResultadoBloqueioExtraordinario>> =>

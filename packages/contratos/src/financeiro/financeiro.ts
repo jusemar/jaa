@@ -32,8 +32,34 @@ export const registrarAcertoEntradaSchema = z
   .strict();
 export type RegistrarAcertoEntrada = z.input<typeof registrarAcertoEntradaSchema>;
 
-export const registrarAjusteEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, aFavorDe: ladoFinanceiroSchema, motivo: textoObrigatorio("o motivo do ajuste", 200) }).strict();
+/*
+ * O motivo do AJUSTE é opcional (uma linha, até 100 caracteres, espaços contam); sem ele, o servidor grava um texto
+ * padrão (o banco continua exigindo um motivo em todo ajuste, até 200 caracteres).
+ */
+export const MOTIVO_PADRAO_AJUSTE = "Ajuste entre as partes";
+export const MAXIMO_MOTIVO_AJUSTE = 100;
+const motivoDoAjuste = z
+  .string()
+  .optional()
+  .transform((valor) => (valor ?? "").normalize("NFC"))
+  .pipe(z.string().regex(/^[^\r\n]*$/, "O motivo deve ter uma linha só."))
+  .transform((valor) => valor.trim())
+  .pipe(z.string().max(MAXIMO_MOTIVO_AJUSTE, `No máximo ${MAXIMO_MOTIVO_AJUSTE} caracteres.`))
+  .transform((valor) => (valor === "" ? MOTIVO_PADRAO_AJUSTE : valor))
+  .pipe(z.string().min(3, "O motivo precisa de pelo menos 3 letras, ou deixe em branco."));
+
+// AJUSTE SOLTO (APK em uso): muda o saldo a favor de um lado; limitado ao recebido de clientes no vínculo.
+export const registrarAjusteEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, aFavorDe: ladoFinanceiroSchema, motivo: motivoDoAjuste }).strict();
 export type RegistrarAjusteEntrada = z.input<typeof registrarAjusteEntradaSchema>;
+
+/*
+ * AJUSTE DE REMUNERAÇÃO (`POST /empresas/:id/financeiro/vinculos/:vinculoId/ajuste-remuneracao`): pagamento
+ * (aumentar) ou devolução (reduzir) feito por fora entre a EMPRESA e o profissional, sem escolher atendimento. Muda a
+ * divisão acumulada do vínculo (comissão ↔ remuneração), não mexe no saldo; só a empresa registra, o profissional é
+ * avisado.
+ */
+export const registrarAjusteDeRemuneracaoEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, sentido: z.enum(["aumentar", "reduzir"]), motivo: motivoDoAjuste }).strict();
+export type RegistrarAjusteDeRemuneracaoEntrada = z.input<typeof registrarAjusteDeRemuneracaoEntradaSchema>;
 
 // Sem valor: estorna tudo o que ainda não foi estornado.
 export const registrarEstornoEntradaSchema = z.object({ idCliente: z.uuid(), valorCentavos: valorLancamentoSchema.optional(), motivo: textoObrigatorio("o motivo do estorno", 200) }).strict();
@@ -44,7 +70,7 @@ export type RegistrarEstornoEntrada = z.input<typeof registrarEstornoEntradaSche
  * Até lá nada muda na conta; aceito, vira um lançamento compensatório novo, nunca a reescrita de um antigo.
  */
 export const solicitarCorrecaoEntradaSchema = z.discriminatedUnion("tipo", [
-  z.object({ tipo: z.literal("ajuste"), idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, motivo: textoObrigatorio("o motivo da correção", 200) }).strict(),
+  z.object({ tipo: z.literal("ajuste"), idCliente: z.uuid(), valorCentavos: valorLancamentoSchema, motivo: motivoDoAjuste }).strict(),
   z.object({ tipo: z.literal("estorno"), idCliente: z.uuid(), originalId: z.uuid(), valorCentavos: valorLancamentoSchema.optional(), motivo: textoObrigatorio("o motivo da correção", 200) }).strict(),
 ]);
 export type SolicitarCorrecaoEntrada = z.input<typeof solicitarCorrecaoEntradaSchema>;
@@ -70,6 +96,13 @@ export type PedidoCorrecao = z.infer<typeof pedidoCorrecaoSchema>;
 
 export const listaPedidosCorrecaoSchema = z.object({ itens: z.array(pedidoCorrecaoSchema) }).strict();
 export type ListaPedidosCorrecao = z.infer<typeof listaPedidosCorrecaoSchema>;
+
+/*
+ * O que dá para PAGAR em cada vínculo: só o que vem de atendimentos ainda não pagos (ajuste nunca vira cobrança nem
+ * botão "Pagar"), e nunca mais que o saldo. Endpoint próprio: os totais são `.strict()` no APK em uso.
+ */
+export const pendenciasPagaveisSchema = z.object({ itens: z.array(z.object({ vinculoId: z.uuid(), aPagarCentavos: z.number().int(), aReceberCentavos: z.number().int() }).strict()) }).strict();
+export type PendenciasPagaveis = z.infer<typeof pendenciasPagaveisSchema>;
 
 export const JANELA_MAXIMA_DEMONSTRATIVO_DIAS = 366;
 

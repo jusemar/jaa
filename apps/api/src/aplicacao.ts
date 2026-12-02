@@ -168,7 +168,7 @@ export async function criarAplicacao({
   registrarRotasBusca(servidor, { banco, autenticacao, armazenamento });
   registrarRotasAgendamentos(servidor, { banco, autenticacao, eventosMensagens });
   registrarRotasAgenda(servidor, { banco, autenticacao });
-  registrarRotasEquipe(servidor, { banco, autenticacao, eventosMensagens });
+  registrarRotasEquipe(servidor, { banco, autenticacao, eventosMensagens, urlPublica: (chave) => armazenamento.urlPublica(chave) });
   registrarRotasAtendimentos(servidor, { banco, autenticacao, eventosMensagens });
   registrarRotasFinanceiro(servidor, { banco, autenticacao, eventosMensagens });
   registrarRotasNotificacoes(servidor, { banco, autenticacao });

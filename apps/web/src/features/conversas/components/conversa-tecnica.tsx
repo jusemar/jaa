@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  NOME_SEGMENTO,
   EVENTO_MENSAGEM_ATUALIZADA,
   EVENTO_MENSAGEM_EXCLUIDA_PARA_MIM,
   EVENTO_MENSAGEM_NOVA,
@@ -33,6 +34,7 @@ import {
   IconeEnviar,
   IconeCalendario,
   IconeLoja,
+  IconeSacola,
   IconePedidos,
 } from "@/components/ui/icones";
 import { obterClienteRealtime } from "@/lib/realtime/cliente-realtime";
@@ -68,14 +70,15 @@ import {
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
 import { TEXTO_CONTA_PARA_CONFIRMAR, TEXTO_CONTA_PARA_ENDERECO } from "@/features/carrinho/lib/carrinho-do-visitante";
-import { FluxoAgendarEquipe } from "@/features/equipe/components/fluxo-agendar-equipe";
+import { ContratarServico } from "@/features/agendar/components/contratar-servico";
 import { useTemEquipe } from "@/features/equipe/hooks/use-tem-equipe";
-import { abrirAgendar, abrirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
+import { abrirAgendarCliente } from "@/features/agendar/lib/abrir-agendar";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { ehSuporte, useSuporte } from "@/features/suporte/lib/suporte";
 import { Folha } from "@/components/ui/folha";
 import { Botao } from "@/components/ui/primitivos";
 import { useFuncionamento } from "@/features/catalogo/hooks/use-funcionamento";
+import { useRecursosDaEmpresa } from "@/features/catalogo/hooks/use-recursos-da-empresa";
 import {
   PainelCarrinho,
   PainelPedidoVazio,
@@ -160,7 +163,7 @@ function BotaoCabecalho({
   titulo: string;
   // Badge posicionado sobre o ícone (ex.: quantidade do carrinho).
   marcador?: ReactNode;
-  dados?: Record<string, boolean>;
+  dados?: Record<string, boolean | string>;
   aoClicar: () => void;
   children: ReactNode;
 }) {
@@ -302,7 +305,15 @@ export function ConversaTecnica({
   const [ocupado, setOcupado] = useState(false);
   // O Suporte oficial é empresarial por baixo, mas não é loja: sem catálogo nem carrinho com ele.
   const suporte = useSuporte();
-  const outraEhLoja = conversa.outraIdentidade.tipo === "empresarial" && !ehSuporte(suporte, conversa.outraIdentidade.identidadeId);
+  const outraEhEmpresa = conversa.outraIdentidade.tipo === "empresarial" && !ehSuporte(suporte, conversa.outraIdentidade.identidadeId);
+  /*
+   * Catálogo e carrinho existem só quando os RECURSOS da empresa estão ligados (regra única
+   * `recursosDaEmpresaParaCliente`, decidida no servidor): empresa só de serviços fica com a agenda. O ícone de
+   * cardápio é da Alimentação; os outros segmentos que vendem mostram um catálogo genérico de produtos.
+   */
+  const recursos = useRecursosDaEmpresa(outraEhEmpresa ? conversa.outraIdentidade.identidadeId : null);
+  const outraEhLoja = outraEhEmpresa && recursos.catalogo;
+  const ehCardapio = recursos.apresentacao === "cardapio";
   // Catálogo (consulta de cliente) aberto dentro da conversa com uma empresa.
   const [catalogoAberto, setCatalogoAberto] = useState(
     conversa.abrirCardapio === true && conversa.outraIdentidade.tipo === "empresarial",
@@ -312,7 +323,12 @@ export function ConversaTecnica({
    * lugar das mensagens a pessoa não as está vendo: a conversa deixa de contar, e a mensagem toca.
    * Fechar a conversa ou sair para outra área limpa o registro.
    */
-  const mensagensAVista = !catalogoAberto;
+  /*
+   * CONTRATAR UM SERVIÇO: o agendamento do cliente abre AQUI, no lugar das mensagens (como o catálogo), numa tela
+   * só — sem a pergunta "com a empresa ou com a equipe" e sem painéis em sequência.
+   */
+  const [contratando, setContratando] = useState(false);
+  const mensagensAVista = !catalogoAberto && !contratando;
   useEffect(() => {
     definirConversaAberta(mensagensAVista ? conversa.id : null);
     return () => definirConversaAberta(null);
@@ -336,14 +352,13 @@ export function ConversaTecnica({
   const possoAgendarOutro = agendaPropria && conversa.outraIdentidade.tipo === "pessoal";
   // A outra é uma EMPRESA que agenda pela equipe (vínculos ativos): o servidor decide.
   const temEquipe = useTemEquipe(tipoIdentidade === "pessoal" && conversa.outraIdentidade.tipo === "empresarial" ? conversa.outraIdentidade.identidadeId : null);
-  const [agendandoEquipe, setAgendandoEquipe] = useState(false);
   // Mais de um sentido possível: "Agendar" pergunta qual.
   const [escolhaAgendar, setEscolhaAgendar] = useState(false);
   // Perfil da outra identidade, aberto pelo nome/foto do cabeçalho.
   const [perfilAberto, setPerfilAberto] = useState(false);
   const fecharPerfil = useCallback(() => setPerfilAberto(false), []);
   // Carrinho + pedido: só existem quando uma pessoa conversa com uma empresa.
-  const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja;
+  const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja && recursos.pedidos;
   /*
    * VISITANTE monta o carrinho à vontade (adicionar, montagem, quantidade, remover, valores); a conta só
    * é pedida ao ESCOLHER O ENDEREÇO (entrega) ou ao CONFIRMAR (retirada e entrega). Nada é criado antes:
@@ -1089,7 +1104,16 @@ export function ConversaTecnica({
           aoAbrirPerfil={() => setPerfilAberto(true)}
           inicio={inicioCabecalho}
           bloqueada={bloqueada}
+          // Agendando: o MESMO cabeçalho vira o do agendamento (segmento + "Conversar"), sem uma segunda barra.
+          {...(contratando ? { subtitulo: recursos.segmento ? NOME_SEGMENTO[recursos.segmento] : outro.tipo === "empresarial" ? "Empresa" : "Profissional" } : {})}
           acoes={
+            contratando ? (
+              <button type="button" data-voltar-conversa aria-label="Conversar" title="Voltar à conversa" onClick={() => setContratando(false)} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-jaa-compacto border border-borda bg-superficie px-2.5 text-sm font-medium text-conteudo hover:bg-realce sm:min-h-9 sm:px-3">
+                <IconeConversa className="h-4 w-4" />
+                {/* No celular estreito só o ícone: o nome da empresa precisa do espaço. */}
+                <span className="hidden sm:inline">Conversar</span>
+              </button>
+            ) : (
             <div className="flex items-center gap-1">
             {/*
               "Agendar", no mesmo lugar do cardápio da empresa: marcar COM a outra pessoa (ela tem agenda) e/ou
@@ -1102,10 +1126,13 @@ export function ConversaTecnica({
                 dados={{ "data-abrir-agendar": true }}
                 aoClicar={() => {
                   const pessoa = { identidadeId: outro.identidadeId, nomeExibicao: outro.nomeExibicao, nomeUsuario: outro.nomeUsuario };
-                  if ([temAgenda, possoAgendarOutro, temEquipe].filter(Boolean).length > 1) setEscolhaAgendar(true);
-                  else if (temEquipe) setAgendandoEquipe(true);
-                  else if (possoAgendarOutro) abrirAgendarCliente(pessoa);
-                  else abrirAgendar(pessoa);
+                  const contratavel = temAgenda || temEquipe;
+                  // Só pergunta quando são intenções DIFERENTES: contratar o outro ou pôr o outro na MINHA agenda.
+                  if (contratavel && possoAgendarOutro) setEscolhaAgendar(true);
+                  else if (contratavel) {
+                    setCatalogoAberto(false);
+                    setContratando((aberto) => !aberto);
+                  } else abrirAgendarCliente(pessoa);
                 }}
               >
                 <IconeCalendario className="h-5 w-5" />
@@ -1116,8 +1143,17 @@ export function ConversaTecnica({
                 <div data-escolha-agendar className="flex flex-col gap-2 pb-2">
                   {[
                     ...(possoAgendarOutro ? [{ rotulo: `${outro.nomeExibicao} na sua Agenda`, abrir: abrirAgendarCliente }] : []),
-                    ...(temAgenda ? [{ rotulo: `Marcar horário com ${outro.nomeExibicao}`, abrir: abrirAgendar }] : []),
-                    ...(temEquipe ? [{ rotulo: `Agendar com a equipe de ${outro.nomeExibicao}`, abrir: () => setAgendandoEquipe(true) }] : []),
+                    ...(temAgenda || temEquipe
+                      ? [
+                          {
+                            rotulo: `Agendar um serviço com ${outro.nomeExibicao}`,
+                            abrir: () => {
+                              setCatalogoAberto(false);
+                              setContratando(true);
+                            },
+                          },
+                        ]
+                      : []),
                   ].map(({ rotulo, abrir }) => (
                     <Botao
                       key={rotulo}
@@ -1134,7 +1170,6 @@ export function ConversaTecnica({
                 </div>
               </Folha>
             )}
-            {agendandoEquipe && <FluxoAgendarEquipe empresaIdentidadeId={outro.identidadeId} quem={{ quem: "cliente", empresaIdentidadeId: outro.identidadeId }} euIdentidadeId={identidadeId} aoFechar={() => setAgendandoEquipe(false)} />}
             {outraEhLoja && (
               /*
                 CABEÇALHO SÓ COM ÍCONES: rótulo escrito virava três palavras competindo com o nome da
@@ -1146,13 +1181,19 @@ export function ConversaTecnica({
               <div className="flex items-center gap-1">
                 <BotaoCabecalho
                   ativo={!catalogoAberto}
-                  titulo={catalogoAberto ? "Voltar à conversa" : "Ver cardápio"}
-                  aoClicar={() => setCatalogoAberto((aberto) => !aberto)}
+                  titulo={catalogoAberto ? "Voltar à conversa" : ehCardapio ? "Ver cardápio" : "Ver produtos"}
+                  dados={{ "data-abrir-catalogo": recursos.apresentacao }}
+                  aoClicar={() => {
+                    setContratando(false);
+                    setCatalogoAberto((aberto) => !aberto);
+                  }}
                 >
                   {catalogoAberto ? (
                     <IconeConversa className="h-5 w-5" />
-                  ) : (
+                  ) : ehCardapio ? (
                     <IconeLoja className="h-5 w-5" />
+                  ) : (
+                    <IconeSacola className="h-5 w-5" />
                   )}
                 </BotaoCabecalho>
 
@@ -1201,6 +1242,7 @@ export function ConversaTecnica({
             {/* O MESMO menu (e as mesmas ações) do "⋯" da lista: limpar, apagar, bloquear/desbloquear. */}
             {aoAcaoConversa && <AcoesDaConversa alvo={{ id: conversa.id, outraIdentidade: outro }} aoExecutar={aoAcaoConversa} />}
             </div>
+            )
           }
         />
       </div>
@@ -1335,7 +1377,9 @@ export function ConversaTecnica({
         <div
           className={`col-start-1 row-start-1 min-h-0 min-w-0 flex-col xl:flex ${painelPedidoOcupado ? "hidden" : "flex"}`}
         >
-          {catalogoAberto && outraEhLoja ? (
+          {contratando && (temAgenda || temEquipe) ? (
+            <ContratarServico prestador={outro} aoVoltar={() => setContratando(false)} />
+          ) : catalogoAberto && outraEhLoja ? (
             <div className="painel-entrando min-h-0 flex-1 overflow-y-auto">
               <CatalogoDaEmpresa
                 identidadeEmpresaId={outro.identidadeId}
@@ -1493,7 +1537,8 @@ export function ConversaTecnica({
           área do sistema no celular.
         */}
         <div
-          className={`col-start-1 row-start-3 min-w-0 px-2 pt-1 sm:px-4 xl:row-start-2 xl:block ${painelPedidoOcupado ? "hidden" : "block"}`}
+          // Durante o agendamento o campo de mensagens sai de cena (volta ao retornar à conversa).
+          className={`col-start-1 row-start-3 min-w-0 px-2 pt-1 sm:px-4 xl:row-start-2 ${contratando ? "hidden" : `xl:block ${painelPedidoOcupado ? "hidden" : "block"}`}`}
           style={{
             paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
           }}

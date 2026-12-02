@@ -128,7 +128,7 @@ describe("tela de sucesso, visual dos dias e observação", () => {
     assert.equal(fluxo.match(/void confirmar\(\)/g)?.length, 1);
   });
 
-  it("cada dia é um QUADRADO de cor cheia: verde forte, cinza forte, dourado (hoje) e cinza claro (fora)", () => {
+  it("cada dia é um QUADRADO de cor cheia: verde forte, cinza forte e cinza claro (fora); hoje com moldura dourada", () => {
     assert.doesNotMatch(calendario, /line-through|pontoDisponivel/, "sem risco e sem ponto");
     assert.match(calendario, /dia: \{ borderColor: "transparent", borderRadius: Raio\.bloco/, "quadrado arredondado, não círculo");
     assert.match(calendario, /"com-horario": \{ fundo: "marcaForte", texto: "marcaConteudo" \}/);
@@ -137,7 +137,10 @@ describe("tela de sucesso, visual dos dias e observação", () => {
     assert.match(calendario, /fora: \{ fundo: "superficieSuave", texto: "conteudoSuave" \}/);
     assert.match(calendario, /verificando: \{ fundo: "realce"/);
     // Selecionado: moldura escura em volta do quadrado (forma), além da cor.
-    assert.match(calendario, /escolhido && estilos\.diaEscolhido/);
+    assert.match(calendario, /escolhido \? estilos\.diaEscolhido : hoje \? estilos\.diaHoje : null/);
+    // "Hoje" é uma moldura dourada À PARTE: a cor do quadrado é sempre a disponibilidade real (hoje sem horário fica cinza).
+    assert.match(calendario, /const estado = situacao;/);
+    assert.match(calendario, /diaHoje: \{ borderColor: Cores\.ouro \}/);
     assert.match(calendario, /diaEscolhido: \{ borderColor: Cores\.conteudo \}/);
     assert.match(calendario, /accessibilityState=\{\{ disabled: !tocavel, selected: escolhido \}\}/);
     assert.match(calendario, /rotuloAcessivelDoDia\(rotuloData\(data\), situacao, hoje\)/);

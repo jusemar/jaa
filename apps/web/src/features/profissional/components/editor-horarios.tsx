@@ -21,10 +21,10 @@ import {
 import type { AplicarMutacao, AtividadeOperavel, OperacoesAtividade } from "./tipos";
 
 // O campo de hora do navegador não aceita 24:00: no FIM, 00:00 significa "até a meia-noite".
-const exibirFim = (fim: string) => (fim === "24:00" ? "00:00" : fim);
-const lerFim = (valor: string) => (valor === "00:00" ? "24:00" : valor);
+export const exibirFim = (fim: string) => (fim === "24:00" ? "00:00" : fim);
+export const lerFim = (valor: string) => (valor === "00:00" ? "24:00" : valor);
 
-const ESTILO_HORA = "min-h-11 w-[6.5rem] rounded-jaa-compacto border border-borda bg-superficie px-2 text-base sm:min-h-10";
+export const ESTILO_HORA = "min-h-11 w-[6.5rem] rounded-jaa-compacto border border-borda bg-superficie px-2 text-base sm:min-h-10";
 
 /**
  * HORÁRIOS DE ATENDIMENTO desta atividade: quando a pessoa atende nela (vários períodos por dia, dia
@@ -43,6 +43,7 @@ export function EditorHorarios<R>({
   pendente,
   aoMudarPendencia,
   sempreEditando = false,
+  descricao = "Só desta atividade. Use mais de um período para pausas.",
 }: {
   atividade: AtividadeOperavel;
   aplicar: AplicarMutacao<R>;
@@ -51,6 +52,8 @@ export function EditorHorarios<R>({
   // Avisa o editor da atividade: há horário alterado e não salvo (não dá para voltar).
   aoMudarPendencia: (pendente: boolean) => void;
   sempreEditando?: boolean;
+  // Texto sob o título (na Agenda → Serviços, a atividade aparece como categoria).
+  descricao?: string;
 }) {
   const [editandoEscolhido, setEditando] = useState(false);
   const editando = sempreEditando || editandoEscolhido;
@@ -109,7 +112,7 @@ export function EditorHorarios<R>({
           <span aria-hidden="true" className="font-semibold text-conteudo">
             Horários de atendimento
           </span>
-          <span className="text-sm text-conteudo-suave">Só desta atividade. Use mais de um período para pausas.</span>
+          <span className="text-sm text-conteudo-suave">{descricao}</span>
         </div>
         <Botao aparencia="secundario" data-copiar-horarios onClick={() => setCopiando({ origem: origemSugerida(grade), destinos: [] })} className="shrink-0" aria-label="Copiar horários entre dias">
           <IconeCopiar className="h-4 w-4" />
@@ -218,7 +221,7 @@ export function EditorHorarios<R>({
 }
 
 // Dia sugerido como origem: o primeiro que já tem horário (copiar de um dia aberto é o caso comum).
-function origemSugerida(grade: GradeSemanal): number {
+export function origemSugerida(grade: GradeSemanal): number {
   return DIAS.find(({ dia }) => (grade[dia] ?? []).length > 0)?.dia ?? 1;
 }
 
@@ -229,7 +232,7 @@ const resumoDoDia = (faixas: readonly FaixaHorario[]) => (faixas.length === 0 ? 
  * origem vão para cada destino (origem fechada fecha os destinos). Só mexe no rascunho; gravar
  * continua sendo "Salvar horários".
  */
-function CopiarHorarios({
+export function CopiarHorarios({
   grade,
   copiando,
   aoMudar,

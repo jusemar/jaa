@@ -63,15 +63,14 @@ export function SecaoFinanceiraDaProposta({
       {ligado && (
         <>
           <CamposDaRegra regra={financeiro.regra} aoMudar={(regra) => aoMudar({ ...financeiro, regra })} />
-          <Opcoes
-            rotulo="Quem recebe do cliente"
-            valor={financeiro.recebedor}
-            opcoes={[
-              ["empresa", "A empresa"],
-              ["profissional", "O profissional"],
-            ]}
-            aoMudar={(recebedor) => aoMudar({ ...financeiro, recebedor })}
-          />
+          {/* Sem escolha: no atendimento pela empresa, quem recebe do cliente é a empresa (regra do servidor). */}
+          <View style={estilos.informativo}>
+            <Texto variante="pequenoForte">Quem recebe do cliente: a empresa.</Texto>
+            <Texto variante="pequeno" cor="conteudoSuave">
+              O profissional recebe a parte dele depois, conforme estas condições.
+              {financeiro.recebedor === "profissional" ? " Hoje vale a condição anterior (o profissional recebe do cliente); se esta proposta for aceita, o recebimento passa para a empresa." : ""}
+            </Texto>
+          </View>
           <Opcoes rotulo="Quem pode dar desconto" valor={financeiro.descontoQuem} opcoes={QUEM_CONCEDE_DESCONTO.map((quem) => [quem, NOME_QUEM_CONCEDE_DESCONTO[quem]] as const)} aoMudar={(descontoQuem) => aoMudar({ ...financeiro, descontoQuem })} />
           <CampoTexto rotulo="Até quanto sem pedir aceite (%)" keyboardType="decimal-pad" value={financeiro.descontoLimite} onChangeText={(descontoLimite) => aoMudar({ ...financeiro, descontoLimite })} />
           <Opcoes rotulo="Referência de acerto" valor={financeiro.periodicidade} opcoes={PERIODICIDADES_ACERTO.map((periodicidade) => [periodicidade, NOME_PERIODICIDADE_ACERTO[periodicidade]] as const)} aoMudar={(periodicidade) => aoMudar({ ...financeiro, periodicidade })} />
@@ -92,6 +91,7 @@ export function SecaoFinanceiraDaProposta({
 }
 
 const estilos = StyleSheet.create({
+  informativo: { backgroundColor: Cores.superficieSuave, borderRadius: Raio.compacto, gap: 2, padding: Espaco.dois },
   bloco: { gap: Espaco.um },
   chip: { alignItems: "center", borderColor: Cores.borda, borderRadius: Raio.compacto, borderWidth: 1, justifyContent: "center", minHeight: ALTURA_TOQUE, paddingHorizontal: Espaco.tres },
   chipAtivo: { backgroundColor: Cores.marca, borderColor: Cores.marca },

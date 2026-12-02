@@ -2,17 +2,18 @@ import {
   CAPACIDADES_COM_TELA,
   capacidadesNaCriacao,
   PERGUNTA_HIBRIDA,
-  ROTULO_CAPACIDADE,
+  rotuloCapacidade,
   tipoDescricaoSchema,
   type CapacidadeEmpresa,
   type CriarEmpresaEntrada,
   type ModalidadePedido,
+  type SegmentoEmpresa,
   type TipoEmpresa,
 } from "@jaa/contratos";
 
 /*
  * CRIAR EMPRESA em passos curtos: segmento → tipo (+ descrição no "Outro") → "O que você vai usar"
- * (com a pergunta híbrida) → nome, @usuario e endereço. Regras de TELA (o servidor decide de novo
+ * (com a pergunta híbrida) → nome e @usuario (o Link do Jaa). Regras de TELA (o servidor decide de novo
  * tudo o que grava). Cópia em apps/mobile/src/features/empresas/lib/criacao-empresa.ts: os apps não
  * importam código um do outro — mudou aqui, muda lá.
  */
@@ -49,8 +50,9 @@ export function alternarModalidade(atuais: readonly ModalidadePedido[], modalida
 }
 
 /** "O que você vai usar", em linguagem de quem usa; o que ainda não tem tela aparece como "em breve". */
-export function itensDoQueVaiUsar(capacidades: readonly CapacidadeEmpresa[]): { capacidade: CapacidadeEmpresa; rotulo: string; emBreve: boolean }[] {
-  return capacidades.map((capacidade) => ({ capacidade, rotulo: ROTULO_CAPACIDADE[capacidade], emBreve: !CAPACIDADES_COM_TELA.includes(capacidade) }));
+export function itensDoQueVaiUsar(capacidades: readonly CapacidadeEmpresa[], segmento: SegmentoEmpresa | null = null): { capacidade: CapacidadeEmpresa; rotulo: string; emBreve: boolean }[] {
+  // Nas palavras do segmento ("Produtos à venda" numa barbearia, "Produtos / cardápio" num restaurante).
+  return capacidades.map((capacidade) => ({ capacidade, rotulo: rotuloCapacidade(capacidade, segmento), emBreve: !CAPACIDADES_COM_TELA.includes(capacidade) }));
 }
 
 /** Mensagem de erro da descrição do "Outro" (null = válida). */
@@ -61,7 +63,8 @@ export function erroDaDescricao(tipo: TipoEmpresa, descricao: string): string | 
 }
 
 export function entradaDeCriacao(
-  dados: { nome: string; nomeUsuario: string; slug: string },
+  // `slug` só por compatibilidade: a tela nova não o pede (o servidor deriva do @usuario).
+  dados: { nome: string; nomeUsuario: string; slug?: string },
   escolha: { tipo: TipoEmpresa; descricao: string; hibrido: boolean; modalidades?: readonly ModalidadePedido[] },
 ): CriarEmpresaEntrada {
   const extras = escolha.hibrido ? [...(perguntaHibrida(escolha.tipo)?.capacidades ?? [])] : [];

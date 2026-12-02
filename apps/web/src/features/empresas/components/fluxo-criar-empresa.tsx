@@ -4,6 +4,7 @@ import { NOME_SEGMENTO, ROTULO_CAPACIDADE, type CatalogoTiposEmpresa, type Empre
 import { useEffect, useState, type FormEvent } from "react";
 import { Botao, Carregando, CampoTexto } from "@/components/ui/primitivos";
 import { IconeCheck, IconeVoltar } from "@/components/ui/icones";
+import { useDisponibilidadeNomeUsuario, type EstadoNomeUsuario } from "../hooks/use-disponibilidade-nome-usuario";
 import { criarEmpresa, listarTiposEmpresa } from "../lib/api-empresas";
 import {
   alternarModalidade,
@@ -18,9 +19,14 @@ import {
 } from "../lib/criacao-empresa";
 
 /*
- * CRIAR EMPRESA: segmento → tipo (com "O que você vai usar" e a pergunta híbrida) → nome, @usuario e
- * endereço da loja. Rápido de propósito: três toques até os dados de sempre. O tipo só SUGERE os
- * recursos; depois, em Perfil → Recursos, a empresa liga ou desliga cada um.
+ * CRIAR EMPRESA: segmento → tipo (com "O que você vai usar" e a pergunta híbrida) → nome e @usuario.
+ * Rápido de propósito: três toques até os dados de sempre. O tipo só SUGERE os recursos; depois, em
+ * Perfil → Recursos, a empresa liga ou desliga cada um.
+ *
+ * ENDEREÇO PÚBLICO = o LINK DO JAA (`<site>/@usuario`), que já abre a conversa com a empresa (e o cardápio,
+ * se houver). A rota `/loja/...` não existe — loja pública é etapa futura —, então a tela não pede mais o
+ * "endereço da loja": o servidor guarda um identificador derivado do @usuario. A disponibilidade do @usuario
+ * aparece enquanto se digita; a palavra final é do banco ao criar.
  */
 
 const DICA_SEGMENTO: Record<SegmentoEmpresa, string> = {
@@ -39,8 +45,12 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
   const [modalidades, setModalidades] = useState<readonly ModalidadePedido[]>(MODALIDADES_INICIAIS);
   const [nome, setNome] = useState("");
   const [nomeUsuario, setNomeUsuario] = useState("");
-  // @usuario e endereço da loja são ESCOLHA de quem cria: começam vazios e nada os deriva do nome.
-  const [slug, setSlug] = useState("");
+  // O @usuario é ESCOLHA de quem cria: começa vazio e nada o deriva do nome.
+  const disponibilidade = useDisponibilidadeNomeUsuario(nomeUsuario);
+  const [origem, setOrigem] = useState<string | null>(null);
+  useEffect(() => {
+    void Promise.resolve().then(() => setOrigem(window.location.origin));
+  }, []);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
@@ -74,7 +84,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
     setErro(null);
     setEnviando(true);
     try {
-      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario, slug }, { tipo, descricao, hibrido, modalidades }));
+      const resultado = await criarEmpresa(entradaDeCriacao({ nome, nomeUsuario }, { tipo, descricao, hibrido, modalidades }));
       if (resultado.ok) aoCriada(resultado.dados);
       else setErro(resultado.mensagem);
     } finally {
@@ -157,7 +167,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
               <section aria-label="O que você vai usar" data-o-que-vai-usar className="rounded-jaa bg-superficie-suave p-3">
                 <h3 className="mb-2 font-semibold">O que você vai usar</h3>
                 <ul className="flex flex-col gap-1.5">
-                  {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido, modalidades)).map((item) => (
+                  {itensDoQueVaiUsar(capacidadesDaEscolha(tipo, hibrido, modalidades), tipo.segmento).map((item) => (
                     <li key={item.capacidade} data-capacidade={item.capacidade} className="flex items-center gap-2">
                       <IconeCheck className="h-4 w-4 shrink-0 text-marca" />
                       <span>
@@ -212,22 +222,42 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
               Alterar
             </Botao>
           </div>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1">
               Nome da empresa
               <input name="nomeEmpresa" value={nome} required maxLength={50} onChange={(evento) => setNome(evento.target.value)} className="rounded-jaa border border-borda px-2 py-1.5" />
+              <span className="text-xs text-conteudo-suave">Como os clientes veem a empresa nas conversas e na busca.</span>
             </label>
             <label className="flex flex-col gap-1">
               @usuario da empresa
-              <input name="nomeUsuarioEmpresa" value={nomeUsuario} required maxLength={31} autoComplete="off" onChange={(evento) => setNomeUsuario(evento.target.value)} placeholder="Usuário da empresa" className="rounded-jaa border border-borda px-2 py-1.5" />
-            </label>
-            <label className="flex flex-col gap-1">
-              Endereço da loja (/loja/…)
-              <input name="slugEmpresa" value={slug} required maxLength={60} autoComplete="off" onChange={(evento) => setSlug(evento.target.value)} placeholder="Endereço da loja" className="rounded-jaa border border-borda px-2 py-1.5" />
+              <input
+                name="nomeUsuarioEmpresa"
+                value={nomeUsuario}
+                required
+                maxLength={31}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-describedby="link-da-empresa situacao-usuario-empresa"
+                onChange={(evento) => setNomeUsuario(evento.target.value)}
+                placeholder="Usuário da empresa"
+                className="rounded-jaa border border-borda px-2 py-1.5"
+              />
+              <SituacaoDoUsuario estado={disponibilidade} />
             </label>
           </div>
-          <button type="submit" disabled={enviando} className="rounded bg-marca px-3 py-2 text-white disabled:opacity-50">
-            Criar empresa
+          {/* O endereço DIGITAL da empresa no Jaaa — não o endereço físico (esse fica na Logística ou na Agenda). */}
+          <div id="link-da-empresa" data-link-da-empresa className="flex flex-col gap-1 rounded-jaa bg-superficie-suave px-3 py-2">
+            <span className="text-xs font-semibold text-conteudo">Link da empresa no Jaaa</span>
+            <span className="break-all font-medium text-marca">
+              {origem ? origem.replace(/^https?:\/\//, "") : "jaaa.com.br"}/@{disponibilidade.situacao === "vazio" ? "seu_usuario" : disponibilidade.nomeUsuario}
+            </span>
+            <span className="text-xs text-conteudo-suave">
+              É o endereço digital da empresa, não o endereço físico. Quem abrir o link conversa com a empresa (e vê o cardápio ou os serviços). Você poderá copiá-lo depois de criar.
+            </span>
+          </div>
+          <button type="submit" disabled={enviando || disponibilidade.situacao === "em-uso" || disponibilidade.situacao === "invalido"} className="rounded bg-marca px-3 py-2 text-white disabled:opacity-50">
+            {enviando ? "Criando…" : "Criar empresa"}
           </button>
         </form>
       )}
@@ -238,5 +268,18 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
         </p>
       )}
     </div>
+  );
+}
+
+/** Situação do @usuario enquanto se digita: disponível, em uso, formato inválido ou conferindo. */
+function SituacaoDoUsuario({ estado }: { estado: EstadoNomeUsuario }) {
+  if (estado.situacao === "vazio") return <span id="situacao-usuario-empresa" className="text-xs text-conteudo-suave">Letras sem acento, números ou _, começando com uma letra.</span>;
+  if (estado.situacao === "verificando") return <span id="situacao-usuario-empresa" data-situacao-usuario="verificando" className="text-xs text-conteudo-suave">Conferindo…</span>;
+  if (estado.situacao === "disponivel") return <span id="situacao-usuario-empresa" data-situacao-usuario="disponivel" className="text-xs font-medium text-marca">@{estado.nomeUsuario} está disponível.</span>;
+  if (estado.situacao === "desconhecido") return <span id="situacao-usuario-empresa" data-situacao-usuario="desconhecido" className="text-xs text-conteudo-suave">Não foi possível conferir agora; conferimos ao criar.</span>;
+  return (
+    <span id="situacao-usuario-empresa" role="alert" data-situacao-usuario={estado.situacao} className="text-xs font-medium text-perigo">
+      {estado.mensagem}
+    </span>
   );
 }

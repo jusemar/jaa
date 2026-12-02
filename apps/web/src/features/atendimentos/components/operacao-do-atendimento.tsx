@@ -159,9 +159,10 @@ export function OperacaoDoAtendimento({ papel, agendamento, adotar, concluir, ao
               {operacao.financeiro?.podeConcederDesconto && <AcaoMenor rotulo="Desconto" dado="desconto" aoTocar={() => setPainel("desconto")} />}
               {podeAntecipar && <AcaoMenor rotulo="Antecipar" dado="antecipar" aoTocar={() => setPainel("antecipar")} />}
               {podeTrocar && <AcaoMenor rotulo="Trocar profissional" dado="trocar" aoTocar={() => setPainel("trocar")} />}
-              {emAberto && operacao.etapa !== "em_atendimento" && <AcaoMenor rotulo="Avisar atraso" dado="avisar-atraso" aoTocar={() => void executar(avisarAtraso(porta, agendamento.id), "Cliente avisado")} />}
+              {/* Cliente sem conta não tem como receber aviso nem tem histórico no Jaaa. */}
+              {emAberto && operacao.etapa !== "em_atendimento" && !agendamento.clienteExterno && <AcaoMenor rotulo="Avisar atraso" dado="avisar-atraso" aoTocar={() => void executar(avisarAtraso(porta, agendamento.id), "Cliente avisado")} />}
               <AcaoMenor rotulo="Observações" dado="observacoes" aoTocar={() => setPainel("observacoes")} />
-              <AcaoMenor rotulo="Histórico do cliente" dado="historico" aoTocar={() => setPainel("historico")} />
+              {!agendamento.clienteExterno && <AcaoMenor rotulo="Histórico do cliente" dado="historico" aoTocar={() => setPainel("historico")} />}
             </div>
           )}
         </div>

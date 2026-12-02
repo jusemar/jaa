@@ -16,6 +16,8 @@ import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import { atualizarEmpresa } from "../casos-de-uso/atualizar-empresa.js";
 import { criarEmpresa } from "../casos-de-uso/criar-empresa.js";
+import { disponibilidadeDoNomeUsuario } from "../casos-de-uso/disponibilidade-nome-usuario.js";
+import { consumirLimiteDeUso, type RegraLimiteDeUso } from "../../../lib/limite-de-uso.js";
 import { alterarCapacidade, catalogoDeTipos, definirTipoDaEmpresa } from "../casos-de-uso/tipos-e-capacidades.js";
 import { autorizarEmpresa } from "../lib/autorizacao-empresas.js";
 import { serializarEmpresa } from "../lib/serializar-empresa.js";
@@ -52,8 +54,24 @@ function responderSlugIndisponivel(resposta: FastifyReply) {
  * Empresas operadas pela CONTA da sessão. Exige cadastro completo (identidade pessoal), mas a empresa
  * nunca é vinculada à identidade pessoal: o vínculo é conta ↔ empresa (membros_empresa).
  */
+// Digitar o @usuario consulta no máximo ~2 vezes por segundo (espera de 400 ms); o teto só segura automação.
+const LIMITE_DISPONIBILIDADE_POR_CONTA: RegraLimiteDeUso = { janelaSegundos: 60, maximo: 60 };
+
 export function registrarRotasEmpresas(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao; maximoEmpresasCriadasPorConta: number }) {
   const preHandler = exigirIdentidadeAutenticada(dependencias);
+
+  // O @usuario (Link do Jaa) escolhido para a nova empresa está livre? Só orienta; a criação confere de novo.
+  servidor.get("/empresas/disponibilidade", { preHandler }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const consulta = z.object({ nomeUsuario: z.string().max(40) }).safeParse(requisicao.query);
+    if (!consulta.success) return responderDadosInvalidos(resposta, "Informe o @usuario.");
+    const limite = await consumirLimiteDeUso(dependencias.banco, `empresa-disponibilidade:conta:${usuarioId}`, LIMITE_DISPONIBILIDADE_POR_CONTA);
+    if (!limite.permitido) {
+      const erro: ErroApi = { codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitas consultas em pouco tempo. Aguarde um pouco." };
+      return resposta.code(429).header("Retry-After", String(limite.tenteNovamenteEmSegundos)).send(erro);
+    }
+    return disponibilidadeDoNomeUsuario(dependencias.banco, consulta.data.nomeUsuario);
+  });
 
   servidor.post("/empresas", { preHandler }, async (requisicao, resposta) => {
     // Proprietário = conta da sessão. Qualquer dono/papel enviado no corpo é descartado pelo schema.
@@ -74,7 +92,7 @@ export function registrarRotasEmpresas(servidor: FastifyInstance, dependencias: 
         return resposta.code(409).send(erro);
       }
       case "nome-usuario-indisponivel": {
-        const erro: ErroApi = { codigo: "NOME_USUARIO_INDISPONIVEL", mensagem: "Este @usuario não está disponível." };
+        const erro: ErroApi = { codigo: "NOME_USUARIO_INDISPONIVEL", mensagem: "Este @usuario já está em uso. Escolha outro." };
         return resposta.code(409).send(erro);
       }
       case "tipo-nao-encontrado":

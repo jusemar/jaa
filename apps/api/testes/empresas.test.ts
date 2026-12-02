@@ -229,3 +229,43 @@ describe("identidades operáveis", () => {
     );
   });
 });
+
+describe("endereço público da empresa (Link do Jaa) e o slug derivado", () => {
+  const disponibilidade = (pessoa: Pessoa | null, nomeUsuario: string) => ctx.api(pessoa, "GET", `/empresas/disponibilidade?nomeUsuario=${encodeURIComponent(nomeUsuario)}`);
+
+  it("sem slug, o servidor deriva do @usuario (a rota /loja não existe; o endereço público é o @usuario)", async () => {
+    const resposta = await criar(A, { nome: "Barbearia Pública", nomeUsuario: `${PREFIXO}_pub` });
+    assert.equal(resposta.statusCode, 201, resposta.body);
+    assert.equal(resposta.json().slug, `${PREFIXO}-pub`);
+  });
+
+  it("slug derivado já usado por outra empresa: vai para a variação seguinte; o slug enviado (app antigo) continua exigido como veio", async () => {
+    assert.equal((await criar(B, { nome: "Ocupante", nomeUsuario: `${PREFIXO}_ocupante`, slug: `${PREFIXO}-ocupado` })).statusCode, 201);
+    const derivada = await criar(A, { nome: "Nova", nomeUsuario: `${PREFIXO}_ocupado` });
+    assert.equal(derivada.statusCode, 201, derivada.body);
+    assert.equal(derivada.json().slug, `${PREFIXO}-ocupado-2`);
+    const explicita = await criar(A, { nome: "Explícita", nomeUsuario: `${PREFIXO}_explicita`, slug: `${PREFIXO}-ocupado` });
+    assert.equal(explicita.statusCode, 409);
+    assert.equal(explicita.json().codigo, "SLUG_INDISPONIVEL");
+  });
+
+  it("corrida: duas criações ao mesmo tempo com o mesmo slug derivado terminam em endereços diferentes", async () => {
+    const [um, dois] = await Promise.all([criar(A, { nome: "Corrida 1", nomeUsuario: `${PREFIXO}_corrida` }), criar(B, { nome: "Corrida 2", nomeUsuario: `${PREFIXO}_corrida_` })]);
+    assert.equal(um.statusCode, 201, um.body);
+    assert.equal(dois.statusCode, 201, dois.body);
+    assert.deepEqual(new Set([um.json().slug, dois.json().slug]), new Set([`${PREFIXO}-corrida`, `${PREFIXO}-corrida-2`]));
+  });
+
+  it("disponibilidade do @usuario: livre, em uso (pessoa ou empresa), inválido ou reservado; só com conta", async () => {
+    const livre = await disponibilidade(A, `@${PREFIXO.toUpperCase()}_livre`);
+    assert.equal(livre.statusCode, 200, livre.body);
+    assert.deepEqual(livre.json(), { nomeUsuario: `${PREFIXO}_livre`, situacao: "disponivel", mensagem: null });
+    assert.equal((await disponibilidade(A, `${PREFIXO}_pub`)).json().situacao, "em-uso", "empresa");
+    assert.equal((await disponibilidade(A, `${PREFIXO}_b`)).json().situacao, "em-uso", "pessoa: o mesmo espaço de @usuario");
+    assert.equal((await disponibilidade(A, "ab")).json().situacao, "invalido");
+    assert.equal((await disponibilidade(A, "suporte")).json().situacao, "invalido");
+    assert.equal((await disponibilidade(null, `${PREFIXO}_livre`)).statusCode, 401);
+    // Nada foi criado pela consulta.
+    assert.equal(await contar(identidades, eq(identidades.nomeUsuario, `${PREFIXO}_livre`)), 0);
+  });
+});

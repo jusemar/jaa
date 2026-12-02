@@ -164,7 +164,8 @@ describe("ações que exigem conta: o servidor decide, o app explica", () => {
     const mensageiro = fonte("../../features/conversas/components/mensageiro-tecnico.tsx");
     assert.ok(mensageiro.includes("capacidades.visitante ? { aoExigirConta: capacidades.exigirConta } : {}"));
     const conversa = fonte("../../features/conversas/components/conversa-tecnica.tsx");
-    assert.ok(conversa.includes('const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja;'), "adicionar não depende de conta");
+    // Só os RECURSOS da empresa (catálogo + pedidos) decidem; ser visitante não entra na conta.
+    assert.ok(conversa.includes('const podeComprar = tipoIdentidade === "pessoal" && outraEhLoja && recursos.pedidos;'), "adicionar não depende de conta");
     assert.ok(!conversa.includes("Para fazer um pedido, você precisa de uma conta no Jaaa."), "adicionar não pede conta");
     assert.ok(conversa.includes("visitanteNoPedido ? pedirContaNoPedido(TEXTO_CONTA_PARA_ENDERECO) : setEscolhendoEndereco(true)"), "endereço pede conta");
     const confirmar = conversa.slice(conversa.indexOf("async function confirmarPedido"));

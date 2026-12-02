@@ -1,6 +1,6 @@
 import { AVISO_ENCAIXE_COM_RISCO, formatarDuracaoMinutos, rotuloData, somarDias, type AnaliseEncaixe, type Agendamento, type EntradaFila, type MinhaEntradaFila } from "@jaa/contratos";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Alert, AppState, Modal, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Botao } from "@/components/ui/botao";
 import { CampoTexto } from "@/components/ui/campo-texto";
@@ -10,6 +10,7 @@ import { Texto } from "@/components/ui/texto";
 import { ALTURA_TOQUE, Cores, Espaco, Raio } from "@/constants/theme";
 import { buscarAgenda } from "@/features/agenda/lib/api-agenda";
 import { EscolherCliente } from "@/features/agendar/components/escolher-cliente";
+import { IdentificarCliente, type ClienteExternoEscolhido } from "@/features/agendar/components/identificar-cliente";
 import type { ClienteDoAgendar } from "@/features/agendar/lib/fluxo-agendar";
 import { buscarEquipePublica } from "@/features/equipe/lib/api-equipe";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
@@ -99,6 +100,8 @@ function ListaDeOpcoes({ opcoes, aoEscolher }: { opcoes: OpcaoDoDia[] | null; ao
 export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFechar, aoCriar }: { porta: Porta; empresaIdentidadeId: string | null; euIdentidadeId: string; aoFechar: () => void; aoCriar: () => void }) {
   const opcoes = useOpcoesDoDia(empresaIdentidadeId);
   const [cliente, setCliente] = useState<ClienteDoAgendar | null>(null);
+  // Cliente SEM conta (só nome e telefone): quem chegou sem hora marcada nem sempre tem Jaaa.
+  const [clienteExterno, setClienteExterno] = useState<ClienteExternoEscolhido | null>(null);
   const [opcao, setOpcao] = useState<OpcaoDoDia | null>(null);
   const [analise, setAnalise] = useState<AnaliseEncaixe | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -122,7 +125,8 @@ export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFec
     if (!cliente || !opcao) return;
     setOcupado(true);
     setErro(null);
-    const resposta = await registrarEncaixe(porta, { idCliente, clienteIdentidadeId: cliente.identidadeId, servicoId: opcao.id, ...(aceitarRisco ? { aceitarRisco } : {}) });
+    const quem = clienteExterno ? { clienteExterno: { nome: clienteExterno.nome, ...(clienteExterno.telefone ? { telefone: clienteExterno.telefone } : {}) } } : { clienteIdentidadeId: cliente.identidadeId };
+    const resposta = await registrarEncaixe(porta, { idCliente, ...quem, servicoId: opcao.id, ...(aceitarRisco ? { aceitarRisco } : {}) });
     setOcupado(false);
     if (resposta.ok) {
       aoCriar();
@@ -145,7 +149,15 @@ export function FluxoEncaixe({ porta, empresaIdentidadeId, euIdentidadeId, aoFec
 
   return (
     <FolhaCheia titulo="Encaixar agora" aoFechar={aoFechar} aoVoltar={voltar}>
-      {!cliente && <EscolherCliente euIdentidadeId={euIdentidadeId} aoEscolher={setCliente} />}
+      {!cliente && (
+        <IdentificarCliente
+          euIdentidadeId={euIdentidadeId}
+          aoEscolher={(escolhido, externo) => {
+            setCliente(escolhido);
+            setClienteExterno(externo);
+          }}
+        />
+      )}
       {cliente && !opcao && (
         <>
           <Texto>Para {cliente.nomeExibicao}</Texto>
@@ -198,8 +210,10 @@ export function FilaDeEspera({ porta, empresaIdentidadeId, euIdentidadeId, aoAte
         } else setErro(resposta.mensagem);
       });
     ler();
-    // A fila muda por quem está fora desta tela: relida enquanto ela está aberta.
-    const relogio = setInterval(ler, 30_000);
+    // A fila muda por quem está fora desta tela: relida enquanto ela está aberta E à vista (como na Web).
+    const relogio = setInterval(() => {
+      if (AppState.currentState === "active") ler();
+    }, 30_000);
     return () => {
       ativo = false;
       clearInterval(relogio);

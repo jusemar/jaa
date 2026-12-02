@@ -1,17 +1,24 @@
 import {
   catalogoTiposEmpresaSchema,
+  disponibilidadeNomeUsuarioEmpresaSchema,
   empresaSchema,
   listaEmpresasSchema,
   type CapacidadeEmpresa,
   type CatalogoTiposEmpresa,
   type CriarEmpresaEntrada,
   type DefinirTipoEmpresaEntrada,
+  type DisponibilidadeNomeUsuarioEmpresa,
   type Empresa,
   type ListaEmpresas,
 } from "@jaa/contratos";
 import { requisitarApi, type ResultadoApi } from "@/lib/api";
 
 // O proprietário é a conta da sessão: nunca é enviado pelo cliente.
+// O @usuario (Link do Jaa) escolhido para a nova empresa está livre? Só orienta; a criação confere de novo.
+export function verificarNomeUsuarioEmpresa(nomeUsuario: string, sinal?: AbortSignal): Promise<ResultadoApi<DisponibilidadeNomeUsuarioEmpresa>> {
+  return requisitarApi(`/empresas/disponibilidade?nomeUsuario=${encodeURIComponent(nomeUsuario)}`, disponibilidadeNomeUsuarioEmpresaSchema, sinal ? { signal: sinal } : {});
+}
+
 export function criarEmpresa(entrada: CriarEmpresaEntrada): Promise<ResultadoApi<Empresa>> {
   return requisitarApi("/empresas", empresaSchema, { method: "POST", body: JSON.stringify(entrada) });
 }

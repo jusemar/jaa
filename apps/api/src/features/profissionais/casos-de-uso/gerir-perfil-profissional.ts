@@ -17,7 +17,7 @@ import { acompanharFusoDoPerfil } from "../../agendas/repositorios/repositorio-a
 import { restricaoViolada } from "../repositorios/repositorio-oferta-profissional.js";
 import { servicoAtivo } from "../repositorios/repositorio-taxonomia.js";
 import { atividadeDoDono, type SemAgenda, type Via } from "../../agendas/casos-de-uso/dono-da-agenda.js";
-import { RESTRICOES_SERVICO_COM_AGENDAMENTO } from "./gerir-oferta-profissional.js";
+import { RESTRICOES_SERVICO_COM_AGENDAMENTO, RESTRICOES_SERVICO_EM_USO } from "./gerir-oferta-profissional.js";
 import {
   atualizarPerfil,
   buscarAreaDoPerfil,
@@ -214,7 +214,7 @@ export async function removerServicoDoPerfilProfissional(
   banco: Banco,
   identidadeId: string,
   servicoPerfilId: string,
-): Promise<{ tipo: "removido" } | SemPerfil | { tipo: "servico-nao-encontrado" } | { tipo: "atividade-com-agendamentos" }> {
+): Promise<{ tipo: "removido" } | SemPerfil | { tipo: "servico-nao-encontrado" } | { tipo: "atividade-com-agendamentos" } | { tipo: "atividade-em-uso" }> {
   const perfil = await buscarPerfilPorIdentidade(banco, identidadeId);
   if (!perfil) return { tipo: "perfil-nao-encontrado" };
   try {
@@ -222,7 +222,9 @@ export async function removerServicoDoPerfilProfissional(
     return (await removerServicoDoPerfil(banco, perfil.id, servicoPerfilId)) ? { tipo: "removido" } : { tipo: "servico-nao-encontrado" };
   } catch (erro) {
     // A cascata chegaria a serviços com agendamento (RESTRICT): o histórico fica, a atividade também.
-    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricaoViolada(erro, "23001"))) return { tipo: "atividade-com-agendamentos" };
+    const restricao = restricaoViolada(erro, "23001");
+    if (RESTRICOES_SERVICO_COM_AGENDAMENTO.has(restricao)) return { tipo: "atividade-com-agendamentos" };
+    if (RESTRICOES_SERVICO_EM_USO.has(restricao)) return { tipo: "atividade-em-uso" };
     throw erro;
   }
 }

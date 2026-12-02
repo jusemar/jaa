@@ -7,13 +7,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { OPERACOES_DO_PERFIL } from "../../profissional/lib/api-perfil-profissional.ts";
 import { buscarAgendaPublica, buscarDiasComHorario, buscarHorarios, buscarHorariosDoProfissional } from "../../agendar/lib/api-agendar.ts";
 import { OPERACOES_DA_AGENDA, ativarAgenda, criarAtividade, desativarAgenda, editarAtividade, removerAtividade } from "../lib/api-agenda.ts";
-import { AtividadesDaAgenda, EdicaoAtividade } from "./atividades-da-agenda.tsx";
+import { ServicosDaAgenda } from "./servicos-da-agenda.tsx";
 import { ConfiguracaoAgenda, TEXTO_DESATIVAR_AGENDA } from "./configuracao-agenda.tsx";
 import { CartaoEntradaAgenda } from "./entrada-agenda.tsx";
 
 /*
- * AGENDA PESSOAL INDEPENDENTE (5C2B) na Web: o card no Perfil, a área Agenda com Atividades (livres e
- * do Perfil Profissional), a configuração pela agenda da identidade e a descoberta do "Agendar" no
+ * AGENDA PESSOAL INDEPENDENTE (5C2B) na Web: o card no Perfil, a área Agenda com Serviços (atividades livres e
+ * do Perfil Profissional como categorias), a configuração pela agenda da identidade e a descoberta do "Agendar" no
  * Mensageiro — uma agenda só, com ou sem Perfil Profissional.
  */
 const fonte = (caminho: string) => readFileSync(new URL(caminho, import.meta.url), "utf8");
@@ -86,54 +86,53 @@ describe("7. a área Agenda abre sem Perfil Profissional", () => {
   it("lê só a agenda da identidade; nada de 'Sem Perfil Profissional'", () => {
     const area = fonte("./area-agenda.tsx");
     assert.ok(area.includes("useAgendaDaIdentidade()"));
-    for (const arquivo of ["./area-agenda.tsx", "./configuracao-agenda.tsx", "./atividades-da-agenda.tsx"]) {
+    for (const arquivo of ["./area-agenda.tsx", "./configuracao-agenda.tsx", "./servicos-da-agenda.tsx"]) {
       const codigo = fonte(arquivo);
       assert.ok(!codigo.includes("usePerfilProfissionalDoDono") && !codigo.includes("Sem Perfil Profissional"), arquivo);
     }
   });
 
-  it("estados vazios: 'Sua Agenda está pronta' (recém-ativada) e 'Crie sua primeira atividade', ambos com 'Criar atividade'", () => {
-    const pronta = texto(renderToStaticMarkup(createElement(AtividadesDaAgenda, { ...props(agendaCom([])), recemAtivada: true })));
-    assert.ok(pronta.includes("Sua Agenda está pronta") && pronta.includes("Crie sua primeira atividade para começar a receber agendamentos.") && pronta.includes("Criar atividade"));
-    const vazia = texto(renderToStaticMarkup(createElement(AtividadesDaAgenda, props(agendaCom([])))));
-    assert.ok(vazia.includes("Crie sua primeira atividade") && vazia.includes("Defina o que você oferece, os horários e os serviços disponíveis."));
+  it("estados vazios: 'Sua Agenda está pronta' (recém-ativada) e 'Nenhum serviço cadastrado', com UM 'Novo serviço' e sem cabeçalho de tabela", () => {
+    const pronta = texto(renderToStaticMarkup(createElement(ServicosDaAgenda, { ...props(agendaCom([])), recemAtivada: true })));
+    assert.ok(pronta.includes("Sua Agenda está pronta") && pronta.includes("Novo serviço"));
+    const html = renderToStaticMarkup(createElement(ServicosDaAgenda, props(agendaCom([]))));
+    const vazia = texto(html);
+    assert.ok(vazia.includes("Serviços oferecidos") && vazia.includes("Nenhum serviço cadastrado") && vazia.includes("Cadastre o que você oferece com nome, preço e duração."));
+    assert.equal(html.match(/data-novo-servico/g)?.length, 1, "um botão só");
+    assert.ok(!html.includes("data-tabela-servicos"), "sem cabeçalhos de tabela vazia");
   });
 });
 
-describe("8–14. Atividades da agenda", () => {
-  it("lista todas, com o selo 'Perfil profissional' só na do catálogo; 'Nova atividade' disponível", () => {
-    const html = renderToStaticMarkup(createElement(AtividadesDaAgenda, props(agendaCom([LIVRE, CATALOGO]))));
+describe("8–14. Serviços da agenda (atividades como categorias)", () => {
+  it("lista as categorias, com o selo 'Perfil profissional' só na do catálogo; sem horários: dito claramente", () => {
+    const html = renderToStaticMarkup(createElement(ServicosDaAgenda, props(agendaCom([LIVRE, CATALOGO]))));
     const linhas = texto(html);
-    assert.ok(linhas.includes("Aulas particulares") && linhas.includes("Eletricista") && html.includes("data-nova-atividade"));
+    assert.ok(linhas.includes("Aulas particulares") && linhas.includes("Eletricista") && html.includes("data-novo-servico"));
     assert.equal(linhas.match(/Perfil profissional/g)?.length, 1);
-    assert.ok(linhas.includes("defina os horários"), "sem horários: dito claramente");
+    assert.ok(linhas.includes("Sem horários: ninguém consegue agendar"));
+    // Horários numa seção própria, uma linha por categoria — nunca como linha da tabela.
+    assert.equal(html.match(/data-horarios-categoria=/g)?.length, 2);
+    assert.ok(!html.includes("data-tabela-servicos"), "categorias sem serviço: sem tabela");
   });
 
-  it("8 + 9. criar pede só o nome (POST /agenda/atividades) e renomear usa PATCH /agenda/atividades/:id", async () => {
+  it("8 + 9. as rotas de atividade continuam as mesmas (criar, renomear, agendamento, remover)", async () => {
     const chamadas = gravarChamadas();
     await criarAtividade("Aulas particulares");
     await editarAtividade(LIVRE.id, { nome: "Mentoria" });
     await editarAtividade(LIVRE.id, { permiteAgendamento: false });
     await removerAtividade(LIVRE.id);
     assert.deepEqual(chamadas, ["POST /agenda/atividades", `PATCH /agenda/atividades/${LIVRE.id}`, `PATCH /agenda/atividades/${LIVRE.id}`, `DELETE /agenda/atividades/${LIVRE.id}`]);
-    const componente = fonte("./atividades-da-agenda.tsx");
-    assert.ok(componente.includes('placeholder="Ex.: Aulas particulares, Consultoria, Mentoria"'));
-    // Criada, abre para configurar.
-    assert.ok(componente.includes("setAberta(nova.atividades.find((atividade) => !antes.has(atividade.id))?.id ?? null)"));
   });
 
-  it("livre: renomear, permitir agendamento, horários, serviços e remover", () => {
-    const html = texto(renderToStaticMarkup(createElement(EdicaoAtividade, { atividade: LIVRE, aplicar: async () => null, pendente: null })));
-    for (const trecho of ["Nome da atividade", "Permitir agendamento", "Horários", "Ainda sem horários", "Remover atividade"]) assert.ok(html.includes(trecho), trecho);
+  it("13 + 14. do Perfil Profissional: o painel não oferece renomear nem remover (o servidor recusaria)", () => {
+    // Nome e remoção saíram da página de horários: ficam em "Gerenciar grupos", só para o grupo livre (e vazio, para remover).
+    const pagina = fonte("./horarios-e-agendamento.tsx");
+    assert.ok(!pagina.includes("removerAtividade") && !pagina.includes("data-remover-categoria"));
+    const grupos = fonte("./gerenciar-grupos.tsx");
+    assert.ok(grupos.includes("{livre && (") && grupos.includes("motivoParaNaoRemover(atividade) === null"));
   });
 
-  it("13 + 14. do Perfil Profissional: identificada; nome não editável e sem 'Remover' — a UI não oferece o que o servidor recusaria", () => {
-    const html = texto(renderToStaticMarkup(createElement(EdicaoAtividade, { atividade: CATALOGO, aplicar: async () => null, pendente: null })));
-    assert.ok(!html.includes("Nome da atividade") && !html.includes("Remover atividade") && !html.includes("Salvar nome"));
-    assert.ok(html.includes("Permitir agendamento") && html.includes("Horários"), "horários, serviços e agendamento continuam ajustáveis");
-  });
-
-  it("10 + 11. horários e serviços: os MESMOS componentes, pela porta da agenda ou do perfil", async () => {
+  it("10 + 11. horários e serviços: as MESMAS portas (agenda ou perfil) e o MESMO editor de horários", async () => {
     const chamadas = gravarChamadas();
     const servico = { nome: "Aula", duracao: 60, unidadeDuracao: "minutos", preco: null } as never;
     for (const operacoes of [OPERACOES_DA_AGENDA, OPERACOES_DO_PERFIL]) {
@@ -155,9 +154,10 @@ describe("8–14. Atividades da agenda", () => {
       "DELETE /profissional/perfil/atividades/a1/servicos/s1",
       "PUT /profissional/perfil/atividades/a1/servicos/ordem",
     ]);
-    const agenda = fonte("./atividades-da-agenda.tsx");
+    const pagina = fonte("./horarios-e-agendamento.tsx");
     const perfil = fonte("../../profissional/components/secao-atividades.tsx");
-    assert.ok(agenda.includes("<EditorHorarios") && agenda.includes("operacoes={OPERACOES_DA_AGENDA}") && agenda.includes("<ServicosOferecidos"));
+    // A página de horários grava pela MESMA porta da agenda (sem segunda lógica de salvamento).
+    assert.ok(pagina.includes("OPERACOES_DA_AGENDA.salvarHorarios(atividade.id, { periodos })") && pagina.includes("editarAtividade(atividade.id,"));
     assert.ok(perfil.includes("operacoes={OPERACOES_DO_PERFIL}"), "o Perfil Profissional continua com tudo");
   });
 
@@ -180,7 +180,7 @@ describe("15–17. desativar sem perder nada", () => {
     const area = fonte("./area-agenda.tsx");
     for (const trecho of ["Agenda desativada", "Novos agendamentos não estão disponíveis.", "Reativar Agenda", "data-agenda-desativada"]) assert.ok(area.includes(trecho), trecho);
     // As seções não dependem de a agenda estar ativa; só o "+ Agendar" (cliente novo) some.
-    assert.ok(area.includes("agenda.ativa && (") && area.includes('<AbasAgenda rotulo="Seções da Agenda"'));
+    assert.ok(area.includes("agenda.ativa && acoesDaOperacao && (") && area.includes('<AbasAgenda rotulo="Seções da Agenda"'));
   });
 });
 

@@ -287,7 +287,7 @@ const UNIDADES: { valor: UnidadeDuracao; rotulo: string }[] = [
  * inteiros; a API recebe minutos (`interpretarRascunhoServico`). O campo e as unidades quebram linha
  * sozinhos em tela estreita ou com fonte ampliada.
  */
-function CampoDuracao({
+export function CampoDuracao({
   quantidade,
   unidade,
   erro,
