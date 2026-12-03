@@ -1,8 +1,9 @@
 "use client";
 
+import { CampoSenha } from "@/components/ui/campo-senha";
 import { SENHA_TAMANHO_MINIMO } from "@jaa/contratos";
 import { useEffect, useState, type FormEvent } from "react";
-import { Aviso, Botao, CampoTexto } from "@/components/ui/primitivos";
+import { Aviso, Botao } from "@/components/ui/primitivos";
 import { buscarSituacaoSenha, salvarSenha } from "../lib/api-perfil";
 import { LinhaDaConta } from "./linha-da-conta";
 
@@ -90,21 +91,19 @@ export function FormularioSenha() {
       {aberto && (
         <form onSubmit={enviar} className="flex flex-col gap-4">
           {definida && (
-            <CampoTexto
+            <CampoSenha
               id="senha-atual"
               rotulo="Senha atual"
               name="senhaAtual"
-              type="password"
               autoComplete="current-password"
               required
               minLength={1}
             />
           )}
-          <CampoTexto
+          <CampoSenha
             id="senha-nova"
             rotulo={definida ? "Nova senha" : "Criar senha"}
             name="senha"
-            type="password"
             autoComplete="new-password"
             required
             minLength={SENHA_TAMANHO_MINIMO}

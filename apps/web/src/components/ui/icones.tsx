@@ -312,6 +312,16 @@ export const IconeOlho = (props: PropsIcone) => (
   </Icone>
 );
 
+// Olho riscado: senha visível (o toque seguinte oculta). Mesma geometria do IconeOlho.
+export const IconeOlhoRiscado = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M10.4 5.6A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16.6 16.6 0 0 1-2.4 3.2" />
+    <path d="M6.6 6.9C4 8.6 2.5 12 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.9-1.4" />
+    <path d="M10.1 10.1a2.75 2.75 0 0 0 3.8 3.8" />
+    <path d="m3 3 18 18" />
+  </Icone>
+);
+
 export const IconeAjuda = (props: PropsIcone) => (
   <Icone {...props}>
     <circle cx="12" cy="12" r="9" />

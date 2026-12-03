@@ -78,9 +78,9 @@ export function BotaoIcone({
   );
 }
 
-const ESTILO_CAMPO = `min-h-11 w-full rounded-jaa-compacto border border-borda bg-superficie px-3 text-base text-conteudo placeholder:text-conteudo-suave/60 disabled:opacity-60`;
+export const ESTILO_CAMPO = `min-h-11 w-full rounded-jaa-compacto border border-borda bg-superficie px-3 text-base text-conteudo placeholder:text-conteudo-suave/60 disabled:opacity-60`;
 
-function Rotulo({ texto, dica, children, erro, id }: { texto: string; dica?: string; children: ReactNode; erro?: string | null; id: string }) {
+export function Rotulo({ texto, dica, children, erro, id }: { texto: string; dica?: string; children: ReactNode; erro?: string | null; id: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-medium text-conteudo">

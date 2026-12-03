@@ -1,5 +1,6 @@
 "use client";
 
+import { CampoSenha } from "@/components/ui/campo-senha";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
@@ -460,7 +461,7 @@ export function FluxoAutenticacao({
           {/* Sem título e sem frase: os campos e as três ações bastam. */}
           <form onSubmit={entrar} aria-label={TEXTOS_ENTRADA.entrar.acao} className="flex flex-col gap-4">
             <CampoTexto id="entrar-identificador" rotulo={TEXTOS_ENTRADA.entrar.identificador} name="identificador" required autoComplete="username" autoCapitalize="none" placeholder={EXEMPLOS_ENTRADA.identificador} />
-            <CampoTexto id="entrar-senha" rotulo={TEXTOS_ENTRADA.entrar.senha} name="senha" type="password" required autoComplete="current-password" />
+            <CampoSenha id="entrar-senha" rotulo={TEXTOS_ENTRADA.entrar.senha} name="senha" required autoComplete="current-password" />
             <Botao type="submit" disabled={enviando} larguraTotal>
               {enviando ? "Entrando…" : TEXTOS_ENTRADA.entrar.acao}
             </Botao>
@@ -586,22 +587,20 @@ export function FluxoAutenticacao({
               autoComplete="username"
               dica="É assim que as pessoas encontram você no Jaaa."
             />
-            <CampoTexto
+            <CampoSenha
               id="cadastro-senha"
               rotulo="Senha"
               name="senha"
-              type="password"
               required
               minLength={SENHA_TAMANHO_MINIMO}
               maxLength={SENHA_TAMANHO_MAXIMO}
               autoComplete="new-password"
               dica={`Use pelo menos ${SENHA_TAMANHO_MINIMO} caracteres.`}
             />
-            <CampoTexto
+            <CampoSenha
               id="cadastro-confirmar-senha"
               rotulo="Confirmar senha"
               name="confirmarSenha"
-              type="password"
               required
               minLength={SENHA_TAMANHO_MINIMO}
               maxLength={SENHA_TAMANHO_MAXIMO}

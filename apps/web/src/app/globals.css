@@ -1,4 +1,21 @@
 @import "tailwindcss";
+
+/*
+ * `painel:` — tela larga E deitada (tablet na horizontal, desktop). É onde a Compra Rápida põe o painel
+ * "Seu pedido" ao lado da grade; tablet em pé (mesmo com 1024 px) usa o resumo no pé da tela.
+ */
+@custom-variant painel {
+  @media (min-width: 64rem) and (orientation: landscape) {
+    @slot;
+  }
+}
+/* Declarada DEPOIS de `painel:` para vencer na cascata: a mesma tela deitada, com largura para 3 colunas. */
+@custom-variant painel-largo {
+  @media (min-width: 80rem) and (orientation: landscape) {
+    @slot;
+  }
+}
+
 /*
  * Estilos do Leaflet carregados UMA vez, globalmente. Sem eles o mapa aparece CINZA (os tiles até
  * carregam, mas ficam sem posicionamento). Ficam aqui — e não dentro dos componentes — para valer em

@@ -88,15 +88,15 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido, autoatend
   if (!pedido) return <Carregando texto="Carregando pedido…" />;
 
   const situacao = situacaoCompraRapida(pedido);
-  // No tablet deitado do autoatendimento tudo cabe numa tela só: QR Code à direita, o resto à esquerda.
+  // No tablet deitado (variante painel:) do autoatendimento tudo cabe numa tela só: QR Code à direita, o resto à esquerda.
   const duasColunas = autoatendimento && situacao === "aguardando_pagamento";
-  const colunaEsquerda = duasColunas ? "lg:col-start-1" : "";
+  const colunaEsquerda = duasColunas ? "painel:col-start-1" : "";
   return (
     <section
       aria-label="Seu pedido"
       data-pedido-compra-rapida={pedido.id}
       data-situacao={situacao}
-      className={`flex flex-col gap-4 pb-10 ${duasColunas ? "lg:grid lg:grid-cols-2 lg:content-start lg:items-start lg:gap-x-6 lg:pb-4" : ""}`}
+      className={`flex flex-col gap-4 pb-10 ${duasColunas ? "painel:grid painel:grid-cols-2 painel:content-start painel:items-start painel:gap-x-6 painel:pb-4" : ""}`}
     >
       <div className={`flex flex-col items-center gap-2 rounded-jaa border border-borda bg-superficie px-4 py-6 text-center shadow-cartao ${colunaEsquerda}`}>
         <p className="text-sm text-conteudo-suave">Seu número de pedido</p>
@@ -114,7 +114,7 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido, autoatend
       </div>
 
       {situacao === "aguardando_pagamento" && (
-        <div className={duasColunas ? "lg:col-start-2 lg:row-span-4 lg:row-start-1" : ""}>
+        <div className={duasColunas ? "painel:col-start-2 painel:row-span-4 painel:row-start-1" : ""}>
           <PagamentoPix pedido={pedido} grande={autoatendimento} />
         </div>
       )}
