@@ -12,6 +12,7 @@ export * from "./tabelas/empresas/tipos-empresa.js";
 export * from "./tabelas/empresas/empresas.js";
 export * from "./tabelas/empresas/capacidades-empresa.js";
 export * from "./tabelas/empresas/membros-empresa.js";
+export * from "./tabelas/empresas/limites-empresas-conta.js";
 export * from "./tabelas/empresas/periodos-funcionamento-empresa.js";
 export * from "./tabelas/empresas/relacoes.js";
 

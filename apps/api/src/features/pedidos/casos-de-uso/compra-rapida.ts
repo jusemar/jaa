@@ -1,5 +1,6 @@
 import type { Banco } from "@jaa/banco";
 import {
+  diaOperacionalDaEmpresa,
   JANELA_COMPRAS_RAPIDAS_AGUARDANDO_MINUTOS,
   LIMITE_PEDIDOS_COMPRA_RAPIDA_LISTA,
   MAXIMO_COMPRAS_RAPIDAS_AGUARDANDO,
@@ -65,7 +66,8 @@ export async function consultarCompraRapidaPublica(
   if (!empresa || !(await compraRapidaDisponivel(banco, pixDireto, empresa.empresaId))) return { tipo: "indisponivel" };
 
   const [produtos, funcionamento, perfil] = await Promise.all([
-    listarProdutosCompraRapida(banco, empresa.empresaId),
+    // Disponibilidade semanal: o dia operacional da EMPRESA, no fuso dela.
+    listarProdutosCompraRapida(banco, empresa.empresaId, diaOperacionalDaEmpresa(agora, empresa.fusoHorario)),
     consultarFuncionamentoPublico(banco, empresa.empresaId, agora),
     buscarPerfil(banco, empresa.identidadeId),
   ]);
@@ -122,10 +124,12 @@ export async function criarCompraRapida(
   const desde = new Date(agora().getTime() - JANELA_COMPRAS_RAPIDAS_AGUARDANDO_MINUTOS * 60_000);
   if ((await contarComprasRapidasAguardando(banco, clienteIdentidadeId, desde)) >= MAXIMO_COMPRAS_RAPIDAS_AGUARDANDO) return { tipo: "limite-aguardando" };
 
+  // Página aberta ontem (ou id enviado à mão): o prato que não é de HOJE é recusado aqui, no servidor.
   const produtos = await listarProdutosCompraRapidaPorIds(
     banco,
     empresa.empresaId,
     entrada.itens.map((item) => item.produtoId),
+    diaOperacionalDaEmpresa(agora(), empresa.fusoHorario),
   );
   // Sem montagem: o produto da Compra Rápida não tem grupo de opções e sai como cadastrado.
   const calculo = calcularItens(entrada.itens, produtos);

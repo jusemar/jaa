@@ -39,7 +39,7 @@ export function registrarRotasIdentidadePublica(servidor: FastifyInstance, depen
     const ehEmpresa = perfil.tipo === "empresarial";
     const empresa = ehEmpresa ? await buscarEmpresaPublicaPorIdentidade(banco, perfil.identidadeId) : null;
     // Só com o recurso de catálogo ligado (mesma regra do catálogo público): produto parado num recurso desligado não conta.
-    const temCardapio = empresa && (await empresaTemCapacidade(banco, empresa.empresaId, "catalogo")) ? (await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId)).length > 0 : false;
+    const temCardapio = empresa && (await empresaTemCapacidade(banco, empresa.empresaId, "catalogo")) ? (await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId, "qualquer")).length > 0 : false;
 
     const publica: IdentidadePublica = {
       identidadeId: perfil.identidadeId,

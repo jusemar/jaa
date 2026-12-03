@@ -143,6 +143,8 @@ export type Empresa = z.infer<typeof empresaSchema>;
 
 export const listaEmpresasSchema = z.object({
   empresas: z.array(empresaSchema),
+  // Teto EFETIVO desta conta (a regra geral ou a exceção da operação). Opcional: clientes antigos usam a regra geral.
+  maximoEmpresasCriadas: z.number().int().min(1).optional(),
 });
 
 export type ListaEmpresas = z.infer<typeof listaEmpresasSchema>;
@@ -160,6 +162,11 @@ export const MENSAGEM_LIMITE_DE_EMPRESAS = "Você já possui uma empresa criada.
 // Dito ao lado do botão "Criar empresa" desativado (Web e Mobile).
 export const AVISO_LIMITE_DE_EMPRESAS = `Limite: ${MAXIMO_EMPRESAS_CRIADAS_POR_CONTA} empresa por usuário.`;
 
-export function podeCriarEmpresa(empresas: readonly Pick<Empresa, "papel">[]): boolean {
-  return empresas.filter((empresa) => empresa.papel === "proprietario").length < MAXIMO_EMPRESAS_CRIADAS_POR_CONTA;
+export function podeCriarEmpresa(empresas: readonly Pick<Empresa, "papel">[], maximo: number = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA): boolean {
+  return empresas.filter((empresa) => empresa.papel === "proprietario").length < maximo;
+}
+
+// O aviso com o teto efetivo da conta (o padrão é a regra geral, igual a AVISO_LIMITE_DE_EMPRESAS).
+export function avisoLimiteDeEmpresas(maximo: number = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA): string {
+  return `Limite: ${maximo} ${maximo === 1 ? "empresa" : "empresas"} por usuário.`;
 }

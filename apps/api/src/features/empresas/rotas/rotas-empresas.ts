@@ -21,7 +21,7 @@ import { consumirLimiteDeUso, type RegraLimiteDeUso } from "../../../lib/limite-
 import { alterarCapacidade, catalogoDeTipos, definirTipoDaEmpresa } from "../casos-de-uso/tipos-e-capacidades.js";
 import { autorizarEmpresa } from "../lib/autorizacao-empresas.js";
 import { serializarEmpresa } from "../lib/serializar-empresa.js";
-import { buscarEmpresaDoUsuario, listarEmpresasDoUsuario } from "../repositorios/repositorio-empresas.js";
+import { buscarEmpresaDoUsuario, listarEmpresasDoUsuario, maximoEmpresasCriadasDaConta } from "../repositorios/repositorio-empresas.js";
 
 const parametrosEmpresaSchema = z.object({ empresaId: z.uuid() });
 
@@ -156,7 +156,15 @@ export function registrarRotasEmpresas(servidor: FastifyInstance, dependencias: 
   servidor.get("/empresas", { preHandler }, async (requisicao) => {
     const { usuarioId } = obterIdentidadeExigida(requisicao);
     // A empresa técnica de uma identidade OFICIAL (ex.: Suporte) não é negócio da conta: fora de "Minhas empresas".
-    const lista: ListaEmpresas = { empresas: (await listarEmpresasDoUsuario(dependencias.banco, usuarioId)).filter((empresa) => !empresa.oficial).map(serializarEmpresa) };
+    const [registros, maximo] = await Promise.all([
+      listarEmpresasDoUsuario(dependencias.banco, usuarioId),
+      maximoEmpresasCriadasDaConta(dependencias.banco, usuarioId, dependencias.maximoEmpresasCriadasPorConta),
+    ]);
+    const lista: ListaEmpresas = {
+      empresas: registros.filter((empresa) => !empresa.oficial).map(serializarEmpresa),
+      // Sem teto (só na preparação de testes) o campo não vai: o cliente usa a regra geral.
+      ...(Number.isFinite(maximo) ? { maximoEmpresasCriadas: maximo } : {}),
+    };
     return lista;
   });
 

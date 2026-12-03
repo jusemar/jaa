@@ -6,6 +6,8 @@ import {
   PRECO_PRODUTO_MAXIMO_CENTAVOS,
   alterarDisponibilidadeProdutoEntradaSchema,
   consultaProdutosSchema,
+  diasSemanaProdutoSchema,
+  produtoOferecidoNoDia,
   atualizarProdutoEntradaSchema,
   criarProdutoEntradaSchema,
   precoCentavosSchema,
@@ -91,5 +93,28 @@ describe("edição e disponibilidade", () => {
     assert.equal(consultaProdutosSchema.safeParse({ limite: PAGINA_PRODUTOS_TAMANHO_MAXIMO + 1 }).success, false);
     assert.equal(consultaProdutosSchema.safeParse({ categoriaId: "sem-categoria" }).success, true);
     assert.equal(consultaProdutosSchema.safeParse({ categoriaId: "qualquer-coisa" }).success, false);
+  });
+});
+
+describe("disponibilidade semanal do produto", () => {
+  it("ausente continua valendo (todos os dias); null = todos os dias", () => {
+    assert.equal(criarProdutoEntradaSchema.parse({ nome: "Prato", precoCentavos: 1000 }).diasSemana, undefined);
+    assert.equal(criarProdutoEntradaSchema.parse({ nome: "Prato", precoCentavos: 1000, diasSemana: null }).diasSemana, null);
+  });
+
+  it("normaliza: sem repetição, em ordem; os sete dias viram null", () => {
+    assert.deepEqual(diasSemanaProdutoSchema.parse([5, 1, 5]), [1, 5]);
+    assert.equal(diasSemanaProdutoSchema.parse([7, 6, 5, 4, 3, 2, 1]), null);
+  });
+
+  it("recusa lista vazia, dia fora de 1–7 e não inteiro", () => {
+    for (const dias of [[], [0], [8], [2.5], ["1"]]) assert.equal(diasSemanaProdutoSchema.safeParse(dias).success, false, JSON.stringify(dias));
+  });
+
+  it("a regra pura: sem configuração todo dia serve; com dias, só eles", () => {
+    assert.equal(produtoOferecidoNoDia(null, 3), true);
+    assert.equal(produtoOferecidoNoDia(undefined, 7), true);
+    assert.equal(produtoOferecidoNoDia([1, 5], 5), true);
+    assert.equal(produtoOferecidoNoDia([1, 5], 2), false);
   });
 });

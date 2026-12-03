@@ -1,7 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { categoriasProduto, gruposOpcoesProduto, produtos } from "@jaa/banco/schema";
-import type { DisponibilidadeProduto } from "@jaa/contratos";
-import { and, asc, count, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
+import type { DiaSemana, DisponibilidadeProduto } from "@jaa/contratos";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, sql, type SQL } from "drizzle-orm";
 
 export type ProdutoRegistro = typeof produtos.$inferSelect;
 
@@ -26,7 +26,7 @@ export async function buscarProdutoDaEmpresa(banco: Banco, empresaId: string, pr
 
 export async function inserirProduto(
   banco: Banco,
-  dados: { empresaId: string; nome: string; descricao: string | null; precoCentavos: number; disponibilidade: DisponibilidadeProduto; categoriaId?: string | null },
+  dados: { empresaId: string; nome: string; descricao: string | null; precoCentavos: number; disponibilidade: DisponibilidadeProduto; categoriaId?: string | null; diasSemana?: DiaSemana[] | null },
 ): Promise<ProdutoRegistro> {
   const [produto] = await banco.insert(produtos).values(dados).returning();
   if (!produto) throw new Error("Inserção de produto não retornou registro.");
@@ -43,6 +43,7 @@ export async function atualizarProdutoDaEmpresa(
     precoCentavos?: number | undefined;
     disponibilidade?: DisponibilidadeProduto | undefined;
     categoriaId?: string | null | undefined;
+    diasSemana?: DiaSemana[] | null | undefined;
   },
 ): Promise<ProdutoRegistro | null> {
   // Lista explícita de colunas editáveis: nada fora dela (como empresaId) chega ao UPDATE.
@@ -52,6 +53,7 @@ export async function atualizarProdutoDaEmpresa(
     ...(dados.precoCentavos !== undefined ? { precoCentavos: dados.precoCentavos } : {}),
     ...(dados.disponibilidade !== undefined ? { disponibilidade: dados.disponibilidade } : {}),
     ...(dados.categoriaId !== undefined ? { categoriaId: dados.categoriaId } : {}),
+    ...(dados.diasSemana !== undefined ? { diasSemana: dados.diasSemana } : {}),
     atualizadoEm: new Date(),
   };
   const [produto] = await banco
@@ -62,31 +64,49 @@ export async function atualizarProdutoDaEmpresa(
   return produto ?? null;
 }
 
-// Consulta de CLIENTE: somente produtos disponíveis da empresa (mesmo domínio da administração).
-export async function listarProdutosDisponiveisDaEmpresa(banco: Banco, empresaId: string): Promise<ProdutoRegistro[]> {
+/*
+ * REGRA ÚNICA: este produto é OFERECIDO ao cliente neste dia?
+ *
+ *   disponível  +  (sem disponibilidade semanal  OU  `dia` entre os dias dele)
+ *
+ * `dia` é o dia operacional da EMPRESA (`diaOperacionalDaEmpresa`, fuso dela), decidido pelo servidor a
+ * cada consulta. Cardápio, detalhe, pedido da conversa e Compra Rápida filtram por ESTA condição, no
+ * banco — o carrinho montado ontem não compra o prato que hoje não é servido. A mesma regra, pura, é
+ * `produtoOferecidoNoDia` (@jaa/contratos). "qualquer" ignora o dia: só para "a empresa tem cardápio?".
+ */
+export type DiaDaOferta = DiaSemana | "qualquer";
+
+function oferecidoNoDia(dia: DiaDaOferta): SQL | undefined {
+  const disponivel = eq(produtos.disponibilidade, "disponivel");
+  if (dia === "qualquer") return disponivel;
+  return and(disponivel, sql`(${produtos.diasSemana} is null or ${dia}::smallint = any(${produtos.diasSemana}))`);
+}
+
+// Consulta de CLIENTE: somente produtos oferecidos no dia (mesmo domínio da administração).
+export async function listarProdutosDisponiveisDaEmpresa(banco: Banco, empresaId: string, dia: DiaDaOferta): Promise<ProdutoRegistro[]> {
   return banco
     .select()
     .from(produtos)
-    .where(and(eq(produtos.empresaId, empresaId), eq(produtos.disponibilidade, "disponivel")))
+    .where(and(eq(produtos.empresaId, empresaId), oferecidoNoDia(dia)))
     .orderBy(asc(produtos.criadoEm), asc(produtos.id));
 }
 
-export async function buscarProdutoDisponivelDaEmpresa(banco: Banco, empresaId: string, produtoId: string): Promise<ProdutoRegistro | null> {
+export async function buscarProdutoDisponivelDaEmpresa(banco: Banco, empresaId: string, produtoId: string, dia: DiaSemana): Promise<ProdutoRegistro | null> {
   const [produto] = await banco
     .select()
     .from(produtos)
-    .where(and(eq(produtos.empresaId, empresaId), eq(produtos.id, produtoId), eq(produtos.disponibilidade, "disponivel")))
+    .where(and(eq(produtos.empresaId, empresaId), eq(produtos.id, produtoId), oferecidoNoDia(dia)))
     .limit(1);
   return produto ?? null;
 }
 
-// Produtos DISPONÍVEIS desta empresa entre os ids pedidos (base do recálculo de preços do pedido).
-export async function listarProdutosDisponiveisPorIds(banco: Banco, empresaId: string, produtoIds: string[]): Promise<ProdutoRegistro[]> {
+// Produtos OFERECIDOS HOJE desta empresa entre os ids pedidos (base do recálculo de preços do pedido).
+export async function listarProdutosDisponiveisPorIds(banco: Banco, empresaId: string, produtoIds: string[], dia: DiaSemana): Promise<ProdutoRegistro[]> {
   if (produtoIds.length === 0) return [];
   return banco
     .select()
     .from(produtos)
-    .where(and(eq(produtos.empresaId, empresaId), eq(produtos.disponibilidade, "disponivel"), inArray(produtos.id, produtoIds)));
+    .where(and(eq(produtos.empresaId, empresaId), oferecidoNoDia(dia), inArray(produtos.id, produtoIds)));
 }
 
 /*
@@ -97,8 +117,7 @@ export async function listarProdutosDisponiveisPorIds(banco: Banco, empresaId: s
  */
 const semMontagem = sql`not exists (select 1 from ${gruposOpcoesProduto} where ${gruposOpcoesProduto.produtoId} = ${produtos.id})`;
 
-const vendavelNaCompraRapida = (empresaId: string) =>
-  and(eq(produtos.empresaId, empresaId), eq(produtos.compraRapida, true), eq(produtos.disponibilidade, "disponivel"), semMontagem);
+const vendavelNaCompraRapida = (empresaId: string, dia: DiaSemana) => and(eq(produtos.empresaId, empresaId), eq(produtos.compraRapida, true), oferecidoNoDia(dia), semMontagem);
 
 export type ProdutoCompraRapidaRegistro = ProdutoRegistro & { categoria: { id: string; nome: string } | null };
 
@@ -107,20 +126,20 @@ export type ProdutoCompraRapidaRegistro = ProdutoRegistro & { categoria: { id: s
  * a ordem é a que a empresa escolheu para as categorias (posição, depois nome), "Sem categoria" por
  * último e, dentro de cada uma, a ordem de cadastro dos produtos.
  */
-export async function listarProdutosCompraRapida(banco: Banco, empresaId: string): Promise<ProdutoCompraRapidaRegistro[]> {
+export async function listarProdutosCompraRapida(banco: Banco, empresaId: string, dia: DiaSemana): Promise<ProdutoCompraRapidaRegistro[]> {
   const linhas = await banco
     .select({ produto: produtos, categoriaId: categoriasProduto.id, categoriaNome: categoriasProduto.nome })
     .from(produtos)
     .leftJoin(categoriasProduto, and(eq(categoriasProduto.empresaId, produtos.empresaId), eq(categoriasProduto.id, produtos.categoriaId)))
-    .where(vendavelNaCompraRapida(empresaId))
+    .where(vendavelNaCompraRapida(empresaId, dia))
     .orderBy(sql`${categoriasProduto.posicao} asc nulls last`, asc(categoriasProduto.nome), asc(produtos.criadoEm), asc(produtos.id));
   return linhas.map(({ produto, categoriaId, categoriaNome }) => ({ ...produto, categoria: categoriaId && categoriaNome !== null ? { id: categoriaId, nome: categoriaNome } : null }));
 }
 
 // Base do recálculo do pedido: só o que AINDA é vendável na Compra Rápida entre os ids pedidos.
-export async function listarProdutosCompraRapidaPorIds(banco: Banco, empresaId: string, produtoIds: string[]): Promise<ProdutoRegistro[]> {
+export async function listarProdutosCompraRapidaPorIds(banco: Banco, empresaId: string, produtoIds: string[], dia: DiaSemana): Promise<ProdutoRegistro[]> {
   if (produtoIds.length === 0) return [];
-  return banco.select().from(produtos).where(and(vendavelNaCompraRapida(empresaId), inArray(produtos.id, produtoIds)));
+  return banco.select().from(produtos).where(and(vendavelNaCompraRapida(empresaId, dia), inArray(produtos.id, produtoIds)));
 }
 
 export async function produtoTemMontagem(banco: Banco, empresaId: string, produtoId: string): Promise<boolean> {

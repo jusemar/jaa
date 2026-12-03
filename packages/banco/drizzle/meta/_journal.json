@@ -589,6 +589,13 @@
       "when": 1796252234917,
       "tag": "0083_pix_direto",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796287239367,
+      "tag": "0084_disponibilidade_semanal_e_limite_de_empresas",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
-import { empresas, identidades, membrosEmpresa } from "@jaa/banco/schema";
+import { empresas, identidades, limitesEmpresasConta, membrosEmpresa } from "@jaa/banco/schema";
 import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA, type Empresa, type EntregadorDaEmpresa, type ListaEmpresas } from "@jaa/contratos";
 import { count, eq } from "drizzle-orm";
 import { inserirEmpresaComProprietario } from "../src/features/empresas/repositorios/repositorio-empresas.js";
@@ -14,7 +14,7 @@ import { criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
  */
 const PREFIXO = `lim${randomUUID().slice(0, 4)}`;
 const ctx = criarAmbienteIntegracao({
-  telefones: ["+5531987659901", "+5531987659902", "+5531987659903", "+5531987659904"],
+  telefones: ["+5531987659901", "+5531987659902", "+5531987659903", "+5531987659904", "+5531987659905"],
   prefixoIp: "198.18.98.",
   maximoEmpresasCriadasPorConta: MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
 });
@@ -23,6 +23,7 @@ let ana: Pessoa;
 let bruno: Pessoa;
 let caio: Pessoa;
 let dora: Pessoa;
+let eva: Pessoa;
 let empresaDaAna: Empresa;
 let empresaDoBruno: Empresa;
 
@@ -47,6 +48,7 @@ before(async () => {
   bruno = await ctx.criarPessoa(1, `${PREFIXO}_bruno`, "Bruno Dono");
   caio = await ctx.criarPessoa(2, `${PREFIXO}_caio`, "Caio Antigo");
   dora = await ctx.criarPessoa(3, `${PREFIXO}_dora`, "Dora Apressada");
+  eva = await ctx.criarPessoa(4, `${PREFIXO}_eva`, "Eva Demonstração");
 });
 
 after(() => ctx.encerrar());
@@ -119,5 +121,29 @@ describe("o limite é só de CRIAR: vínculos e empresas existentes continuam", 
     // Só a criação de MAIS uma é recusada.
     assert.equal((await criar(caio, "c3")).statusCode, 409);
     assert.equal(await empresasCriadasPor(caio), 2);
+  });
+});
+
+describe("exceção da operação para UMA conta (limites_empresas_conta)", () => {
+  it("sem exceção, a lista diz o teto da regra geral", async () => {
+    const lista: ListaEmpresas = (await ctx.api(ana, "GET", "/empresas")).json();
+    assert.equal(lista.maximoEmpresasCriadas, MAXIMO_EMPRESAS_CRIADAS_POR_CONTA);
+  });
+
+  it("a conta com exceção cria até o teto dela (e a lista o informa); a regra das outras não muda", async () => {
+    await ctx.banco.insert(limitesEmpresasConta).values({ usuarioId: await contaDe(eva), maximoEmpresasCriadas: 3 });
+    for (const sufixo of ["e1", "e2", "e3"]) assert.equal((await criar(eva, sufixo)).statusCode, 201, sufixo);
+    assert.equal((await criar(eva, "e4")).statusCode, 409, "o teto da exceção também é respeitado");
+    assert.equal(await empresasCriadasPor(eva), 3);
+    const lista: ListaEmpresas = (await ctx.api(eva, "GET", "/empresas")).json();
+    assert.equal(lista.maximoEmpresasCriadas, 3);
+    // Ana (sem exceção) continua limitada a uma.
+    assert.equal((await criar(ana, "a9")).statusCode, 409);
+  });
+
+  it("a exceção só AMPLIA: um valor menor que a regra não reduz o teto de ninguém", async () => {
+    await ctx.banco.insert(limitesEmpresasConta).values({ usuarioId: await contaDe(bruno), maximoEmpresasCriadas: 1 });
+    const lista: ListaEmpresas = (await ctx.api(bruno, "GET", "/empresas")).json();
+    assert.equal(lista.maximoEmpresasCriadas, Math.max(1, MAXIMO_EMPRESAS_CRIADAS_POR_CONTA));
   });
 });

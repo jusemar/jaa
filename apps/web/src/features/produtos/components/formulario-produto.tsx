@@ -1,11 +1,13 @@
 "use client";
 
-import { DESCRICAO_PRODUTO_TAMANHO_MAXIMO, DIAS_SEMANA, NOME_PRODUTO_TAMANHO_MAXIMO, ROTULO_DIA_SEMANA, grupoObrigatorio, type CategoriaProduto, type DisponibilidadeProduto, type GrupoOpcoesProduto, type Produto } from "@jaa/contratos";
+import { DESCRICAO_PRODUTO_TAMANHO_MAXIMO, DIAS_SEMANA, NOME_PRODUTO_TAMANHO_MAXIMO, ROTULO_DIA_SEMANA, grupoObrigatorio, type CategoriaProduto, type DiaSemana, type DisponibilidadeProduto, type GrupoOpcoesProduto, type Produto } from "@jaa/contratos";
 import { useRef, useState, type FormEvent } from "react";
 import { alterarCompraRapidaProduto } from "../lib/api-produtos";
 import { IconeCalendario, IconeCheck, IconeDocumento, IconeImagem, IconeOlho, IconeVoltar } from "@/components/ui/icones";
 import { Aviso, Botao, CampoSelecao, CampoTexto, CampoTextoLongo, Interruptor } from "@/components/ui/primitivos";
 import { centavosParaCampo, formatarPrecoCentavos, interpretarPrecoDigitado } from "../lib/precos";
+import { SIGLA_DIA } from "../lib/edicao-semana";
+import { diasParaSalvar, mesmosDias } from "../lib/dias-do-produto";
 import { CabecalhoDaPagina } from "./cabecalho-pagina";
 import { GerenciadorPersonalizacao } from "./gerenciador-personalizacao";
 import { PreviaDoCliente } from "./previa-do-cliente";
@@ -29,6 +31,8 @@ export type DadosFormularioProduto = {
   precoCentavos: number;
   disponibilidade: DisponibilidadeProduto;
   categoriaId: string | null;
+  // null = todos os dias.
+  diasSemana: DiaSemana[] | null;
 };
 
 const ID_FORMULARIO = "formulario-produto";
@@ -65,6 +69,9 @@ export function FormularioProduto({
   const [preco, setPreco] = useState(produto ? centavosParaCampo(produto.precoCentavos) : "");
   const [disponibilidade, setDisponibilidade] = useState<DisponibilidadeProduto>(produto?.disponibilidade ?? "disponivel");
   const [categoriaId, setCategoriaId] = useState(produto?.categoriaId ?? "");
+  // Dias marcados (sem configuração = os sete). Salvar os sete grava "todos os dias" (null).
+  const [dias, setDias] = useState<DiaSemana[]>(() => DIAS_SEMANA.filter((dia) => produto?.diasSemana == null || produto.diasSemana.includes(dia)));
+  const [erroDias, setErroDias] = useState<string | null>(null);
   const [erroPreco, setErroPreco] = useState<string | null>(null);
   const [grupos, setGrupos] = useState<GrupoOpcoesProduto[]>([]);
   const [previa, setPrevia] = useState(false);
@@ -76,7 +83,8 @@ export function FormularioProduto({
     (descricao.trim() === "" ? null : descricao) !== produto.descricao ||
     precoCentavos !== produto.precoCentavos ||
     disponibilidade !== produto.disponibilidade ||
-    (categoriaId || null) !== produto.categoriaId;
+    (categoriaId || null) !== produto.categoriaId ||
+    !mesmosDias(diasParaSalvar(dias), produto.diasSemana ?? null);
 
   function aoEnviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -85,7 +93,12 @@ export function FormularioProduto({
       return;
     }
     setErroPreco(null);
-    aoSalvar({ nome, descricao: descricao.trim() === "" ? null : descricao, precoCentavos, disponibilidade, categoriaId: categoriaId || null });
+    if (dias.length === 0) {
+      setErroDias("Escolha ao menos um dia. Para tirar o produto de venda, use Disponibilidade: Indisponível.");
+      return;
+    }
+    setErroDias(null);
+    aoSalvar({ nome, descricao: descricao.trim() === "" ? null : descricao, precoCentavos, disponibilidade, categoriaId: categoriaId || null, diasSemana: diasParaSalvar(dias) });
   }
 
   const podeVerPrevia = produto !== null && empresaId !== undefined;
@@ -167,6 +180,8 @@ export function FormularioProduto({
                   </option>
                 ))}
               </CampoSelecao>
+
+              <DiasDoProduto dias={dias} erro={erroDias} aoMudar={(novos) => { setDias(novos); setErroDias(null); }} />
 
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-medium text-conteudo">Imagem do produto</span>
@@ -415,5 +430,50 @@ function ImagemDoProduto({
         )}
       </div>
     </div>
+  );
+}
+
+/*
+ * DISPONIBILIDADE SEMANAL do produto: em quais dias ele aparece para o cliente. Sete botões (cabem em
+ * 320 px) e "Todos os dias". Só restringe: "Indisponível" continua valendo em qualquer dia. O servidor
+ * decide o dia pelo fuso da empresa e recusa no pedido o produto que não é de hoje.
+ */
+function DiasDoProduto({ dias, erro, aoMudar }: { dias: DiaSemana[]; erro: string | null; aoMudar: (dias: DiaSemana[]) => void }) {
+  const todos = dias.length === DIAS_SEMANA.length;
+  return (
+    <fieldset data-dias-do-produto className="flex flex-col gap-1.5">
+      <legend className="text-sm font-medium text-conteudo">Dias à venda</legend>
+      <div className="grid grid-cols-7 gap-1">
+        {DIAS_SEMANA.map((dia) => {
+          const marcado = dias.includes(dia);
+          return (
+            <button
+              key={dia}
+              type="button"
+              data-dia-produto={dia}
+              aria-pressed={marcado}
+              aria-label={ROTULO_DIA_SEMANA[dia]}
+              onClick={() => aoMudar(marcado ? dias.filter((atual) => atual !== dia) : DIAS_SEMANA.filter((atual) => atual === dia || dias.includes(atual)))}
+              className={`min-h-10 rounded-jaa-compacto border text-xs font-semibold ${marcado ? "border-marca bg-marca text-marca-conteudo" : "border-borda bg-superficie text-conteudo-suave"}`}
+            >
+              {SIGLA_DIA[dia]}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-conteudo-suave">
+        <span data-resumo-dias>{todos ? "Todos os dias." : dias.length === 0 ? "Nenhum dia marcado." : `Só ${dias.map((dia) => ROTULO_DIA_SEMANA[dia].toLowerCase()).join(", ")}.`}</span>
+        {!todos && (
+          <button type="button" data-todos-os-dias onClick={() => aoMudar([...DIAS_SEMANA])} className="font-medium text-marca underline-offset-2 hover:underline">
+            Todos os dias
+          </button>
+        )}
+      </div>
+      {erro && (
+        <p role="alert" className="text-xs text-perigo">
+          {erro}
+        </p>
+      )}
+    </fieldset>
   );
 }

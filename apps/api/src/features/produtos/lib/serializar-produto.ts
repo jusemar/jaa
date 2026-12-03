@@ -19,6 +19,7 @@ export function serializarProduto(produto: ProdutoRegistro | ProdutoComCategoria
     categoriaNome: "categoriaNome" in produto ? produto.categoriaNome : null,
     imagemUrl: produto.imagemChave ? urlPublica(produto.imagemChave) : null,
     compraRapida: produto.compraRapida,
+    diasSemana: produto.diasSemana,
     criadoEm: produto.criadoEm.toISOString(),
     atualizadoEm: produto.atualizadoEm.toISOString(),
   };

@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { empresas, identidades, identidadesOficiais, membrosEmpresa, tiposEmpresa } from "@jaa/banco/schema";
+import { empresas, identidades, identidadesOficiais, limitesEmpresasConta, membrosEmpresa, tiposEmpresa } from "@jaa/banco/schema";
 import { CAPACIDADES_SEM_TIPO, type CapacidadeEmpresa, type PapelIdentidadeOficial, type PapelMembroEmpresa, type SegmentoEmpresa } from "@jaa/contratos";
 import { and, asc, count, eq, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
@@ -83,6 +83,18 @@ function paraRegistro(linha: Omit<EmpresaDoMembroRegistro, "tipo"> & { tipoId: s
  * Qualquer falha desfaz tudo; o banco ainda confere no commit (trigger diferido) que a empresa tem
  * identidade e proprietário. `usuarioId` vem da sessão.
  */
+/**
+ * Teto EFETIVO de empresas criadas por esta conta: a regra (`padrao`) ou, se maior, a exceção da operação
+ * em `limites_empresas_conta`. Mesma conta que a criação faz dentro da transação.
+ */
+export async function maximoEmpresasCriadasDaConta(banco: Banco, usuarioId: string, padrao: number): Promise<number> {
+  const [excecao] = await banco
+    .select({ maximo: limitesEmpresasConta.maximoEmpresasCriadas })
+    .from(limitesEmpresasConta)
+    .where(eq(limitesEmpresasConta.usuarioId, usuarioId));
+  return Math.max(padrao, excecao?.maximo ?? 0);
+}
+
 /** A conta já é proprietária de `maximo` empresas: não cria outra. */
 export class ErroLimiteDeEmpresas extends Error {}
 
@@ -122,7 +134,12 @@ export async function inserirEmpresaComProprietario(
           .from(membrosEmpresa)
           // A empresa técnica de uma identidade OFICIAL (ex.: Suporte) não conta no teto de quem a opera.
           .where(and(eq(membrosEmpresa.usuarioId, usuarioId), eq(membrosEmpresa.papel, "proprietario"), naoEhEmpresaOficial(membrosEmpresa.empresaId)));
-        if ((criadas?.total ?? 0) >= maximoCriadas) throw new ErroLimiteDeEmpresas();
+        // Exceção da operação para ESTA conta (`limites_empresas_conta`): só amplia, nunca reduz a regra.
+        const [excecao] = await transacao
+          .select({ maximo: limitesEmpresasConta.maximoEmpresasCriadas })
+          .from(limitesEmpresasConta)
+          .where(eq(limitesEmpresasConta.usuarioId, usuarioId));
+        if ((criadas?.total ?? 0) >= Math.max(maximoCriadas, excecao?.maximo ?? 0)) throw new ErroLimiteDeEmpresas();
       }
       const [empresa] = await transacao.insert(empresas).values({ slug, tipoEmpresaId, tipoDescricao }).returning({ id: empresas.id });
       if (!empresa) throw new Error("Inserção de empresa não retornou registro.");

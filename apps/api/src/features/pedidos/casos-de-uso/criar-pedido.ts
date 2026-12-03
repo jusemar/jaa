@@ -145,7 +145,10 @@ export async function criarPedido(
   const { frete, destino } = entrega;
 
   const produtoIds = entrada.itens.map((item) => item.produtoId);
-  const produtos = await listarProdutosDisponiveisPorIds(banco, empresa.empresaId, produtoIds);
+  // O dia operacional da EMPRESA no instante da confirmação: vale para o produto (disponibilidade
+  // semanal) e para as opções (programação semanal) — ver abaixo.
+  const dia = diaOperacionalDaEmpresa(agora(), empresa.fusoHorario);
+  const produtos = await listarProdutosDisponiveisPorIds(banco, empresa.empresaId, produtoIds, dia);
   /*
    * Grupos lidos do BANCO (só opções oferecidas HOJE) e passados pela MESMA serialização da consulta
    * de cliente: a regra de mínimo/máximo e o acréscimo de cada opção valem exatamente como a pessoa viu.
@@ -154,7 +157,6 @@ export async function criarPedido(
    * semanal que não é de hoje — carrinho montado ontem, ou id enviado à mão — não está entre os
    * grupos e é recusada como qualquer opção desconhecida.
    */
-  const dia = diaOperacionalDaEmpresa(agora(), empresa.fusoHorario);
   const gruposPorProduto = new Map(
     [...(await listarGruposDisponiveisPorProdutos(banco, empresa.empresaId, produtoIds, dia))].map(([produtoId, grupos]) => [
       produtoId,

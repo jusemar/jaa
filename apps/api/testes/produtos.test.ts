@@ -103,6 +103,8 @@ describe("proprietário administra produtos", () => {
       "compraRapida",
       "criadoEm",
       "descricao",
+      // Disponibilidade semanal (0084); null = todos os dias.
+      "diasSemana",
       "disponibilidade",
       "empresaId",
       "id",
@@ -112,6 +114,7 @@ describe("proprietário administra produtos", () => {
     ]);
     // Sem categoria e sem imagem é o estado normal de um produto recém-criado, não um erro.
     assert.deepEqual([calabresa.categoriaId, calabresa.categoriaNome, calabresa.imagemUrl], [null, null, null]);
+    assert.equal(calabresa.diasSemana, null, "produto novo sem dias = à venda todos os dias");
 
     const linha = await linhaDoBanco(calabresa.id);
     assert.equal(linha?.precoCentavos, 3990);

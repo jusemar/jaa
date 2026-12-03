@@ -48,15 +48,16 @@ export async function consultarCatalogo(
   // A capacidade decide (`recursosDaEmpresaParaCliente`): sem `catalogo`, não há catálogo para o cliente.
   if (!(await empresaTemCapacidade(banco, empresa.empresaId, "catalogo"))) return { tipo: "catalogo-desligado" };
 
-  const produtos = await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId);
+  // Programação semanal (produtos e opções): o dia é o da EMPRESA (fuso dela), nunca o de quem está olhando.
+  const dia = diaOperacionalDaEmpresa(agora, empresa.fusoHorario);
+  const produtos = await listarProdutosDisponiveisDaEmpresa(banco, empresa.empresaId, dia);
   const [categorias, personalizaveis, funcionamento, capacidades] = await Promise.all([
     listarCategorias(banco, empresa.empresaId),
     idsDeProdutosPersonalizaveis(
       banco,
       empresa.empresaId,
       produtos.map((produto) => produto.id),
-      // Programação semanal: o dia é o da EMPRESA (fuso dela), nunca o de quem está olhando.
-      diaOperacionalDaEmpresa(agora, empresa.fusoHorario),
+      dia,
     ),
     // Aberta ou fechada AGORA: a mesma regra que a criação do pedido aplica.
     funcionamentoDe(banco, empresa.empresaId, agora),
@@ -80,11 +81,12 @@ export async function consultarProdutoDoCatalogo(
   const empresa = await buscarEmpresaPublicaPorIdentidade(banco, identidadeId);
   if (!empresa) return { tipo: "empresa-nao-encontrada" };
   if (!(await empresaTemCapacidade(banco, empresa.empresaId, "catalogo"))) return { tipo: "catalogo-desligado" };
-  // Produto de outra empresa ou indisponível: não encontrado.
-  const produto = await buscarProdutoDisponivelDaEmpresa(banco, empresa.empresaId, produtoId);
+  const dia = diaOperacionalDaEmpresa(agora, empresa.fusoHorario);
+  // Produto de outra empresa, indisponível ou fora dos dias dele: não encontrado.
+  const produto = await buscarProdutoDisponivelDaEmpresa(banco, empresa.empresaId, produtoId, dia);
   if (!produto) return { tipo: "produto-nao-encontrado" };
 
   // Só opções oferecidas HOJE: disponíveis e, em grupo com programação semanal, programadas para o dia.
-  const grupos = await listarGruposDisponiveisDoProduto(banco, empresa.empresaId, produtoId, diaOperacionalDaEmpresa(agora, empresa.fusoHorario));
+  const grupos = await listarGruposDisponiveisDoProduto(banco, empresa.empresaId, produtoId, dia);
   return { tipo: "produto", empresa, produto, grupos, funcionamento: await funcionamentoDe(banco, empresa.empresaId, agora) };
 }

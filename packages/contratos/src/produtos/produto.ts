@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { DIAS_SEMANA, diaSemanaSchema, type DiaSemana } from "../profissionais/horarios-atendimento.ts";
 
 /*
  * PRODUTO DA EMPRESA: um único contrato para todos os canais (administração Web hoje; loja pública,
@@ -58,12 +59,33 @@ export type DisponibilidadeProduto = z.infer<typeof disponibilidadeProdutoSchema
 // e quem confere isso é o servidor (e, em última instância, a FK composta do banco).
 export const categoriaIdSchema = z.uuid().nullable();
 
+/*
+ * DISPONIBILIDADE SEMANAL: em quais dias (ISO, 1 = segunda … 7 = domingo) o produto é oferecido.
+ * null = todos os dias (o padrão de sempre). Normalizada: sem repetição, em ordem; marcar os sete dias
+ * também vira null. Ela só RESTRINGE: produto indisponível continua fora em qualquer dia.
+ */
+export const diasSemanaProdutoSchema = z
+  .array(diaSemanaSchema)
+  .min(1, "Escolha ao menos um dia da semana.")
+  .transform((dias): DiaSemana[] | null => {
+    const unicos = DIAS_SEMANA.filter((dia) => dias.includes(dia));
+    return unicos.length === DIAS_SEMANA.length ? null : unicos;
+  })
+  .nullable();
+
+// A regra pura (a API aplica a MESMA condição no banco): oferecido neste dia operacional da empresa?
+export function produtoOferecidoNoDia(diasSemana: readonly number[] | null | undefined, dia: DiaSemana): boolean {
+  return diasSemana === null || diasSemana === undefined || diasSemana.includes(dia);
+}
+
 export const criarProdutoEntradaSchema = z.object({
   nome: nomeProdutoSchema,
   descricao: descricaoProdutoSchema.optional(),
   precoCentavos: precoCentavosSchema,
   disponibilidade: disponibilidadeProdutoSchema.default("disponivel"),
   categoriaId: categoriaIdSchema.optional(),
+  // Opcional: ausente = todos os dias (clientes antigos não mudam).
+  diasSemana: diasSemanaProdutoSchema.optional(),
 });
 
 export type CriarProdutoEntrada = z.input<typeof criarProdutoEntradaSchema>;
@@ -76,6 +98,7 @@ export const atualizarProdutoEntradaSchema = z
     precoCentavos: precoCentavosSchema.optional(),
     disponibilidade: disponibilidadeProdutoSchema.optional(),
     categoriaId: categoriaIdSchema.optional(),
+    diasSemana: diasSemanaProdutoSchema.optional(),
   })
   .refine((entrada) => Object.values(entrada).some((valor) => valor !== undefined), "Informe ao menos um campo para alterar.");
 
@@ -107,6 +130,8 @@ export const produtoSchema = z.object({
   imagemUrl: z.url().nullable(),
   // Oferecido na Compra Rápida (0082). Opcional: campo novo, ignorado por clientes antigos.
   compraRapida: z.boolean().optional(),
+  // Disponibilidade semanal (0084); null = todos os dias. Opcional: campo novo, ignorado por clientes antigos.
+  diasSemana: z.array(diaSemanaSchema).nullable().optional(),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });

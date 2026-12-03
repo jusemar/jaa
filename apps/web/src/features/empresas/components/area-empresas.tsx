@@ -1,6 +1,6 @@
 "use client";
 
-import { AVISO_LIMITE_DE_EMPRESAS, podeCriarEmpresa, type Empresa } from "@jaa/contratos";
+import { MAXIMO_EMPRESAS_CRIADAS_POR_CONTA, avisoLimiteDeEmpresas, podeCriarEmpresa, type Empresa } from "@jaa/contratos";
 import { useEffect, useState } from "react";
 import { useCapacidadesSessao } from "@/components/navegacao/capacidades-sessao";
 import { Botao } from "@/components/ui/primitivos";
@@ -30,7 +30,9 @@ export function AreaEmpresas({ aoEmpresaCriada, aoAdministrar }: { aoEmpresaCria
   // null = a lista ainda não chegou: antes disso não se sabe se a conta já criou a empresa dela.
   // Visitante não tem empresa (nem pode ter): a lista nem é pedida.
   const [empresas, setEmpresas] = useState<Empresa[] | null>(() => (visitante ? [] : null));
-  const podeCriar = empresas !== null && podeCriarEmpresa(empresas);
+  // Teto EFETIVO desta conta, dito pela API (a regra geral, ou a exceção da operação para esta conta).
+  const [maximoCriadas, setMaximoCriadas] = useState(MAXIMO_EMPRESAS_CRIADAS_POR_CONTA);
+  const podeCriar = empresas !== null && podeCriarEmpresa(empresas, maximoCriadas);
   // Já criou a dela: o botão continua à vista, DESATIVADO, com o motivo ao lado (a API recusaria).
   const limiteAtingido = empresas !== null && !podeCriar;
   const [aberta, setAberta] = useState<Empresa | null>(null);
@@ -40,8 +42,10 @@ export function AreaEmpresas({ aoEmpresaCriada, aoAdministrar }: { aoEmpresaCria
 
   async function carregar() {
     const resultado = await listarMinhasEmpresas();
-    if (resultado.ok) setEmpresas(resultado.dados.empresas);
-    else setErro(resultado.mensagem);
+    if (resultado.ok) {
+      setEmpresas(resultado.dados.empresas);
+      setMaximoCriadas(resultado.dados.maximoEmpresasCriadas ?? MAXIMO_EMPRESAS_CRIADAS_POR_CONTA);
+    } else setErro(resultado.mensagem);
   }
 
   useEffect(() => {
@@ -49,8 +53,10 @@ export function AreaEmpresas({ aoEmpresaCriada, aoAdministrar }: { aoEmpresaCria
     let ativo = true;
     void listarMinhasEmpresas().then((resultado) => {
       if (!ativo) return;
-      if (resultado.ok) setEmpresas(resultado.dados.empresas);
-      else setErro(resultado.mensagem);
+      if (resultado.ok) {
+        setEmpresas(resultado.dados.empresas);
+        setMaximoCriadas(resultado.dados.maximoEmpresasCriadas ?? MAXIMO_EMPRESAS_CRIADAS_POR_CONTA);
+      } else setErro(resultado.mensagem);
     });
     return () => {
       ativo = false;
@@ -97,7 +103,7 @@ export function AreaEmpresas({ aoEmpresaCriada, aoAdministrar }: { aoEmpresaCria
           </button>
           {limiteAtingido && (
             <span id="limite-de-empresas" data-limite-de-empresas className="text-xs text-conteudo-suave">
-              {AVISO_LIMITE_DE_EMPRESAS}
+              {avisoLimiteDeEmpresas(maximoCriadas)}
             </span>
           )}
         </span>

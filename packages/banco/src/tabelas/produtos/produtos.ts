@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { empresas } from "../empresas/empresas.js";
 import { categoriasProduto } from "./categorias-produto.js";
 
@@ -39,6 +39,14 @@ export const produtos = pgTable(
      * obrigatória de opções — conferido na leitura e de novo na criação do pedido.
      */
     compraRapida: boolean().notNull().default(false),
+    /*
+     * DISPONIBILIDADE SEMANAL (0084): em quais dias (ISO, 1 = segunda … 7 = domingo) o produto é
+     * OFERECIDO ao cliente. NULL = todos os dias — o comportamento de sempre, então nenhum produto antigo
+     * precisa ser recadastrado. Só RESTRINGE: produto indisponível continua fora em qualquer dia. O dia é
+     * o dia operacional da EMPRESA (fuso dela), decidido pelo servidor a cada consulta — nada é
+     * atualizado por rotina no banco. Mesma convenção de `opcoes_produto_dias`.
+     */
+    diasSemana: smallint().array(),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp({ withTimezone: true })
       .notNull()
@@ -77,6 +85,10 @@ export const produtos = pgTable(
       sql`${tabela.descricao} is null or (char_length(${tabela.descricao}) between 1 and 1000 and ${tabela.descricao} = btrim(${tabela.descricao}))`,
     ),
     check("produtos_imagem_chave_valida", sql`${tabela.imagemChave} is null or char_length(${tabela.imagemChave}) between 1 and 300`),
+    check(
+      "produtos_dias_semana_validos",
+      sql`${tabela.diasSemana} is null or (cardinality(${tabela.diasSemana}) between 1 and 7 and ${tabela.diasSemana} <@ array[1, 2, 3, 4, 5, 6, 7]::smallint[])`,
+    ),
     check("produtos_preco_centavos_valido", sql`${tabela.precoCentavos} between 1 and 99999999`),
   ],
 );
