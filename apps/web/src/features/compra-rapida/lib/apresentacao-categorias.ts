@@ -34,3 +34,8 @@ export function apresentacaoDaSecao({ nome, doDia }: { nome: string; doDia: bool
   if (doDia) return "do-dia";
   return iconeDaCategoria(nome) === "bebida" ? "compacta" : "grade";
 }
+
+// "Água mineral 500 ml": número e unidade nunca se separam na quebra de linha (espaço inseparável).
+export function nomeSemQuebrarMedida(nome: string): string {
+  return nome.replace(/(\d)\s+(ml|l|g|kg|cm|un|unid\.?)(?=$|[\s,.)])/giu, "$1\u00a0$2");
+}

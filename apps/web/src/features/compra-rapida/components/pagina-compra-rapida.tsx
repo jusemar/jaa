@@ -32,7 +32,7 @@ import {
 } from "../lib/api-compra-rapida";
 import { atendimentoEmCurso, faseDaInatividade, segundosParaRecomecar } from "../lib/atendimento";
 import { alterarQuantidade, assinaturaDaSelecao, itensSelecionados, manterSoOferecidos, removerDaSelecao, totalDaSelecao, type Quantidades } from "../lib/selecao";
-import { apresentacaoDaSecao, iconeDaCategoria, type IconeDaCategoria } from "../lib/apresentacao-categorias";
+import { apresentacaoDaSecao, iconeDaCategoria, nomeSemQuebrarMedida, type IconeDaCategoria } from "../lib/apresentacao-categorias";
 import { NOME_DIA_COMPLETO, semanaParaExibir, situacaoDoHorario } from "../lib/horario-do-balcao";
 import { abasDaVitrine, type AbaVitrine } from "../lib/vitrine";
 import { ControleDoTerminal } from "./controle-do-terminal";
@@ -198,7 +198,7 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
           </div>
         ) : (
           <div className="flex flex-col gap-3 painel:grid painel:min-h-0 painel:flex-1 painel:grid-cols-[minmax(0,1fr)_minmax(300px,32%)] painel:gap-6">
-            <section ref={colunaDeProdutos} aria-label="Produtos" className="flex min-w-0 flex-col gap-5 pb-40 painel:h-full painel:overflow-y-auto painel:pb-6 painel:pr-1">
+            <section ref={colunaDeProdutos} aria-label="Produtos" className="flex min-w-0 flex-col gap-5 pb-32 painel:h-full painel:overflow-y-auto painel:pb-6 painel:pr-1">
               {secoes.length > 1 && <BarraDeCategorias secoes={secoes} ativa={secaoAtiva ?? secoes[0]?.id ?? null} quantidades={quantidades} aoMudarAtiva={setSecaoAtiva} coluna={colunaDeProdutos} />}
               {secoes.map((secao) => (
                 <SecaoDaVitrine key={secao.id} secao={secao} hoje={hoje} quantidades={quantidades} aoAlterar={alterar} />
@@ -445,16 +445,13 @@ function SecaoDaVitrine({ secao, hoje, quantidades, aoAlterar }: { secao: AbaVit
   return (
     <section id={idDaSecao(secao.id)} data-secao={secao.nome} data-apresentacao={apresentacao} aria-labelledby={titulo} className="flex scroll-mt-16 flex-col gap-3 md:scroll-mt-[4.5rem] painel:scroll-mt-16">
       {apresentacao === "do-dia" ? (
-        <h2 id={titulo} data-secao-do-dia className="flex items-center gap-2.5 rounded-jaa bg-marca-suave px-3 py-2.5 text-marca-suave-conteudo md:px-4">
-          <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-marca-forte text-marca-conteudo md:h-10 md:w-10">
-            <IconeCalendario className="h-5 w-5" />
+        <h2 id={titulo} data-secao-do-dia className="flex items-center gap-2 self-start rounded-full bg-marca-suave py-1 pl-1 pr-3.5 text-marca-suave-conteudo md:pr-4">
+          <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-marca-forte text-marca-conteudo md:h-8 md:w-8">
+            <IconeCalendario className="h-4 w-4" />
           </span>
-          <span className="flex min-w-0 flex-col leading-tight min-[420px]:flex-row min-[420px]:items-baseline min-[420px]:gap-1.5">
-            <span className="fonte-display text-lg font-bold md:text-xl">{secao.nome} do dia</span>
-            <span className="text-sm font-semibold opacity-80 md:text-base">
-              <span aria-hidden className="hidden min-[420px]:inline">— </span>
-              {NOME_DIA_COMPLETO[hoje]}
-            </span>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 leading-tight">
+            <span className="fonte-display text-base font-bold md:text-lg">{secao.nome} do dia</span>
+            <span className="text-sm font-medium opacity-80 md:text-base">— {NOME_DIA_COMPLETO[hoje]}</span>
           </span>
         </h2>
       ) : (
@@ -468,7 +465,13 @@ function SecaoDaVitrine({ secao, hoje, quantidades, aoAlterar }: { secao: AbaVit
       )}
 
       {apresentacao === "compacta" ? (
-        <ul data-grade-compra-rapida data-grade-compacta className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 md:gap-3 painel-largo:grid-cols-5">
+        // Celular: UMA linha que rola na horizontal (o próximo cartão aparece pela metade, convidando a
+        // deslizar); a partir de `sm`, grade sem rolagem.
+        <ul
+          data-grade-compra-rapida
+          data-grade-compacta
+          className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0 md:gap-3 [&::-webkit-scrollbar]:hidden ${secao.produtos.length > 4 ? "painel-largo:grid-cols-5" : ""}`}
+        >
           {secao.produtos.map((produto) => (
             <CartaoCompacto key={produto.id} produto={produto} quantidade={quantidades[produto.id] ?? 0} aoAlterar={(delta) => aoAlterar(produto.id, delta)} />
           ))}
@@ -476,7 +479,8 @@ function SecaoDaVitrine({ secao, hoje, quantidades, aoAlterar }: { secao: AbaVit
       ) : unico ? (
         <ProdutoEmDestaque produto={unico} quantidade={quantidades[unico.id] ?? 0} aoAlterar={(delta) => aoAlterar(unico.id, delta)} />
       ) : apresentacao === "do-dia" ? (
-        <ul data-grade-compra-rapida data-grade-do-dia className={`grid grid-cols-2 gap-3 md:gap-4 ${secao.produtos.length > 2 ? "md:grid-cols-3 painel:grid-cols-2 painel-largo:grid-cols-3" : ""}`}>
+        // Celular: um prato abaixo do outro (cartão horizontal); tablet em diante: lado a lado.
+        <ul data-grade-compra-rapida data-grade-do-dia className={`grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 ${secao.produtos.length > 2 ? "painel-largo:grid-cols-3" : ""}`}>
           {secao.produtos.map((produto) => (
             <CartaoDoDia key={produto.id} produto={produto} quantidade={quantidades[produto.id] ?? 0} aoAlterar={(delta) => aoAlterar(produto.id, delta)} />
           ))}
@@ -565,43 +569,44 @@ function CartaoProduto({ produto, quantidade, aoAlterar }: { produto: ProdutoCom
   );
 }
 
-/*
- * PRATO DO DIA: a foto em destaque, nome, acompanhamentos e preço; embaixo, um controle largo —
- * "Adicionar" enquanto não há nenhum, depois "− 2 no pedido +". Confortável ao toque no tablet da loja.
- */
-function CartaoDoDia({ produto, quantidade, aoAlterar }: { produto: ProdutoCompraRapida; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
-  return (
-    <li data-produto-compra-rapida={produto.id} className={`flex min-w-0 flex-col overflow-hidden rounded-jaa border-2 bg-superficie shadow-cartao transition-colors ${quantidade > 0 ? "border-marca" : "border-transparent"}`}>
-      <Imagem produto={produto} classe="aspect-[4/3] w-full md:aspect-[16/9] painel:aspect-[2/1]" />
-      <div className="flex flex-1 flex-col gap-1 p-3 md:gap-1.5 md:p-4 painel:gap-1 painel:p-3.5">
-        <h3 className="fonte-display text-base font-bold leading-snug text-conteudo [overflow-wrap:anywhere] md:text-xl">{produto.nome}</h3>
-        {produto.descricao && <p className="line-clamp-3 text-xs leading-snug text-conteudo-suave md:text-sm md:leading-relaxed">{produto.descricao}</p>}
-        <span className="mt-auto pt-1 text-lg font-bold tabular-nums text-conteudo md:text-xl">{formatarPrecoCentavos(produto.precoCentavos)}</span>
-        <ControleLargo nome={produto.nome} quantidade={quantidade} aoAlterar={aoAlterar} />
-      </div>
-    </li>
-  );
-}
+// Selecionado: fundo verde bem suave e borda verde discreta — um destaque só, sem contorno duplo.
+const estiloDoCartao = (escolhido: boolean) =>
+  `overflow-hidden rounded-jaa border transition-colors ${escolhido ? "border-marca/45 bg-marca-suave/45" : "border-borda bg-superficie"}`;
 
-function ControleLargo({ nome, quantidade, aoAlterar }: { nome: string; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
+/*
+ * QUANTIDADE num conjunto só: uma pílula verde — "+ Adicionar" enquanto não há nenhum; depois
+ * "− n +" no mesmo lugar e do mesmo tamanho (nada salta na tela). Botões de 40 px de altura.
+ */
+/*
+ * `discreta` (bebidas): o "Adicionar" em verde suave — várias lado a lado não competem com o "Pagar com
+ * Pix"; adicionada, vira a pílula verde como a dos pratos.
+ */
+function PilulaQuantidade({ nome, quantidade, aoAlterar, discreta = false }: { nome: string; quantidade: number; aoAlterar: (delta: 1 | -1) => void; discreta?: boolean }) {
+  const forma = `flex items-center rounded-full ${discreta ? "h-9 w-full" : "h-10 w-[6.5rem]"}`;
   if (quantidade === 0) {
     return (
-      <button type="button" data-aumentar aria-label={`Adicionar ${nome}`} onClick={() => aoAlterar(1)} className="mt-1 flex min-h-11 items-center justify-center gap-1.5 rounded-jaa bg-marca-forte px-3 text-sm font-semibold text-marca-conteudo shadow-cartao transition-opacity hover:opacity-90 md:min-h-12 md:text-base">
+      <button
+        type="button"
+        data-aumentar
+        aria-label={`Adicionar ${nome}`}
+        onClick={() => aoAlterar(1)}
+        className={`${forma} shrink-0 justify-center gap-1 px-3 font-semibold transition-colors ${discreta ? "bg-marca-suave text-[13px] text-marca-suave-conteudo hover:bg-marca/20" : "bg-marca-forte text-sm text-marca-conteudo hover:opacity-90"}`}
+      >
         <IconeMais className="h-4 w-4" />
         Adicionar
       </button>
     );
   }
+  const botao = `grid w-9 shrink-0 place-items-center rounded-full transition-colors hover:bg-white/15 ${discreta ? "h-9" : "h-10"}`;
   return (
-    <div role="group" aria-label={`Quantidade de ${nome}`} className="mt-1 flex min-h-11 items-center justify-between gap-1 rounded-jaa border border-marca bg-marca-suave p-1 md:min-h-12">
-      <button type="button" data-diminuir aria-label={`Menos ${nome}`} onClick={() => aoAlterar(-1)} className="grid h-9 w-9 place-items-center rounded-jaa-compacto bg-superficie text-conteudo shadow-cartao md:h-10 md:w-10">
+    <div role="group" aria-label={`Quantidade de ${nome}`} className={`${forma} shrink-0 justify-between bg-marca-forte text-marca-conteudo`}>
+      <button type="button" data-diminuir aria-label={`Menos ${nome}`} onClick={() => aoAlterar(-1)} className={botao}>
         <IconeMenos className="h-4 w-4" />
       </button>
-      <span data-quantidade={quantidade} aria-live="polite" className="text-sm font-semibold tabular-nums text-marca-suave-conteudo md:text-base">
+      <span data-quantidade={quantidade} aria-live="polite" className="min-w-5 text-center text-base font-bold tabular-nums">
         {quantidade}
-        <span className="hidden font-medium sm:inline"> no pedido</span>
       </span>
-      <button type="button" data-aumentar aria-label={`Mais ${nome}`} onClick={() => aoAlterar(1)} className="grid h-9 w-9 place-items-center rounded-jaa-compacto bg-marca-forte text-marca-conteudo shadow-cartao md:h-10 md:w-10">
+      <button type="button" data-aumentar aria-label={`Mais ${nome}`} onClick={() => aoAlterar(1)} className={botao}>
         <IconeMais className="h-4 w-4" />
       </button>
     </div>
@@ -609,38 +614,40 @@ function ControleLargo({ nome, quantidade, aoAlterar }: { nome: string; quantida
 }
 
 /*
- * BEBIDA: cartão pequeno (várias por linha) — foto quadrada com o "+" sobre ela; escolhida, o "+" vira
- * "− n +" no mesmo lugar. Pegar uma bebida junto com o prato não acrescenta nenhuma etapa.
+ * PRATO DO DIA. Celular: cartão horizontal — foto à esquerda (da altura do texto, sem altura fixa),
+ * nome, acompanhamentos e, embaixo, preço e quantidade. Tablet em diante: foto em cima, mais baixa
+ * que larga, para os dois pratos caberem lado a lado sem cartões altos.
  */
-function CartaoCompacto({ produto, quantidade, aoAlterar }: { produto: ProdutoCompraRapida; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
-  const botao = "grid h-9 w-9 place-items-center rounded-full transition-opacity hover:opacity-90";
+function CartaoDoDia({ produto, quantidade, aoAlterar }: { produto: ProdutoCompraRapida; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
   return (
-    <li data-produto-compra-rapida={produto.id} className={`flex min-w-0 flex-col overflow-hidden rounded-jaa border-2 bg-superficie shadow-cartao transition-colors ${quantidade > 0 ? "border-marca" : "border-transparent"}`}>
-      <div className="relative">
-        <Imagem produto={produto} classe="aspect-square w-full" />
-        <div className="absolute bottom-1.5 right-1.5">
-          {quantidade === 0 ? (
-            <button type="button" data-aumentar aria-label={`Adicionar ${produto.nome}`} onClick={() => aoAlterar(1)} className={`${botao} bg-marca-forte text-marca-conteudo shadow-cartao ring-2 ring-superficie`}>
-              <IconeMais className="h-4 w-4" />
-            </button>
-          ) : (
-            <div role="group" aria-label={`Quantidade de ${produto.nome}`} className="flex items-center gap-0.5 rounded-full bg-superficie p-0.5 shadow-cartao">
-              <button type="button" data-diminuir aria-label={`Menos ${produto.nome}`} onClick={() => aoAlterar(-1)} className={`${botao} h-8 w-8 text-conteudo`}>
-                <IconeMenos className="h-4 w-4" />
-              </button>
-              <span data-quantidade={quantidade} aria-live="polite" className="w-5 text-center text-sm font-bold tabular-nums text-conteudo">
-                {quantidade}
-              </span>
-              <button type="button" data-aumentar aria-label={`Mais ${produto.nome}`} onClick={() => aoAlterar(1)} className={`${botao} h-8 w-8 bg-marca-forte text-marca-conteudo`}>
-                <IconeMais className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+    <li data-produto-compra-rapida={produto.id} className={`flex min-w-0 md:flex-col ${estiloDoCartao(quantidade > 0)}`}>
+      <Imagem produto={produto} classe="min-h-32 w-[6.5rem] shrink-0 self-stretch min-[400px]:w-32 md:min-h-0 md:w-full md:self-auto md:aspect-[16/9] painel:aspect-[2/1]" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 p-3 md:p-4 painel:p-3.5">
+        <h3 className="fonte-display text-base font-bold leading-snug text-conteudo [overflow-wrap:anywhere] md:text-lg">{nomeSemQuebrarMedida(produto.nome)}</h3>
+        {produto.descricao && <p className="line-clamp-3 text-[13px] leading-snug text-conteudo-suave md:line-clamp-2 md:text-sm">{produto.descricao}</p>}
+        <div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
+          <span className="text-lg font-bold tabular-nums text-conteudo md:text-xl">{formatarPrecoCentavos(produto.precoCentavos)}</span>
+          <PilulaQuantidade nome={produto.nome} quantidade={quantidade} aoAlterar={aoAlterar} />
         </div>
       </div>
-      <div className="flex flex-1 flex-col gap-0.5 px-2 pb-2 pt-1.5 md:px-2.5">
-        <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-conteudo [overflow-wrap:anywhere] md:text-sm">{produto.nome}</h3>
-        <span className="mt-auto text-sm font-bold tabular-nums text-conteudo">{formatarPrecoCentavos(produto.precoCentavos)}</span>
+    </li>
+  );
+}
+
+/*
+ * BEBIDA: cartão pequeno — foto quadrada inteira (nada por cima), nome em até duas linhas, preço e,
+ * numa área própria embaixo, o "+" que vira "− n +". Pegar uma bebida não acrescenta etapa.
+ */
+function CartaoCompacto({ produto, quantidade, aoAlterar }: { produto: ProdutoCompraRapida; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
+  return (
+    <li data-produto-compra-rapida={produto.id} className={`relative flex w-32 shrink-0 snap-start flex-col sm:w-auto ${estiloDoCartao(quantidade > 0)}`}>
+      <Imagem produto={produto} classe="aspect-[5/4] w-full" />
+      <div className="flex flex-1 flex-col gap-1 p-2">
+        <h3 className="line-clamp-2 min-h-[2lh] text-xs font-semibold leading-snug text-conteudo md:text-sm">{nomeSemQuebrarMedida(produto.nome)}</h3>
+        <span className="text-sm font-bold tabular-nums text-conteudo">{formatarPrecoCentavos(produto.precoCentavos)}</span>
+        <div className="mt-auto pt-0.5">
+          <PilulaQuantidade nome={produto.nome} quantidade={quantidade} aoAlterar={aoAlterar} discreta />
+        </div>
       </div>
     </li>
   );
@@ -700,39 +707,46 @@ function RodapePagamento({ aoAlterar, aoRemover, ...resumo }: Resumo & AcoesDosI
   const quantidadeTotal = Object.values(resumo.quantidades).reduce((soma, quantidade) => soma + quantidade, 0);
   const expandido = aberto && resumo.itens > 0;
   return (
-    <footer data-rodape-compra-rapida className="fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie/95 shadow-[0_-6px_16px_rgb(0_0_0/0.06)] backdrop-blur painel:hidden" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
-      <div className="mx-auto flex w-full max-w-lg flex-col gap-1.5 px-4 py-2.5 md:max-w-4xl">
-        {resumo.itens > 0 && (
+    <footer
+      data-rodape-compra-rapida
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie/95 shadow-[0_-4px_12px_rgb(0_0_0/0.05)] backdrop-blur painel:hidden"
+      style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+    >
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-1 px-4 pt-1.5 md:max-w-4xl">
+        {/* Linha 1: o pedido (abre a lista para alterar) ou, vazio, como funciona. */}
+        {resumo.itens > 0 ? (
           <button
             type="button"
             data-ver-seu-pedido={expandido ? "aberto" : "fechado"}
             aria-expanded={expandido}
             aria-controls="itens-seu-pedido"
             onClick={() => setAberto((atual) => !atual)}
-            className="flex min-h-9 items-center gap-2 text-left text-sm text-conteudo"
+            className="flex min-h-9 items-center gap-1.5 text-left text-sm text-conteudo"
           >
             <span className="font-semibold">Seu pedido</span>
             <span className="text-conteudo-suave">
               · {quantidadeTotal} {quantidadeTotal === 1 ? "item" : "itens"}
             </span>
-            <span className="ml-auto text-xs font-medium text-marca">{expandido ? "Fechar" : "Ver e alterar"}</span>
+            <span className="ml-auto text-[13px] font-semibold text-marca">{expandido ? "Fechar" : "Ver e alterar"}</span>
             <IconeSetaBaixo className={`h-4 w-4 text-marca transition-transform ${expandido ? "" : "rotate-180"}`} />
           </button>
+        ) : (
+          <p className="flex min-h-9 items-center text-[13px] text-conteudo-suave">Escolha, pague com Pix e retire no balcão.</p>
         )}
-        {resumo.itens === 0 && <p className="text-xs text-conteudo-suave">Escolha, pague com Pix e retire no balcão.</p>}
         {expandido && (
           <div id="itens-seu-pedido" data-itens-rodape className="max-h-[45dvh] overflow-y-auto border-y border-borda">
             <ItensDoPedido produtos={resumo.produtos} quantidades={resumo.quantidades} aoAlterar={aoAlterar} aoRemover={aoRemover} />
           </div>
         )}
         <Avisos {...resumo} />
+        {/* Linha 2: total e a ação principal. */}
         <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-col leading-tight">
-            <span className="text-xs text-conteudo-suave">Total</span>
-            <span data-total-compra-rapida={resumo.total} className="fonte-display text-xl font-bold tabular-nums text-conteudo md:text-2xl">
+          <p className="flex items-baseline gap-1.5 leading-none">
+            <span className="text-sm text-conteudo-suave">Total</span>
+            <span data-total-compra-rapida={resumo.total} className="fonte-display text-[22px] font-bold tabular-nums text-conteudo md:text-2xl">
               {formatarPrecoCentavos(resumo.total)}
             </span>
-          </div>
+          </p>
           <BotaoPagar {...resumo} largo />
         </div>
       </div>

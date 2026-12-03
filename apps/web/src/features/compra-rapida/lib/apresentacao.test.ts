@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DiaSemana, FuncionamentoPublico } from "@jaa/contratos";
-import { apresentacaoDaSecao, iconeDaCategoria } from "./apresentacao-categorias.ts";
+import { apresentacaoDaSecao, iconeDaCategoria, nomeSemQuebrarMedida } from "./apresentacao-categorias.ts";
 import { horaCurta, semanaParaExibir, situacaoDoHorario } from "./horario-do-balcao.ts";
 
 const estado = (parcial: Partial<FuncionamentoPublico["estado"]>): FuncionamentoPublico["estado"] => ({
@@ -62,5 +62,15 @@ describe("apresentação das seções (dos dados, nunca do nome da empresa)", ()
     assert.equal(apresentacaoDaSecao({ nome: "Bebidas", doDia: false }), "compacta");
     assert.equal(apresentacaoDaSecao({ nome: "Milk-shakes", doDia: false }), "grade");
     assert.equal(apresentacaoDaSecao({ nome: "Pizzas salgadas", doDia: false }), "grade");
+  });
+});
+
+describe("nome do produto na vitrine", () => {
+  it("número e unidade ficam juntos; o resto do nome não muda", () => {
+    assert.equal(nomeSemQuebrarMedida("Água mineral 500 ml"), "Água mineral 500\u00a0ml");
+    assert.equal(nomeSemQuebrarMedida("Refrigerante lata 350 ML"), "Refrigerante lata 350\u00a0ML");
+    assert.equal(nomeSemQuebrarMedida("Açaí 1 l, com granola"), "Açaí 1\u00a0l, com granola");
+    assert.equal(nomeSemQuebrarMedida("Pizza 8 lagos"), "Pizza 8 lagos");
+    assert.equal(nomeSemQuebrarMedida("Feijoada"), "Feijoada");
   });
 });
