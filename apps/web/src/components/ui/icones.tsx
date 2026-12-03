@@ -336,6 +336,66 @@ export const IconeSino = (props: PropsIcone) => (
   </Icone>
 );
 
+/* Categorias da vitrine (Compra Rápida): comida e bebida, no mesmo traço do conjunto. */
+export const IconePrato = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M4 15a8 8 0 0 1 16 0" />
+    <path d="M2.5 18.5h19M12 7V5.5M10.5 5.5h3" />
+  </Icone>
+);
+
+export const IconeCopo = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M6 8h12l-1.4 12.2a1.5 1.5 0 0 1-1.5 1.3H8.9a1.5 1.5 0 0 1-1.5-1.3Z" />
+    <path d="M6.6 13h10.8M13 8l2-5.5h3" />
+  </Icone>
+);
+
+export const IconePizza = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M12 21.5 3.2 6.8a14.5 14.5 0 0 1 17.6 0Z" />
+    <path d="M4.9 9.6a11 11 0 0 1 14.2 0" />
+    <circle cx="10" cy="12" r="1" />
+    <circle cx="13.5" cy="15.5" r="1" />
+    <circle cx="14" cy="11" r="1" />
+  </Icone>
+);
+
+export const IconeSorvete = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M7 11h10l-5 11Z" />
+    <path d="M7.2 11a5 5 0 1 1 9.6 0" />
+  </Icone>
+);
+
+export const IconeTigela = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M3 11h18a9 9 0 0 1-18 0Z" />
+    <path d="M9 20.5h6M9 8.5a2 2 0 0 1 3-1.7 2 2 0 0 1 3 1.7" />
+  </Icone>
+);
+
+export const IconeMilkshake = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M7 9h10l-1.5 12.5h-7Z" />
+    <path d="M6 9a6 4 0 0 1 12 0M12 5V2.5l3-1" />
+  </Icone>
+);
+
+export const IconeLanche = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M4 10a8 6 0 0 1 16 0Z" />
+    <path d="M3 13.5h18M4.5 17h15a0 0 0 0 1 0 0 3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3Z" />
+  </Icone>
+);
+
+export const IconeDoce = (props: PropsIcone) => (
+  <Icone {...props}>
+    <path d="M6 12h12l-1.5 9h-9Z" />
+    <path d="M5.5 12a6.5 6.5 0 0 1 13 0M12 5.5V3" />
+  </Icone>
+);
+
 export const IconeCalendario = (props: PropsIcone) => (
   <Icone {...props}>
     <rect x="3.5" y="5" width="17" height="15.5" rx="2" />

@@ -53,7 +53,20 @@ export const compraRapidaPublicaSchema = z
      * Produto sem categoria não tem aba própria aqui (a tela o agrupa em "Outros", por último).
      * Contrato lido só pela Web (o app mobile não abre a Compra Rápida pública).
      */
-    categorias: z.array(z.object({ id: z.uuid(), nome: z.string() }).strict()),
+    categorias: z.array(
+      z
+        .object({
+          id: z.uuid(),
+          nome: z.string(),
+          /*
+           * Todos os produtos oferecidos HOJE nesta categoria têm disponibilidade semanal (dias
+           * específicos): a tela a apresenta como "do dia" ("Pratos do dia — Quinta-feira"). Decidido
+           * pelo servidor a partir dos dados do catálogo; opcional (ausente = não).
+           */
+          doDia: z.boolean().optional(),
+        })
+        .strict(),
+    ),
     produtos: z.array(produtoCompraRapidaSchema),
   })
   .strict();

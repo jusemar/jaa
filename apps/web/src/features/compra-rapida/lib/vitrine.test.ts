@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ProdutoCompraRapida } from "@jaa/contratos";
 import { alterarQuantidade, itensSelecionados, removerDaSelecao, totalDaSelecao } from "./selecao";
-import { ABA_SEM_CATEGORIA, abaAtual, abasDaVitrine } from "./vitrine";
+import { ABA_SEM_CATEGORIA, abasDaVitrine } from "./vitrine";
 import { atendimentoEmCurso, faseDaInatividade, segundosParaRecomecar } from "./atendimento";
 
 const PRATOS = "00000000-0000-4000-8000-000000000001";
@@ -48,12 +48,9 @@ describe("vitrine da Compra Rápida (abas = categorias reais)", () => {
     );
   });
 
-  it("a aba escolhida vale enquanto existir; se sumiu, volta para a primeira", () => {
-    const abas = abasDaVitrine({ categorias, produtos });
-    assert.equal(abaAtual(abas, BEBIDAS)?.nome, "Bebidas");
-    assert.equal(abaAtual(abas, VAZIA)?.nome, "Pratos");
-    assert.equal(abaAtual(abas, null)?.nome, "Pratos");
-    assert.equal(abaAtual([], null), null);
+  it("a categoria vira seção 'do dia' só quando o servidor diz; sem a informação, é comum", () => {
+    const abas = abasDaVitrine({ categorias: [{ id: PRATOS, nome: "Pratos", doDia: true }, { id: BEBIDAS, nome: "Bebidas" }], produtos: [...produtos, produto("bala", 100, null)] });
+    assert.deepEqual(abas.map((aba) => [aba.nome, aba.doDia]), [["Pratos", true], ["Bebidas", false], ["Outros", false]]);
   });
 
   it("trocar de aba não perde o que foi escolhido: a seleção é da página, e o total soma todas as abas", () => {

@@ -257,6 +257,8 @@ describe("disponibilidade semanal: o PEDIDO é validado no servidor", () => {
     const pagina = compraRapidaPublicaSchema.parse((await ctx.api(outraConta, "GET", `/publico/empresas/${restaurante.identidadeId}/compra-rapida`)).json());
     assert.deepEqual(pagina.produtos.map((produto) => produto.nome), [`Prato do dia ${hoje}`, "Refrigerante", "Água antiga"]);
     assert.deepEqual(pagina.categorias.map((categoria) => categoria.nome), ["Pratos", "Bebidas"]);
+    // Pratos só com produtos de dias específicos = "do dia"; Bebidas (todos os dias) = categoria comum.
+    assert.deepEqual(pagina.categorias.map((categoria) => [categoria.nome, categoria.doDia]), [["Pratos", true], ["Bebidas", false]]);
 
     // Tira o prato de hoje de hoje: a aba "Pratos" deixa de existir; "Bebidas" continua.
     const outroDia = ((hoje % 7) + 1) as DiaSemana;
