@@ -23,7 +23,7 @@ export function criarPixDireto(banco: Banco): PixDireto {
 
       const recebimento = await buscarRecebimentoPix(banco, empresaId);
       if (!recebimento) return null;
-      const txid = txidDoPedido(numero);
+      const txid = txidDoPedido(empresaId, numero);
       const copiaECola = montarBrCodeEstatico({
         chave: recebimento.chave,
         nomeRecebedor: recebimento.nomeRecebedor,

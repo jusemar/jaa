@@ -148,7 +148,7 @@ describe("Compra Rápida com o Pix direto", () => {
     assert.equal(lerEmv(campos.get("26") ?? "").get("01"), "52998224725");
     assert.equal(campos.get("54"), "25.00");
     assert.equal(campos.get("59"), "Pastelaria Sao Joao");
-    assert.equal(lerEmv(campos.get("62") ?? "").get("05"), `JAAA${String(pedido.numero).padStart(6, "0")}`);
+    assert.equal(lerEmv(campos.get("62") ?? "").get("05"), `JAAA${String(pedido.numero).padStart(6, "0")}${loja.id.replaceAll("-", "").slice(-8).toUpperCase()}`);
     assert.equal(campos.get("63"), crc16(codigo.slice(0, -4)));
     primeiro = { id: pedido.id, numero: pedido.numero, copiaECola: codigo };
 

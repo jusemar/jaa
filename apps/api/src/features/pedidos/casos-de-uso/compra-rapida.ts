@@ -14,7 +14,7 @@ import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import { buscarFuncionamentoDaEmpresa } from "../../empresas/repositorios/repositorio-funcionamento.js";
 import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-tipos-empresa.js";
 import { buscarPerfil } from "../../perfil/repositorios/repositorio-perfil.js";
-import { listarProdutosCompraRapida, listarProdutosCompraRapidaPorIds, type ProdutoRegistro } from "../../produtos/repositorios/repositorio-produtos.js";
+import { listarProdutosCompraRapida, listarProdutosCompraRapidaPorIds, type ProdutoCompraRapidaRegistro, type ProdutoRegistro } from "../../produtos/repositorios/repositorio-produtos.js";
 import { calcularItens } from "../lib/calcular-pedido.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
 import type { PixDireto } from "../lib/pix-direto.js";
@@ -51,7 +51,7 @@ export type ResultadoCompraRapidaPublica =
       empresa: EmpresaPublicaRegistro;
       fotoChave: string | null;
       funcionamento: FuncionamentoPublico;
-      produtos: ProdutoRegistro[];
+      produtos: ProdutoCompraRapidaRegistro[];
     }
   // Empresa inexistente, sem a modalidade, sem Pix direto ou sem produto oferecido: indistinguíveis.
   | { tipo: "indisponivel" };

@@ -48,13 +48,18 @@ export function valorBrCode(centavos: number): string {
 }
 
 /*
- * TxId do pedido: "JAAA" + número do pedido com 6 dígitos ("JAAA000042"). Alfanumérico e até 25 (manual
- * 2.6.2), único na empresa porque o número é. Legível de propósito: quando o banco mostra o TxId no
- * extrato, a empresa reconhece o pedido — mas nem todo banco mostra, e nada no Jaaa depende disso.
+ * TxId do pedido: "JAAA" + número do pedido com 6 dígitos + os 8 últimos caracteres do id da EMPRESA
+ * ("JAAA000042" + "9F3C21AB"). Alfanumérico e até 25 (manual 2.6.2). O número só é único DENTRO da
+ * empresa: sem o trecho da empresa, duas empresas que recebem na MESMA chave Pix (ex.: duas lojas do
+ * mesmo dono) gerariam o mesmo TxId para o pedido 42. O fim do id é a parte aleatória do UUID.
+ * Legível de propósito (o número vem primeiro), mas nem todo banco mostra o TxId no extrato, e nada
+ * no Jaaa depende disso. Pedidos já emitidos guardam o TxId com que nasceram (`cobrancas_pix`).
  */
-export function txidDoPedido(numero: number): string {
+export function txidDoPedido(empresaId: string, numero: number): string {
   if (!Number.isSafeInteger(numero) || numero < 1) throw new ErroBrCode("número de pedido inválido");
-  return `JAAA${String(numero).padStart(6, "0")}`;
+  const empresa = empresaId.replaceAll("-", "").slice(-8).toUpperCase();
+  if (!/^[0-9A-F]{8}$/.test(empresa)) throw new ErroBrCode("empresa inválida para o TxId");
+  return `JAAA${String(numero).padStart(6, "0")}${empresa}`;
 }
 
 export interface DadosBrCodeEstatico {

@@ -14,6 +14,7 @@ import {
   listarComprasRapidasDoClienteNaEmpresa,
   obterCompraRapidaDoCliente,
 } from "../casos-de-uso/compra-rapida.js";
+import { categoriasOferecidas } from "../lib/categorias-compra-rapida.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
 import type { PixDireto } from "../lib/pix-direto.js";
 import { serializarCompraRapida, serializarPedido } from "../lib/serializar-pedido.js";
@@ -68,12 +69,14 @@ export function registrarRotasCompraRapida(
         fotoUrl: resultado.fotoChave ? urlPublica(resultado.fotoChave) : null,
       },
       funcionamento: resultado.funcionamento,
+      categorias: categoriasOferecidas(resultado.produtos),
       produtos: resultado.produtos.map((produto) => ({
         id: produto.id,
         nome: produto.nome,
         descricao: produto.descricao,
         precoCentavos: produto.precoCentavos,
         imagemUrl: produto.imagemChave ? urlPublica(produto.imagemChave) : null,
+        categoriaId: produto.categoria?.id ?? null,
       })),
     };
     return publica;

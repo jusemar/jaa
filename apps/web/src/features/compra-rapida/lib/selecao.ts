@@ -16,6 +16,12 @@ export function alterarQuantidade(quantidades: Quantidades, produtoId: string, d
   return Object.fromEntries(Object.entries(quantidades).filter(([id]) => id !== produtoId));
 }
 
+// "Remover" no resumo do pedido: tira o produto inteiro da seleção, qualquer que seja a quantidade.
+export function removerDaSelecao(quantidades: Quantidades, produtoId: string): Quantidades {
+  if (!(produtoId in quantidades)) return quantidades;
+  return Object.fromEntries(Object.entries(quantidades).filter(([id]) => id !== produtoId));
+}
+
 // Só o que tem quantidade, na ordem em que os produtos aparecem na tela.
 export function itensSelecionados(quantidades: Quantidades, produtos?: readonly Pick<ProdutoCompraRapida, "id">[]): Array<{ produtoId: string; quantidade: number }> {
   const ordem = produtos ? produtos.map((produto) => produto.id) : Object.keys(quantidades);

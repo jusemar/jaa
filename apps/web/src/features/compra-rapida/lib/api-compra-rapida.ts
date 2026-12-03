@@ -10,6 +10,8 @@ import {
   type PedidoCompraRapida,
 } from "@jaa/contratos";
 import { buscarContaAtual } from "@/features/autenticacao/lib/api-conta";
+import { clienteAutenticacao } from "@/features/autenticacao/lib/cliente-autenticacao";
+import { desconectarRealtime } from "@/lib/realtime/cliente-realtime";
 import { requisitarApi, type ResultadoApi } from "@/lib/api";
 
 /*
@@ -50,4 +52,31 @@ export function garantirSessaoParaComprar(empresaIdentidadeId: string): Promise<
     emAndamento = null;
   });
   return emAndamento;
+}
+
+/*
+ * AUTOATENDIMENTO (tablet da loja): cada cliente compra numa sessão de VISITANTE só dele. Uma conta de
+ * verdade conectada no tablet recusa a compra — senão o pedido iria para essa conta e o próximo cliente
+ * veria os pedidos dela. Ao terminar (ou abandonar) o atendimento, a sessão do visitante é ENCERRADA: o
+ * próximo cliente ganha outra e não alcança o pedido anterior. Encerrar a sessão não apaga a conta
+ * temporária nem os pedidos dela (a API não deixa o cliente apagar visitante): a empresa vê e confirma.
+ */
+export async function garantirSessaoDeAutoatendimento(empresaIdentidadeId: string): Promise<ResultadoApi<ContaAtual>> {
+  const conta = await buscarContaAtual();
+  if (conta.ok && !conta.dados.visitante) {
+    return {
+      ok: false,
+      status: 409,
+      codigo: null,
+      mensagem: "Este aparelho está conectado a uma conta do Jaaa. Para o autoatendimento, use o navegador sem conta conectada (ex.: janela anônima).",
+    };
+  }
+  return garantirSessaoParaComprar(empresaIdentidadeId);
+}
+
+/** Fecha a sessão de VISITANTE deste aparelho (nunca a de uma conta) e o realtime dela. */
+export async function encerrarSessaoDeAutoatendimento(): Promise<void> {
+  desconectarRealtime();
+  const conta = await buscarContaAtual();
+  if (conta.ok && conta.dados.visitante) await clienteAutenticacao.signOut();
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CompraRapidaPublica, IdentidadePublica } from "@jaa/contratos";
+import type { IdentidadePublica } from "@jaa/contratos";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Botao, Carregando } from "@/components/ui/primitivos";
@@ -9,8 +9,6 @@ import { buscarAgendaPublica } from "@/features/agendar/lib/api-agendar";
 import { buscarIdentidadePublica } from "@/features/perfil/lib/api-perfil";
 import { AvisosDeAcao } from "@/components/ui/avisos";
 import { PaginaDoVisitante } from "./pagina-do-visitante";
-import { PaginaCompraRapida } from "@/features/compra-rapida/components/pagina-compra-rapida";
-import { obterCompraRapidaPublica } from "@/features/compra-rapida/lib/api-compra-rapida";
 
 /*
  * ENTRADA PELO LINK DO JAA (`/@usuario`).
@@ -23,13 +21,7 @@ import { obterCompraRapidaPublica } from "@/features/compra-rapida/lib/api-compr
  *    - se a sessão de visitante não abrir (limite por IP, servidor, rede) → aviso de falha com "Tentar
  *      novamente"; entrar com a conta continua sendo uma escolha, e ao concluir o app abre no mesmo destino.
  */
-type Estado =
-  | { fase: "carregando" }
-  | { fase: "inexistente" }
-  | { fase: "erro"; mensagem: string }
-  | { fase: "pronta"; identidade: IdentidadePublica; temAgenda: boolean }
-  // Empresa vendendo pela COMPRA RÁPIDA: o mesmo link abre direto a compra (QR Code do balcão ou digitado).
-  | { fase: "compra-rapida"; dados: CompraRapidaPublica };
+type Estado = { fase: "carregando" } | { fase: "inexistente" } | { fase: "erro"; mensagem: string } | { fase: "pronta"; identidade: IdentidadePublica; temAgenda: boolean };
 
 export function EntradaPeloLink({ nomeUsuario }: { nomeUsuario: string }) {
   const [estado, setEstado] = useState<Estado>({ fase: "carregando" });
@@ -41,13 +33,7 @@ export function EntradaPeloLink({ nomeUsuario }: { nomeUsuario: string }) {
       if (!ativo) return;
       // Pessoa com agenda pública (perfil ativo e serviço agendável): o link já abre o "Agendar".
       const temAgenda = resposta.ok && resposta.dados.tipo === "pessoal" ? await buscarAgendaPublica(resposta.dados.identidadeId).then((agenda) => agenda.ok && agenda.dados.servicos.length > 0) : false;
-      // Só empresa com algo à venda pode ter Compra Rápida; fora dela (404), o link segue como sempre.
-      const compraRapida = resposta.ok && resposta.dados.tipo === "empresarial" && resposta.dados.temCardapio ? await obterCompraRapidaPublica(resposta.dados.identidadeId) : null;
       if (!ativo) return;
-      if (compraRapida?.ok) {
-        setEstado({ fase: "compra-rapida", dados: compraRapida.dados });
-        return;
-      }
       if (resposta.ok) setEstado({ fase: "pronta", identidade: resposta.dados, temAgenda });
       else if (resposta.status === 404) setEstado({ fase: "inexistente" });
       else setEstado({ fase: "erro", mensagem: resposta.mensagem });
@@ -56,8 +42,6 @@ export function EntradaPeloLink({ nomeUsuario }: { nomeUsuario: string }) {
       ativo = false;
     };
   }, [nomeUsuario, tentativa]);
-
-  if (estado.fase === "compra-rapida") return <PaginaCompraRapida inicial={estado.dados} />;
 
   if (estado.fase === "pronta") {
     const { identidade, temAgenda } = estado;

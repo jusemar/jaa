@@ -31,7 +31,11 @@ const TOM_DA_SITUACAO: Record<SituacaoCompraRapida, string> = {
   cancelado: "bg-perigo/10 text-perigo",
 };
 
-export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido }: { pedidoId: string; aoFazerOutroPedido: () => void }) {
+/*
+ * No AUTOATENDIMENTO (tablet da loja) a mesma tela termina com "Novo atendimento" — que só limpa a tela
+ * para o próximo cliente: o pedido continua no servidor, aguardando a empresa confirmar o pagamento.
+ */
+export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido, autoatendimento = false }: { pedidoId: string; aoFazerOutroPedido: () => void; autoatendimento?: boolean }) {
   const [pedido, setPedido] = useState<PedidoCompraRapida | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
@@ -84,9 +88,17 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido }: { pedid
   if (!pedido) return <Carregando texto="Carregando pedido…" />;
 
   const situacao = situacaoCompraRapida(pedido);
+  // No tablet deitado do autoatendimento tudo cabe numa tela só: QR Code à direita, o resto à esquerda.
+  const duasColunas = autoatendimento && situacao === "aguardando_pagamento";
+  const colunaEsquerda = duasColunas ? "lg:col-start-1" : "";
   return (
-    <section aria-label="Seu pedido" data-pedido-compra-rapida={pedido.id} data-situacao={situacao} className="flex flex-col gap-4 pb-10">
-      <div className="flex flex-col items-center gap-2 rounded-jaa border border-borda bg-superficie px-4 py-6 text-center shadow-cartao">
+    <section
+      aria-label="Seu pedido"
+      data-pedido-compra-rapida={pedido.id}
+      data-situacao={situacao}
+      className={`flex flex-col gap-4 pb-10 ${duasColunas ? "lg:grid lg:grid-cols-2 lg:content-start lg:items-start lg:gap-x-6 lg:pb-4" : ""}`}
+    >
+      <div className={`flex flex-col items-center gap-2 rounded-jaa border border-borda bg-superficie px-4 py-6 text-center shadow-cartao ${colunaEsquerda}`}>
         <p className="text-sm text-conteudo-suave">Seu número de pedido</p>
         <p data-numero-pedido className="fonte-display text-5xl font-bold tracking-tight tabular-nums text-conteudo">
           {formatarNumeroCompraRapida(pedido.numero)}
@@ -101,13 +113,17 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido }: { pedid
         {situacao === "cancelado" && pedido.motivoCancelamento && <p className="text-xs text-perigo">Motivo: {pedido.motivoCancelamento}</p>}
       </div>
 
-      {situacao === "aguardando_pagamento" && <PagamentoPix pedido={pedido} />}
+      {situacao === "aguardando_pagamento" && (
+        <div className={duasColunas ? "lg:col-start-2 lg:row-span-4 lg:row-start-1" : ""}>
+          <PagamentoPix pedido={pedido} grande={autoatendimento} />
+        </div>
+      )}
 
-      <p data-orientacao className="text-center text-base font-semibold leading-snug text-conteudo">
+      <p data-orientacao className={`text-center text-base font-semibold leading-snug text-conteudo ${colunaEsquerda}`}>
         {ORIENTACAO_SITUACAO_COMPRA_RAPIDA[situacao]}
       </p>
 
-      <section aria-label="Resumo do pedido" className="rounded-jaa border border-borda bg-superficie p-4">
+      <section aria-label="Resumo do pedido" className={`rounded-jaa border border-borda bg-superficie p-4 ${colunaEsquerda}`}>
         <ul className="flex flex-col gap-1.5 text-sm">
           {pedido.itens.map((item, indice) => (
             <li key={`${item.nomeProduto}-${indice}`} className="flex justify-between gap-3">
@@ -121,9 +137,15 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido }: { pedid
         <p className="mt-2 border-t border-borda pt-2 text-xs text-conteudo-suave">Retirada no local · {pedido.empresa.nome}</p>
       </section>
 
-      <button type="button" data-fazer-outro-pedido onClick={aoFazerOutroPedido} className="min-h-11 rounded-jaa border border-borda bg-superficie px-4 text-sm font-medium text-marca transition-colors hover:bg-superficie-suave">
-        Fazer outro pedido
-      </button>
+      {autoatendimento ? (
+        <button type="button" data-novo-atendimento onClick={aoFazerOutroPedido} className={`min-h-14 rounded-jaa bg-marca-forte px-4 text-base font-semibold text-marca-conteudo shadow-cartao transition-opacity hover:opacity-90 ${colunaEsquerda}`}>
+          Novo atendimento
+        </button>
+      ) : (
+        <button type="button" data-fazer-outro-pedido onClick={aoFazerOutroPedido} className="min-h-11 rounded-jaa border border-borda bg-superficie px-4 text-sm font-medium text-marca transition-colors hover:bg-superficie-suave">
+          Fazer outro pedido
+        </button>
+      )}
     </section>
   );
 }
@@ -132,7 +154,7 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido }: { pedid
  * O Pix VEM DO MÓDULO DE PIX DIRETO (`cobrancaPix.copiaECola`, com o valor do pedido): o QR Code é
  * desenhado aqui a partir dele. Sem cobrança disponível, a tela diz isso — nunca inventa um código.
  */
-function PagamentoPix({ pedido }: { pedido: PedidoCompraRapida }) {
+function PagamentoPix({ pedido, grande }: { pedido: PedidoCompraRapida; grande: boolean }) {
   const [copiado, setCopiado] = useState(false);
   const copiaECola = pedido.cobrancaPix?.copiaECola ?? null;
 
@@ -157,11 +179,16 @@ function PagamentoPix({ pedido }: { pedido: PedidoCompraRapida }) {
 
   return (
     <div data-pix className="flex flex-col items-center gap-3 rounded-jaa border border-borda bg-superficie p-4">
-      <QrCode conteudo={copiaECola} rotulo={`QR Code Pix de ${formatarPrecoCentavos(pedido.totalCentavos)}`} className="w-56 max-w-full" />
-      <button type="button" data-pix-copia-e-cola onClick={() => void copiar()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-jaa bg-marca-forte px-4 text-sm font-semibold text-marca-conteudo">
-        {copiado ? <IconeCheck className="h-4 w-4" /> : <IconeCopiar className="h-4 w-4" />}
-        {copiado ? "Código copiado" : "Pix Copia e Cola"}
-      </button>
+      <QrCode conteudo={copiaECola} rotulo={`QR Code Pix de ${formatarPrecoCentavos(pedido.totalCentavos)}`} className={`${grande ? "w-72" : "w-56"} max-w-full`} />
+      {/* No tablet da loja, copiar o código não serve ao cliente: ele lê o QR Code com o celular dele. */}
+      {grande ? (
+        <p data-ler-qr className="text-center text-base font-medium text-conteudo">Aponte a câmera do seu celular para o QR Code e pague no app do seu banco.</p>
+      ) : (
+        <button type="button" data-pix-copia-e-cola onClick={() => void copiar()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-jaa bg-marca-forte px-4 text-sm font-semibold text-marca-conteudo">
+          {copiado ? <IconeCheck className="h-4 w-4" /> : <IconeCopiar className="h-4 w-4" />}
+          {copiado ? "Código copiado" : "Pix Copia e Cola"}
+        </button>
+      )}
       <p className="text-center text-xs text-conteudo-suave">Pagamento direto ao estabelecimento. Não é preciso mostrar o comprovante.</p>
     </div>
   );

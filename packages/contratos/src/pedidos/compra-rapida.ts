@@ -25,6 +25,8 @@ export const produtoCompraRapidaSchema = z
     descricao: z.string().nullable(),
     precoCentavos: z.number().int().positive(),
     imagemUrl: z.url().nullable(),
+    // A categoria REAL do catálogo (uma das `categorias` da página); null = "Sem categoria".
+    categoriaId: z.uuid().nullable(),
   })
   .strict();
 
@@ -46,6 +48,12 @@ export const compraRapidaPublicaSchema = z
       })
       .strict(),
     funcionamento: funcionamentoPublicoSchema,
+    /*
+     * As abas da página: só as categorias que TÊM produto oferecido, na ordem escolhida pela empresa.
+     * Produto sem categoria não tem aba própria aqui (a tela o agrupa em "Outros", por último).
+     * Contrato lido só pela Web (o app mobile não abre a Compra Rápida pública).
+     */
+    categorias: z.array(z.object({ id: z.uuid(), nome: z.string() }).strict()),
     produtos: z.array(produtoCompraRapidaSchema),
   })
   .strict();

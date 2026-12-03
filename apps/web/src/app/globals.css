@@ -224,3 +224,26 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * COMPRA RÁPIDA (balcão e autoatendimento): a paleta aprovada para essa experiência, SÓ dentro dela.
+ * Os utilitários do tema leem `var(--cor-*)` (@theme inline), então trocar os tokens neste bloco muda
+ * só esta página — o resto do Jaaa continua com os tokens de sempre. Fundo sempre claro.
+ */
+.tema-balcao {
+  --cor-fundo: #fafaf7;
+  --cor-superficie: #ffffff;
+  --cor-superficie-suave: #f1f4f1;
+  --cor-conteudo: #172a25;
+  --cor-conteudo-suave: #55665f;
+  --cor-borda: #dfe7e2;
+  --cor-marca: #356859;
+  --cor-marca-forte: #356859;
+  --cor-marca-conteudo: #ffffff;
+  --cor-marca-suave: #e4eee9;
+  --cor-marca-suave-conteudo: #23483f;
+  --cor-ouro: #e7b84b;
+  color-scheme: light;
+  background-color: var(--cor-fundo);
+  color: var(--cor-conteudo);
+}

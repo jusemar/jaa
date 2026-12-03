@@ -100,8 +100,21 @@ const semMontagem = sql`not exists (select 1 from ${gruposOpcoesProduto} where $
 const vendavelNaCompraRapida = (empresaId: string) =>
   and(eq(produtos.empresaId, empresaId), eq(produtos.compraRapida, true), eq(produtos.disponibilidade, "disponivel"), semMontagem);
 
-export async function listarProdutosCompraRapida(banco: Banco, empresaId: string): Promise<ProdutoRegistro[]> {
-  return banco.select().from(produtos).where(vendavelNaCompraRapida(empresaId)).orderBy(asc(produtos.criadoEm), asc(produtos.id));
+export type ProdutoCompraRapidaRegistro = ProdutoRegistro & { categoria: { id: string; nome: string } | null };
+
+/*
+ * O que a Compra Rápida oferece, com a CATEGORIA REAL do catálogo (as abas da página). Uma consulta só:
+ * a ordem é a que a empresa escolheu para as categorias (posição, depois nome), "Sem categoria" por
+ * último e, dentro de cada uma, a ordem de cadastro dos produtos.
+ */
+export async function listarProdutosCompraRapida(banco: Banco, empresaId: string): Promise<ProdutoCompraRapidaRegistro[]> {
+  const linhas = await banco
+    .select({ produto: produtos, categoriaId: categoriasProduto.id, categoriaNome: categoriasProduto.nome })
+    .from(produtos)
+    .leftJoin(categoriasProduto, and(eq(categoriasProduto.empresaId, produtos.empresaId), eq(categoriasProduto.id, produtos.categoriaId)))
+    .where(vendavelNaCompraRapida(empresaId))
+    .orderBy(sql`${categoriasProduto.posicao} asc nulls last`, asc(categoriasProduto.nome), asc(produtos.criadoEm), asc(produtos.id));
+  return linhas.map(({ produto, categoriaId, categoriaNome }) => ({ ...produto, categoria: categoriaId && categoriaNome !== null ? { id: categoriaId, nome: categoriaNome } : null }));
 }
 
 // Base do recálculo do pedido: só o que AINDA é vendável na Compra Rápida entre os ids pedidos.

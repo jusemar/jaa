@@ -15,6 +15,27 @@ export function linkDoJaa(origem: string, nomeUsuario: string): string {
   return `${origem.replace(/\/+$/, "")}${caminhoDoLink(nomeUsuario)}`;
 }
 
+/*
+ * BALCÃO (Compra Rápida): `/@usuario/balcao`, um endereço SÓ da compra rápida. O link de sempre
+ * (`/@usuario`) não muda quando a empresa liga a compra rápida: conversa, cardápio e o resto seguem lá.
+ * O QR Code do balcão aponta para cá. O modo AUTOATENDIMENTO (tablet da loja) é o mesmo endereço com
+ * `?modo=autoatendimento`, escolhido explicitamente: tablet não é presumido terminal público.
+ */
+export const MODO_AUTOATENDIMENTO = "autoatendimento";
+
+export function caminhoDoBalcao(nomeUsuario: string): string {
+  return `${caminhoDoLink(nomeUsuario)}/balcao`;
+}
+
+export function linkDoBalcao(origem: string, nomeUsuario: string, opcoes: { autoatendimento?: boolean } = {}): string {
+  const caminho = caminhoDoBalcao(nomeUsuario);
+  return `${origem.replace(/\/+$/, "")}${caminho}${opcoes.autoatendimento ? `?modo=${MODO_AUTOATENDIMENTO}` : ""}`;
+}
+
+export function ehModoAutoatendimento(modo: string | string[] | undefined): boolean {
+  return modo === MODO_AUTOATENDIMENTO;
+}
+
 /**
  * Segmento do endereço (`@pizzaria`, ou `%40pizzaria` como alguns aplicativos enviam) → @usuario
  * canônico. Qualquer coisa que não seja exatamente "@" + um @usuario válido devolve null: endereço

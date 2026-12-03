@@ -50,9 +50,13 @@ describe("valor e TxId", () => {
   });
 
   it("TxId alfanumérico, até 25, ligado ao número do pedido", () => {
-    assert.equal(txidDoPedido(42), "JAAA000042");
-    assert.equal(txidDoPedido(1234567), "JAAA1234567");
-    assert.match(txidDoPedido(42), /^[A-Za-z0-9]{1,25}$/);
+    const loja = "019a7e00-0000-4000-8000-00009f3c21ab";
+    assert.equal(txidDoPedido(loja, 42), "JAAA0000429F3C21AB");
+    assert.equal(txidDoPedido(loja, 1234567), "JAAA12345679F3C21AB");
+    assert.match(txidDoPedido(loja, 999_999_999), /^[A-Za-z0-9]{1,25}$/);
+    // Duas empresas na MESMA chave Pix, mesmo número de pedido: TxIds diferentes.
+    assert.notEqual(txidDoPedido(loja, 42), txidDoPedido("019a7e00-0000-4000-8000-0000aa11bb22", 42));
+    assert.throws(() => txidDoPedido("nao-e-uuid", 42), ErroBrCode);
   });
 });
 
