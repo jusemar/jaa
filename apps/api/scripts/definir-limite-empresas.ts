@@ -1,11 +1,12 @@
 /*
  * Amplia o teto de empresas CRIADAS por UMA conta (`limites_empresas_conta`), localizada pelo @usuario
- * da identidade pessoal. Regra geral intacta para todas as outras contas. Só no PostgreSQL LOCAL:
- * recusa qualquer outro host (produção exigiria pedido e autorização explícitos, com outro procedimento).
+ * da identidade pessoal. Regra geral intacta para todas as outras contas. Banco remoto só com --producao e
+ * digitando "PRODUCTION" (e autorização explícita).
  *
  *   npx tsx --env-file-if-exists=.env scripts/definir-limite-empresas.ts --conta=demo_exemplo --maximo=3
  *   npx tsx --env-file-if-exists=.env scripts/definir-limite-empresas.ts --conta=demo_exemplo --remover
  */
+import { createInterface } from "node:readline/promises";
 import { criarConexaoBanco } from "@jaa/banco";
 import { identidades, identidadesVisitantes, limitesEmpresasConta } from "@jaa/banco/schema";
 import { and, eq, isNull } from "drizzle-orm";
@@ -18,9 +19,23 @@ const host = (() => {
     return "";
   }
 })();
-if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
-  console.error("Recusado: este script só roda no PostgreSQL local (DATABASE_URL em 127.0.0.1/localhost).");
+const local = ["127.0.0.1", "localhost", "::1"].includes(host);
+if (!host) {
+  console.error("DATABASE_URL ausente ou inválida.");
   process.exit(1);
+}
+if (!local) {
+  if (!process.argv.includes("--producao")) {
+    console.error(`Recusado: ${host} não é o PostgreSQL local. Banco remoto exige --producao (e autorização explícita).`);
+    process.exit(1);
+  }
+  const leitor = createInterface({ input: process.stdin, output: process.stdout });
+  const resposta = (await leitor.question(`Banco REMOTO (${host}). Digite "PRODUCTION" para continuar: `)).trim();
+  leitor.close();
+  if (resposta !== "PRODUCTION") {
+    console.error("Cancelado. Nada foi alterado.");
+    process.exit(1);
+  }
 }
 
 const argumento = (nome: string) => process.argv.find((valor) => valor.startsWith(`--${nome}=`))?.slice(nome.length + 3);

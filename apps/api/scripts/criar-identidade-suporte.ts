@@ -1,10 +1,11 @@
 /*
  * Cria (ou completa) o Suporte oficial do Jaaa e vincula a conta OPERADORA, localizada pelo @usuario da
- * identidade pessoal dela. Só no PostgreSQL LOCAL: recusa qualquer outro host (produção exige pedido e
- * autorização explícitos, com outro procedimento).
+ * identidade pessoal dela. No PostgreSQL local, livre; banco remoto só com --producao e digitando "PRODUCTION"
+ * (e autorização explícita).
  *
  *   npx tsx --env-file-if-exists=.env scripts/criar-identidade-suporte.ts --operador=junior
  */
+import { createInterface } from "node:readline/promises";
 import { criarConexaoBanco } from "@jaa/banco";
 import { identidades, identidadesVisitantes } from "@jaa/banco/schema";
 import { and, eq, isNull } from "drizzle-orm";
@@ -18,9 +19,23 @@ const host = (() => {
     return "";
   }
 })();
-if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
-  console.error("Recusado: este script só roda no PostgreSQL local (DATABASE_URL em 127.0.0.1/localhost).");
+const local = ["127.0.0.1", "localhost", "::1"].includes(host);
+if (!host) {
+  console.error("DATABASE_URL ausente ou inválida.");
   process.exit(1);
+}
+if (!local) {
+  if (!process.argv.includes("--producao")) {
+    console.error(`Recusado: ${host} não é o PostgreSQL local. Banco remoto exige --producao (e autorização explícita).`);
+    process.exit(1);
+  }
+  const leitor = createInterface({ input: process.stdin, output: process.stdout });
+  const resposta = (await leitor.question(`Banco REMOTO (${host}). Digite "PRODUCTION" para continuar: `)).trim();
+  leitor.close();
+  if (resposta !== "PRODUCTION") {
+    console.error("Cancelado. Nada foi alterado.");
+    process.exit(1);
+  }
 }
 const operador = process.argv.find((argumento) => argumento.startsWith("--operador="))?.slice("--operador=".length).replace(/^@/, "").toLowerCase();
 if (!operador) {
