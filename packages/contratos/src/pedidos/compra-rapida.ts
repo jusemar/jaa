@@ -68,6 +68,11 @@ export const compraRapidaPublicaSchema = z
         .strict(),
     ),
     produtos: z.array(produtoCompraRapidaSchema),
+    /*
+     * Estabelecimento de DEMONSTRAÇÃO (decidido pelo servidor): sem Pix real, pagamento simulado e
+     * confirmado à mão pela empresa. Opcional (ausente = estabelecimento real).
+     */
+    demonstracao: z.literal(true).optional(),
   })
   .strict();
 
@@ -133,6 +138,8 @@ export const pedidoCompraRapidaSchema = z
     empresa: z.object({ identidadeId: z.uuid(), nome: z.string(), nomeUsuario: z.string() }).strict(),
     cobrancaPix: cobrancaPixSchema.nullable(),
     criadoEm: z.iso.datetime(),
+    // Pedido de estabelecimento de demonstração: nunca tem Pix e não é venda real. Opcional.
+    demonstracao: z.literal(true).optional(),
   })
   .strict();
 

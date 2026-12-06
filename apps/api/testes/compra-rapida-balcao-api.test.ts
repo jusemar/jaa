@@ -19,6 +19,7 @@ let real: PixDireto | null = null;
 const pixDireto: PixDireto = {
   empresaRecebe: (empresaId) => (real ? real.empresaRecebe(empresaId) : Promise.resolve(false)),
   cobranca: (pedido) => (real ? real.cobranca(pedido) : Promise.resolve(null)),
+  demonstracao: () => false,
 };
 const ctx = criarAmbienteIntegracao({ telefones: ["+5531987241001", "+5531987241002"], prefixoIp: "198.18.241.", pixDireto });
 const CHAVE_DE_TESTE = { tipoChave: "aleatoria", chave: "123e4567-e12b-12d1-a456-426655440000", nomeRecebedor: "Loja de Teste", cidade: "Belo Horizonte" };

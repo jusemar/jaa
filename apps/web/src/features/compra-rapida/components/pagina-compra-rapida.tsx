@@ -264,7 +264,11 @@ function Cabecalho({ dados, autoatendimento }: { dados: CompraRapidaPublica; aut
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <h1 className="fonte-display truncate text-[17px] font-bold leading-tight text-conteudo min-[400px]:text-lg md:text-xl">{empresa.nome}</h1>
         <p className="flex min-w-0 items-center gap-x-1.5 text-xs leading-tight text-conteudo-suave md:text-sm">
-          <span className="truncate">@{empresa.nomeUsuario}</span>
+          {/* Demonstração comercial: identificada com discrição, sem mudar o layout aprovado. */}
+          <span className="truncate">
+            @{empresa.nomeUsuario}
+            {dados.demonstracao ? <span data-demonstracao> · demonstração</span> : null}
+          </span>
           <span aria-hidden>·</span>
           {situacao.temSemana ? (
             <button

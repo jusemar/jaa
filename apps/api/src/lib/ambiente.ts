@@ -51,6 +51,12 @@ const ambienteSchema = z
      *   recebe o seu QR Code / Copia e Cola.
      */
     COMPRA_RAPIDA_PIX: z.enum(["indisponivel", "direto"]).default("indisponivel"),
+    // Empresas (ids, separados por vírgula) com a Compra Rápida em DEMONSTRAÇÃO: sem Pix real.
+    COMPRA_RAPIDA_DEMONSTRACOES: z
+      .string()
+      .default("")
+      .transform((valor) => valor.split(",").map((parte) => parte.trim()).filter(Boolean))
+      .pipe(z.array(z.uuid())),
     // Token de acesso do Expo: só exigido se o projeto ligar "Enhanced Push Security". OPCIONAL; SEGREDO DE SERVIDOR.
     EXPO_ACCESS_TOKEN: opcional(z.string().min(1)),
     // Chave da API da Comtele (Painel Novo). SEGREDO DE SERVIDOR: nunca vai ao Web, ao Mobile nem a log.

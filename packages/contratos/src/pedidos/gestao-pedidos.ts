@@ -130,6 +130,8 @@ export const listaPedidosEmpresaSchema = z.object({
   total: z.number().int().min(0),
   // Quantidade de cada filtro no PERÍODO da consulta (independe do filtro marcado e da página).
   contagens: contagensPedidosEmpresaSchema,
+  // Estabelecimento de DEMONSTRAÇÃO: os pedidos são simulados, não são vendas reais. Opcional.
+  demonstracao: z.literal(true).optional(),
 });
 
 export type ListaPedidosEmpresa = z.infer<typeof listaPedidosEmpresaSchema>;

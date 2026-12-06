@@ -328,6 +328,7 @@ export function AreaPedidosEmpresa({
                   aoAvancar={() => void operar(() => avancarStatusPedido(empresaId, aberto.id, aberto.status))}
                   aoCancelar={(motivo) => void operar(() => cancelarPedido(empresaId, aberto.id, aberto.status, motivo))}
                   aoConfirmarPagamento={() => void operar(() => confirmarPagamentoPedido(empresaId, aberto.id))}
+                  demonstracao={lista?.demonstracao === true}
                 />
               </>
             }
@@ -341,6 +342,11 @@ export function AreaPedidosEmpresa({
               Atualizar
             </button>
           </div>
+          {lista?.demonstracao && (
+            <p data-pedidos-demonstracao className="rounded-jaa border border-dashed border-borda px-3 py-2 text-xs text-conteudo-suave">
+              Estabelecimento de demonstração: os pedidos são simulados, sem pagamento real, e não são vendas.
+            </p>
+          )}
 
           <FiltroDePeriodo
             periodo={escolhendoPersonalizado ? "personalizado" : consulta.periodo}

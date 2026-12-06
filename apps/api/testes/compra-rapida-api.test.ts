@@ -32,6 +32,7 @@ let pixLigado = false;
 const pixDireto: PixDireto = {
   empresaRecebe: async () => pixLigado,
   cobranca: async ({ numero, totalCentavos }) => (pixLigado ? { copiaECola: `PIX-FAKE-${numero}-${totalCentavos}` } : null),
+  demonstracao: () => false,
 };
 const ctx = criarAmbienteIntegracao({ telefones: TELEFONES, prefixoIp: "198.18.191.", pixDireto });
 

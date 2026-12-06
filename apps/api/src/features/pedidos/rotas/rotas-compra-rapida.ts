@@ -7,6 +7,7 @@ import type { ArmazenamentoDeArquivos } from "../../../lib/armazenamento/armazen
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAtuante, exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import { serializarEmpresaPublica } from "../../catalogo/lib/serializar-catalogo.js";
+import { buscarEmpresaPublicaPorIdentidade } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
 import {
   confirmarPagamentoAutorizado,
   consultarCompraRapidaPublica,
@@ -29,6 +30,9 @@ const consultaListaSchema = z.object({ empresaIdentidadeId: z.uuid() });
  * para quem tenta encher o painel da empresa; o limite de pedidos AGUARDANDO pagamento vem antes disso.
  */
 const LIMITE_CRIACOES_POR_IDENTIDADE = { janelaSegundos: 3600, maximo: 20 };
+// Demonstração é aberta a qualquer visitante: além do limite por identidade, um teto por IP e empresa
+// (um tablet de apresentação faz bem menos que isso) contra criação em massa de pedidos simulados.
+const LIMITE_DEMONSTRACAO_POR_IP = { janelaSegundos: 3600, maximo: 40 };
 
 const INDISPONIVEL: ErroApi = { codigo: "COMPRA_RAPIDA_INDISPONIVEL", mensagem: "A compra rápida deste estabelecimento não está disponível agora." };
 const PEDIDO_NAO_ENCONTRADO: ErroApi = { codigo: "PEDIDO_NAO_ENCONTRADO", mensagem: "Pedido não encontrado." };
@@ -51,6 +55,11 @@ export function registrarRotasCompraRapida(
   dependencias: { banco: Banco; autenticacao: Autenticacao; eventosPedidos: CanalEventosPedidos; pixDireto: PixDireto; armazenamento: ArmazenamentoDeArquivos },
 ) {
   const { banco, pixDireto, armazenamento } = dependencias;
+  // O pedido de demonstração vai marcado para nunca ser confundido com venda real.
+  const serializar = (compra: Parameters<typeof serializarCompraRapida>[0]) => {
+    const corpo = serializarCompraRapida(compra);
+    return pixDireto.demonstracao(compra.registro.pedido.empresaId) ? { ...corpo, demonstracao: true as const } : corpo;
+  };
   const urlPublica = (chave: string) => armazenamento.urlPublica(chave);
   // Visitante aceito SÓ nestas rotas; o resto do Jaa continua respondendo CONTA_NECESSARIA a ele.
   const preHandlerCliente = exigirIdentidadeAtuante(dependencias, { permitirVisitante: true });
@@ -78,6 +87,7 @@ export function registrarRotasCompraRapida(
         imagemUrl: produto.imagemChave ? urlPublica(produto.imagemChave) : null,
         categoriaId: produto.categoria?.id ?? null,
       })),
+      ...(pixDireto.demonstracao(resultado.empresa.empresaId) ? { demonstracao: true as const } : {}),
     };
     return publica;
   });
@@ -96,6 +106,17 @@ export function registrarRotasCompraRapida(
         .header("retry-after", String(limite.tenteNovamenteEmSegundos))
         .code(429)
         .send({ codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitos pedidos em pouco tempo. Aguarde um pouco." } satisfies ErroApi);
+    }
+
+    const empresaDaCompra = await buscarEmpresaPublicaPorIdentidade(banco, entrada.data.empresaIdentidadeId);
+    if (empresaDaCompra && pixDireto.demonstracao(empresaDaCompra.empresaId)) {
+      const limiteIp = await consumirLimiteDeUso(banco, `compra-rapida-demonstracao:${empresaDaCompra.empresaId}:${requisicao.ip}`, LIMITE_DEMONSTRACAO_POR_IP);
+      if (!limiteIp.permitido) {
+        return resposta
+          .header("retry-after", String(limiteIp.tenteNovamenteEmSegundos))
+          .code(429)
+          .send({ codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitos pedidos em pouco tempo. Aguarde um pouco." } satisfies ErroApi);
+      }
     }
 
     const resultado = await criarCompraRapida(dependencias, identidadeId, usuarioId, entrada.data);
@@ -121,7 +142,7 @@ export function registrarRotasCompraRapida(
         const cobrancaPix = aguardando
           ? await pixDireto.cobranca({ empresaId: pedido.empresaId, pedidoId: pedido.id, numero: pedido.numero, totalCentavos: pedido.totalCentavos })
           : null;
-        const corpo = serializarCompraRapida({ registro: resultado.registro, empresa: resultado.empresa, cobrancaPix });
+        const corpo = serializar({ registro: resultado.registro, empresa: resultado.empresa, cobrancaPix });
         return resposta.code(resultado.tipo === "criado" ? 201 : 200).send(corpo);
       }
     }
@@ -134,7 +155,7 @@ export function registrarRotasCompraRapida(
 
     const pedidos = await listarComprasRapidasDoClienteNaEmpresa({ banco, pixDireto }, identidadeId, consulta.data.empresaIdentidadeId);
     if (!pedidos) return responder(resposta, 404, { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." });
-    const lista: ListaPedidosCompraRapida = { pedidos: pedidos.map(serializarCompraRapida) };
+    const lista: ListaPedidosCompraRapida = { pedidos: pedidos.map(serializar) };
     return lista;
   });
 
@@ -146,7 +167,7 @@ export function registrarRotasCompraRapida(
 
     const pedido = await obterCompraRapidaDoCliente({ banco, pixDireto }, identidadeId, parametros.data.pedidoId);
     if (!pedido) return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
-    return serializarCompraRapida(pedido);
+    return serializar(pedido);
   });
 
   servidor.post("/empresas/:empresaId/pedidos/:pedidoId/confirmar-pagamento", { preHandler: exigirIdentidadeAutenticada(dependencias) }, async (requisicao, resposta) => {

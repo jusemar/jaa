@@ -236,6 +236,7 @@ export async function criarAplicacao({
     autenticacao,
     eventosPedidos,
     eventosEntregas,
+    ehDemonstracao: (empresaId) => pixDireto.demonstracao(empresaId),
   });
   registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto, armazenamento });
   registrarRotasRecebimentoPix(servidor, { banco, autenticacao });

@@ -169,6 +169,16 @@ function PagamentoPix({ pedido, grande }: { pedido: PedidoCompraRapida; grande: 
     }
   }
 
+  // Demonstração: nenhum Pix existe (nem real nem "de mentira"); a empresa confirma à mão, como simulação.
+  if (pedido.demonstracao) {
+    return (
+      <div data-pix-demonstracao className="rounded-jaa border border-dashed border-borda bg-superficie-suave p-4 text-center text-sm text-conteudo-suave">
+        <p className="font-semibold text-conteudo">Demonstração: nenhum pagamento é cobrado.</p>
+        <p className="mt-1">Informe o número do pedido no balcão. O estabelecimento confirma o pagamento simulado.</p>
+      </div>
+    );
+  }
+
   if (!copiaECola) {
     return (
       <div data-pix-indisponivel className="rounded-jaa border border-dashed border-borda bg-superficie-suave p-4 text-center text-sm text-conteudo-suave">

@@ -24,12 +24,15 @@ export function AcoesPedidoEmpresa({
   aoAvancar,
   aoCancelar,
   aoConfirmarPagamento,
+  demonstracao = false,
 }: {
   pedido: Pedido;
   ocupado: boolean;
   aoAvancar: () => void;
   aoCancelar: (motivo: string) => void;
   aoConfirmarPagamento?: (() => void) | undefined;
+  // Estabelecimento de demonstração: a confirmação é de um pagamento SIMULADO (nenhum Pix existiu).
+  demonstracao?: boolean;
 }) {
   const compraRapida = pedido.origem === "compra_rapida";
   const motivos: readonly string[] = compraRapida ? MOTIVOS_CANCELAMENTO_COMPRA_RAPIDA : MOTIVOS_CANCELAMENTO_SUGERIDOS;
@@ -56,7 +59,7 @@ export function AcoesPedidoEmpresa({
       <div className="flex flex-wrap gap-2">
         {aguardandoPagamento && aoConfirmarPagamento && !confirmandoPagamento && (
           <button type="button" data-confirmar-pagamento disabled={ocupado} onClick={() => setConfirmandoPagamento(true)} className="rounded bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50">
-            Confirmar pagamento
+            {demonstracao ? "Confirmar pagamento simulado" : "Confirmar pagamento"}
           </button>
         )}
         {rotuloAvancar && (
@@ -74,7 +77,11 @@ export function AcoesPedidoEmpresa({
       {/* Confirmar o pagamento é um FATO que não se desfaz: pede a conferência no banco antes. */}
       {confirmandoPagamento && aoConfirmarPagamento && (
         <div role="group" aria-label="Confirmar pagamento" className="flex flex-col gap-2 rounded-jaa border border-marca/40 bg-marca-suave/40 p-2 text-sm">
-          <p>Você já viu este Pix na conta do estabelecimento? A confirmação não pode ser desfeita.</p>
+          <p>
+            {demonstracao
+              ? "Pedido de demonstração: nenhum valor foi cobrado. Confirmar o pagamento simulado? A confirmação não pode ser desfeita."
+              : "Você já viu este Pix na conta do estabelecimento? A confirmação não pode ser desfeita."}
+          </p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -86,7 +93,7 @@ export function AcoesPedidoEmpresa({
               }}
               className="rounded-jaa-compacto bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50"
             >
-              Sim, o pagamento entrou
+              {demonstracao ? "Sim, confirmar" : "Sim, o pagamento entrou"}
             </button>
             <button type="button" onClick={() => setConfirmandoPagamento(false)} className="rounded-jaa border px-3 py-1.5 text-sm">
               Ainda não

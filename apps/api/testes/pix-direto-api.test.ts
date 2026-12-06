@@ -22,6 +22,7 @@ let real: PixDireto | null = null;
 const pixDireto: PixDireto = {
   empresaRecebe: (empresaId) => (real ? real.empresaRecebe(empresaId) : Promise.resolve(false)),
   cobranca: (pedido) => (real ? real.cobranca(pedido) : Promise.resolve(null)),
+  demonstracao: () => false,
 };
 const ctx = criarAmbienteIntegracao({ telefones: TELEFONES, prefixoIp: "198.18.240.", pixDireto });
 

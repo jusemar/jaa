@@ -37,7 +37,14 @@ const PEDIDO_NAO_ENCONTRADO: ErroApi = { codigo: "PEDIDO_NAO_ENCONTRADO", mensag
  */
 export function registrarRotasPedidosEmpresa(
   servidor: FastifyInstance,
-  dependencias: { banco: Banco; autenticacao: Autenticacao; eventosPedidos: CanalEventosPedidos; eventosEntregas: CanalEventosEntregas },
+  dependencias: {
+    banco: Banco;
+    autenticacao: Autenticacao;
+    eventosPedidos: CanalEventosPedidos;
+    eventosEntregas: CanalEventosEntregas;
+    // Estabelecimento de demonstração (pedidos simulados, não são vendas reais).
+    ehDemonstracao?: (empresaId: string) => boolean;
+  },
 ) {
   const preHandler = exigirIdentidadeAutenticada(dependencias);
   const { banco } = dependencias;
@@ -58,6 +65,7 @@ export function registrarRotasPedidosEmpresa(
       proximoCursor: resultado.pedidos.length === consulta.data.limite ? (resultado.pedidos.at(-1)?.id ?? null) : null,
       total: resultado.total,
       contagens: resultado.contagens,
+      ...(dependencias.ehDemonstracao?.(parametros.data.empresaId) ? { demonstracao: true as const } : {}),
     };
     return lista;
   });

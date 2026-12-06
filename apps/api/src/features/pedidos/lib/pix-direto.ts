@@ -17,10 +17,28 @@ import type { CobrancaPix } from "@jaa/contratos";
 export interface PixDireto {
   empresaRecebe(empresaId: string): Promise<boolean>;
   cobranca(pedido: { empresaId: string; pedidoId: string; numero: number; totalCentavos: number }): Promise<CobrancaPix | null>;
+  /** Estabelecimento de demonstração: Compra Rápida aberta SEM Pix (pagamento simulado). */
+  demonstracao(empresaId: string): boolean;
 }
 
 // Padrão (e PRODUÇÃO até a liberação aprovada): Pix direto desligado = Compra Rápida fechada ao público.
 export const pixDiretoIndisponivel: PixDireto = {
   empresaRecebe: async () => false,
   cobranca: async () => null,
+  demonstracao: () => false,
 };
+
+/*
+ * DEMONSTRAÇÕES COMERCIAIS (`COMPRA_RAPIDA_DEMONSTRACOES`): só as empresas listadas abrem a Compra
+ * Rápida sem chave Pix e NUNCA recebem cobrança (nenhum BR Code é gerado nem congelado). As demais
+ * seguem o Pix direto de base — em produção, indisponível. A confirmação continua manual da empresa.
+ */
+export function comDemonstracoes(base: PixDireto, empresaIds: readonly string[]): PixDireto {
+  if (empresaIds.length === 0) return base;
+  const demonstracoes = new Set(empresaIds);
+  return {
+    empresaRecebe: async (empresaId) => demonstracoes.has(empresaId) || base.empresaRecebe(empresaId),
+    cobranca: async (pedido) => (demonstracoes.has(pedido.empresaId) ? null : base.cobranca(pedido)),
+    demonstracao: (empresaId) => demonstracoes.has(empresaId),
+  };
+}
