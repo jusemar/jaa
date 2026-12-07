@@ -31,6 +31,13 @@ describe("intenções da Home (pelo dado público real)", () => {
     assert.equal(intencaoDoPerfil(loja), "falar-com-empresa");
   });
 
+  it("o Suporte oficial (empresarial, sem cardápio) é o padrão e fica em conversar", async () => {
+    const { intencaoDoPerfil } = await import("./sugestoes-home.ts");
+    assert.deepEqual([...SUGESTOES_HOME_PADRAO], ["suporte"]);
+    assert.equal(intencaoDoPerfil({ ...loja, nomeUsuario: "suporte" }), "conversar");
+    assert.equal(intencaoDoPerfil({ ...loja, nomeUsuario: "outraloja" }), "falar-com-empresa");
+  });
+
   it("ordem fixa das intenções, ordem da curadoria dentro, grupos vazios somem", async () => {
     const { agruparPorIntencao } = await import("./sugestoes-home.ts");
     const segunda = { ...pessoa, nome: "isaque" };

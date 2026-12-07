@@ -153,6 +153,16 @@ textarea {
   letter-spacing: 0;
 }
 
+/*
+ * Campo de senha do Jaaa (`CampoSenha`): o olho de mostrar/ocultar é o NOSSO botão. O Edge (e o IE)
+ * desenham também o controle nativo (::-ms-reveal) dentro do input, e aparecem dois olhos. Só nesse
+ * campo o nativo some; o PIN, que não tem o nosso botão, continua com o do navegador.
+ */
+input[data-campo-senha]::-ms-reveal,
+input[data-campo-senha]::-ms-clear {
+  display: none;
+}
+
 /* Títulos e nomes usam a fonte de display: é o que dá personalidade sem pesar no corpo do texto. */
 .fonte-display {
   font-family:

@@ -12,6 +12,8 @@ import { ESTILO_CAMPO, Rotulo } from "./primitivos";
  * - `type="button"`: tocar no olho nunca envia o formulário.
  * - Rótulo fixo + `aria-pressed`: o leitor de tela anuncia "Mostrar senha, ativado/desativado"; o
  *   ícone também muda (olho aberto → olho riscado) para quem enxerga.
+ * - `data-campo-senha`: o globals.css esconde o olho NATIVO do Edge (::-ms-reveal) só aqui, para não
+ *   aparecerem dois ícones.
  * - O estado é só da tela: nada é guardado nem registrado.
  */
 export function CampoSenha({
@@ -28,6 +30,7 @@ export function CampoSenha({
         <input
           {...props}
           id={id}
+          data-campo-senha
           type={visivel ? "text" : "password"}
           aria-describedby={erro ? `${id}-erro` : dica ? `${id}-dica` : undefined}
           aria-invalid={erro ? true : undefined}
