@@ -6,7 +6,7 @@ import { NOME_USUARIO_FORMATO, normalizarNomeUsuario } from "@jaa/contratos";
  * os dados de cada um vêm da consulta pública de sempre, com a privacidade do servidor. @usuario que não
  * existe ou deixou de ser contatável simplesmente não aparece.
  */
-// O contato oficial: o Suporte do Jaaa (@suporte, reservado). Conversar com ele exige conta (o servidor decide).
+// O contato oficial: o Suporte do Jaaa (@suporte, reservado). O visitante conversa com ele como com qualquer perfil.
 export const USUARIO_SUPORTE = "suporte";
 export const SUGESTOES_HOME_PADRAO = [USUARIO_SUPORTE] as const;
 export const MAXIMO_SUGESTOES_HOME = 6;

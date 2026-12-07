@@ -10,7 +10,6 @@ import {
 } from "@jaa/contratos";
 import { eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { abrirConversaDireta } from "../src/features/conversas/casos-de-uso/abrir-conversa-direta.js";
 import { provisionarSuporte } from "../src/features/oficiais/casos-de-uso/provisionar-suporte.js";
 import { aguardarAte, coletar, como, criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
 
@@ -137,9 +136,17 @@ describe("atendimento pelo mensageiro de sempre", () => {
     assert.equal(ajuda.status, 400);
   });
 
-  it("visitante (sem conta) não abre atendimento com o Suporte nesta versão", async () => {
-    const resultado = await abrirConversaDireta(ctx.banco, ana.identidadeId, "suporte", 5, { visitante: true });
-    assert.equal(resultado.tipo, "conta-necessaria");
+  it("visitante (sem conta) conversa com o Suporte, como com qualquer perfil", async () => {
+    const anonimo: Pessoa = { cookie: "", identidadeId: "", nomeExibicao: "", ip: "198.18.124.90" };
+    const criado = await ctx.api(anonimo, "POST", "/visitantes", {});
+    assert.ok(criado.statusCode < 300, criado.body);
+    const visitante: Pessoa = { ...anonimo, cookie: String(criado.headers["set-cookie"]).split(";")[0] ?? "", identidadeId: (criado.json() as { identidadeId: string }).identidadeId };
+    const aberta = await chamar(visitante, "POST", "/conversas/diretas", { nomeUsuario: "suporte" });
+    assert.ok(aberta.status === 200 || aberta.status === 201, JSON.stringify(aberta.corpo));
+    const conversaId = String(aberta.corpo.id);
+    assert.equal((await chamar(visitante, "POST", `/conversas/${conversaId}/mensagens`, { idCliente: randomUUID(), conteudo: "Sou visitante, preciso de ajuda." })).status, 201);
+    const doSuporte = (await chamar(comoSuporte, "GET", "/conversas")).corpo.conversas as Array<{ id: string }>;
+    assert.ok(doSuporte.some((conversa) => conversa.id === conversaId));
   });
 });
 
