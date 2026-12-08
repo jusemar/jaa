@@ -12,6 +12,7 @@ import { eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { provisionarSuporte } from "../src/features/oficiais/casos-de-uso/provisionar-suporte.js";
 import { aguardarAte, coletar, como, criarAmbienteIntegracao, type Pessoa } from "./apoio/integracao.js";
+import { reservarSuporteOficial } from "./apoio/suporte-oficial-exclusivo.js";
 
 /*
  * SUPORTE OFICIAL: identidade empresarial técnica marcada como oficial, operada pela conta de Junior
@@ -41,7 +42,11 @@ async function chamar(pessoa: Pessoa | null, metodo: "GET" | "POST" | "PUT" | "P
 const usuarioDe = async (pessoa: Pessoa) => (await ctx.banco.select({ usuarioId: identidades.usuarioId }).from(identidades).where(eq(identidades.id, pessoa.identidadeId)))[0]?.usuarioId ?? "";
 const empresaDoSuporte = async () => (await ctx.banco.select({ empresaId: identidades.empresaId }).from(identidades).where(eq(identidades.id, suporteId)))[0]?.empresaId ?? "";
 
+// @suporte é único no banco: este arquivo e o outro que o provisiona rodam um de cada vez.
+let liberarSuporte: (() => Promise<void>) | null = null;
+
 before(async () => {
+  liberarSuporte = await reservarSuporteOficial();
   await ctx.iniciar();
   junior = await ctx.criarPessoa(0, "sp_junior", "Junior Rocha");
   ana = await ctx.criarPessoa(1, "sp_ana", "Ana");
@@ -56,17 +61,21 @@ before(async () => {
 });
 
 after(async () => {
-  // A empresa técnica do Suporte e a marca são deste teste: saem antes da limpeza comum.
-  const empresaId = await empresaDoSuporte();
-  await ctx.banco.delete(identidadesOficiais).where(eq(identidadesOficiais.identidadeId, suporteId));
-  await ctx.banco.transaction(async (transacao) => {
-    await transacao.execute(`delete from mensagens where conversa_id in (select conversa_id from participantes_conversa where identidade_id = '${suporteId}')`);
-    await transacao.execute(`delete from conversas where id in (select conversa_id from participantes_conversa where identidade_id = '${suporteId}')`);
-  });
-  await ctx.banco.delete(membrosEmpresa).where(eq(membrosEmpresa.empresaId, empresaId));
-  await ctx.banco.delete(identidades).where(eq(identidades.id, suporteId));
-  await ctx.banco.delete(empresas).where(eq(empresas.id, empresaId));
-  await ctx.encerrar();
+  try {
+    // A empresa técnica do Suporte e a marca são deste teste: saem antes da limpeza comum.
+    const empresaId = await empresaDoSuporte();
+    await ctx.banco.delete(identidadesOficiais).where(eq(identidadesOficiais.identidadeId, suporteId));
+    await ctx.banco.transaction(async (transacao) => {
+      await transacao.execute(`delete from mensagens where conversa_id in (select conversa_id from participantes_conversa where identidade_id = '${suporteId}')`);
+      await transacao.execute(`delete from conversas where id in (select conversa_id from participantes_conversa where identidade_id = '${suporteId}')`);
+    });
+    await ctx.banco.delete(membrosEmpresa).where(eq(membrosEmpresa.empresaId, empresaId));
+    await ctx.banco.delete(identidades).where(eq(identidades.id, suporteId));
+    await ctx.banco.delete(empresas).where(eq(empresas.id, empresaId));
+    await ctx.encerrar();
+  } finally {
+    await liberarSuporte?.();
+  }
 });
 
 describe("quem é e quem opera o Suporte", () => {

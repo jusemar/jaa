@@ -24,6 +24,7 @@ import { ERRO_DISPOSITIVO_NAO_REGISTRADO, type MensagemPush, type ProvedorPush, 
 import { criarServicoPush } from "../src/features/push/lib/servico-push.js";
 import { apagarAgendamentosDosPerfis } from "./apoio/agendamentos.js";
 import { aguardarAte, coletar, como, criarAmbienteIntegracao, esperar, type Pessoa } from "./apoio/integracao.js";
+import { reservarSuporteOficial } from "./apoio/suporte-oficial-exclusivo.js";
 
 /*
  * PUSH: assinante dos avisos que o Jaaa já dá. Provedor FALSO: nenhum push real sai da suíte.
@@ -145,7 +146,11 @@ async function exigirPerfil(pessoa: Pessoa, metodo: "POST" | "PUT" | "PATCH", ca
   return perfil;
 }
 
+// @suporte é único no banco: este arquivo e o outro que o provisiona rodam um de cada vez.
+let liberarSuporte: (() => Promise<void>) | null = null;
+
 before(async () => {
+  liberarSuporte = await reservarSuporteOficial();
   await ctx.iniciar();
   ctx.eventosMensagens.inscrever((evento) => eventos.push(evento));
   ana = await ctx.criarPessoa(0, "pu_ana", "Ana Souza");
@@ -186,36 +191,40 @@ beforeEach(() => {
 });
 
 after(async () => {
-  await servico.encerrar();
-  // Conversas que envolvem os visitantes (as das contas de teste o apoio já limpa).
-  const idsVisitantes = [...usuariosVisitantes];
-  if (idsVisitantes.length > 0) {
-    const ident = ctx.banco.select({ id: identidades.id }).from(identidades).where(inArray(identidades.usuarioId, idsVisitantes));
-    const conversasIds = (await ctx.banco.select({ id: participantesConversa.conversaId }).from(participantesConversa).where(inArray(participantesConversa.identidadeId, ident))).map((linha) => linha.id);
-    if (conversasIds.length > 0) {
-      await ctx.banco.transaction(async (transacao) => {
-        await transacao.delete(anexosMensagem).where(inArray(anexosMensagem.conversaId, conversasIds));
-        await transacao.delete(mensagens).where(inArray(mensagens.conversaId, conversasIds));
-      });
-      await ctx.banco.delete(conversas).where(inArray(conversas.id, conversasIds));
+  try {
+    await servico.encerrar();
+    // Conversas que envolvem os visitantes (as das contas de teste o apoio já limpa).
+    const idsVisitantes = [...usuariosVisitantes];
+    if (idsVisitantes.length > 0) {
+      const ident = ctx.banco.select({ id: identidades.id }).from(identidades).where(inArray(identidades.usuarioId, idsVisitantes));
+      const conversasIds = (await ctx.banco.select({ id: participantesConversa.conversaId }).from(participantesConversa).where(inArray(participantesConversa.identidadeId, ident))).map((linha) => linha.id);
+      if (conversasIds.length > 0) {
+        await ctx.banco.transaction(async (transacao) => {
+          await transacao.delete(anexosMensagem).where(inArray(anexosMensagem.conversaId, conversasIds));
+          await transacao.delete(mensagens).where(inArray(mensagens.conversaId, conversasIds));
+        });
+        await ctx.banco.delete(conversas).where(inArray(conversas.id, conversasIds));
+      }
+      await ctx.banco.delete(identidades).where(inArray(identidades.usuarioId, idsVisitantes));
+      await ctx.banco.delete(users).where(and(inArray(users.id, idsVisitantes), eq(users.isAnonymous, true)));
     }
-    await ctx.banco.delete(identidades).where(inArray(identidades.usuarioId, idsVisitantes));
-    await ctx.banco.delete(users).where(and(inArray(users.id, idsVisitantes), eq(users.isAnonymous, true)));
+    await apagarAgendamentosDosPerfis(ctx.banco, [ids.perfil].filter(Boolean));
+    await ctx.banco.delete(perfisProfissionais).where(eq(perfisProfissionais.identidadeId, lia.identidadeId));
+    // A empresa técnica do Suporte e a marca são deste teste: saem antes da limpeza comum.
+    const empresaId = (await ctx.banco.select({ empresaId: identidades.empresaId }).from(identidades).where(eq(identidades.id, suporteId)))[0]?.empresaId ?? "";
+    await ctx.banco.delete(identidadesOficiais).where(eq(identidadesOficiais.identidadeId, suporteId));
+    await ctx.banco.transaction(async (transacao) => {
+      await transacao.execute(sql`delete from mensagens where conversa_id in (select conversa_id from participantes_conversa where identidade_id = ${suporteId})`);
+      await transacao.execute(sql`delete from conversas where id in (select conversa_id from participantes_conversa where identidade_id = ${suporteId})`);
+    });
+    await ctx.banco.delete(membrosEmpresa).where(eq(membrosEmpresa.empresaId, empresaId));
+    await ctx.banco.delete(identidades).where(eq(identidades.id, suporteId));
+    await ctx.banco.delete(empresas).where(eq(empresas.id, empresaId));
+    // Dispositivos e sessões saem com as contas (FK em cascata) na limpeza comum.
+    await ctx.encerrar();
+  } finally {
+    await liberarSuporte?.();
   }
-  await apagarAgendamentosDosPerfis(ctx.banco, [ids.perfil].filter(Boolean));
-  await ctx.banco.delete(perfisProfissionais).where(eq(perfisProfissionais.identidadeId, lia.identidadeId));
-  // A empresa técnica do Suporte e a marca são deste teste: saem antes da limpeza comum.
-  const empresaId = (await ctx.banco.select({ empresaId: identidades.empresaId }).from(identidades).where(eq(identidades.id, suporteId)))[0]?.empresaId ?? "";
-  await ctx.banco.delete(identidadesOficiais).where(eq(identidadesOficiais.identidadeId, suporteId));
-  await ctx.banco.transaction(async (transacao) => {
-    await transacao.execute(sql`delete from mensagens where conversa_id in (select conversa_id from participantes_conversa where identidade_id = ${suporteId})`);
-    await transacao.execute(sql`delete from conversas where id in (select conversa_id from participantes_conversa where identidade_id = ${suporteId})`);
-  });
-  await ctx.banco.delete(membrosEmpresa).where(eq(membrosEmpresa.empresaId, empresaId));
-  await ctx.banco.delete(identidades).where(eq(identidades.id, suporteId));
-  await ctx.banco.delete(empresas).where(eq(empresas.id, empresaId));
-  // Dispositivos e sessões saem com as contas (FK em cascata) na limpeza comum.
-  await ctx.encerrar();
 });
 
 describe("registro do dispositivo (conta da sessão)", () => {
