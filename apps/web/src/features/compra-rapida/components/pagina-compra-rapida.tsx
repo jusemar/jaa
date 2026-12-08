@@ -1,25 +1,16 @@
 "use client";
 
 import { ROTULO_SITUACAO_COMPRA_RAPIDA, formatarNumeroCompraRapida, situacaoCompraRapida, type CompraRapidaPublica, type DiaSemana, type PedidoCompraRapida, type ProdutoCompraRapida } from "@jaa/contratos";
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
 import {
   IconeCalendario,
-  IconeCopo,
-  IconeDoce,
-  IconeEtiqueta,
   IconeImagem,
-  IconeLanche,
   IconeMais,
   IconeMenos,
-  IconeMilkshake,
-  IconePizza,
-  IconePrato,
   IconeRelogio,
   IconeSacola,
   IconeSetaBaixo,
-  IconeSorvete,
-  IconeTigela,
 } from "@/components/ui/icones";
 import { buscarContaAtual } from "@/features/autenticacao/lib/api-conta";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
@@ -33,7 +24,7 @@ import {
 } from "../lib/api-compra-rapida";
 import { atendimentoEmCurso, faseDaInatividade, segundosParaRecomecar } from "../lib/atendimento";
 import { alterarQuantidade, assinaturaDaSelecao, itensSelecionados, manterSoOferecidos, removerDaSelecao, totalDaSelecao, type Quantidades } from "../lib/selecao";
-import { apresentacaoDaSecao, iconeDaCategoria, nomeSemQuebrarMedida, type IconeDaCategoria } from "../lib/apresentacao-categorias";
+import { apresentacaoDaSecao, nomeSemQuebrarMedida } from "../lib/apresentacao-categorias";
 import { NOME_DIA_COMPLETO, esperaAteReler, semanaParaExibir, situacaoDoHorario } from "../lib/horario-do-balcao";
 import { abasDaVitrine, type AbaVitrine } from "../lib/vitrine";
 import { ControleDoTerminal } from "./controle-do-terminal";
@@ -408,18 +399,6 @@ function HorariosDaSemana({ semana }: { semana: ReturnType<typeof semanaParaExib
 
 /* ---------- Barra de categorias (navegação por seção) ---------- */
 
-const ICONE_DA_CATEGORIA: Record<IconeDaCategoria, ComponentType<{ className?: string }>> = {
-  prato: IconePrato,
-  bebida: IconeCopo,
-  pizza: IconePizza,
-  acai: IconeTigela,
-  sorvete: IconeSorvete,
-  milkshake: IconeMilkshake,
-  lanche: IconeLanche,
-  doce: IconeDoce,
-  padrao: IconeEtiqueta,
-};
-
 const idDaSecao = (id: string) => `secao-${id}`;
 
 // Sem animação para quem pediu menos movimento ao sistema.
@@ -499,7 +478,6 @@ function BarraDeCategorias({
         {secoes.map((secao) => {
           const selecionada = secao.id === ativa;
           const escolhidos = secao.produtos.reduce((soma, produto) => soma + (quantidades[produto.id] ?? 0), 0);
-          const Icone = ICONE_DA_CATEGORIA[iconeDaCategoria(secao.nome)];
           return (
             <li key={secao.id} className="shrink-0">
               <button
@@ -508,13 +486,10 @@ function BarraDeCategorias({
                 data-secao-alvo={secao.id}
                 aria-current={selecionada ? "true" : undefined}
                 onClick={() => irPara(secao.id)}
-                className={`inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full py-1 pl-1 pr-3.5 text-sm font-semibold transition-colors cr-md:min-h-11 cr-md:pr-4 cr-md:text-[15px] ${
+                className={`inline-flex min-h-10 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1 text-sm font-semibold transition-colors cr-md:min-h-11 cr-md:px-5 cr-md:text-[15px] ${
                   selecionada ? "bg-marca-forte text-marca-conteudo shadow-cartao" : "border border-borda bg-superficie text-conteudo hover:border-marca"
                 }`}
               >
-                <span aria-hidden className={`grid h-8 w-8 place-items-center rounded-full cr-md:h-9 cr-md:w-9 ${selecionada ? "bg-white/20" : "bg-marca-suave text-marca"}`}>
-                  <Icone className="h-[18px] w-[18px] cr-md:h-5 cr-md:w-5" />
-                </span>
                 {secao.nome}
                 {escolhidos > 0 && (
                   <span aria-label={`${escolhidos} escolhido${escolhidos > 1 ? "s" : ""}`} className={`grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs tabular-nums ${selecionada ? "bg-white/25" : "bg-marca-forte text-marca-conteudo"}`}>
@@ -534,7 +509,6 @@ function BarraDeCategorias({
 
 function SecaoDaVitrine({ secao, hoje, quantidades, aoAlterar }: { secao: AbaVitrine; hoje: DiaSemana; quantidades: Quantidades; aoAlterar: (produtoId: string, delta: 1 | -1) => void }) {
   const apresentacao = apresentacaoDaSecao(secao);
-  const Icone = ICONE_DA_CATEGORIA[iconeDaCategoria(secao.nome)];
   const titulo = `titulo-${idDaSecao(secao.id)}`;
   const unico = secao.produtos.length === 1 ? secao.produtos[0] : undefined;
   return (
@@ -551,7 +525,6 @@ function SecaoDaVitrine({ secao, hoje, quantidades, aoAlterar }: { secao: AbaVit
         </h2>
       ) : (
         <h2 id={titulo} className="flex items-center gap-2 text-conteudo">
-          <Icone className="h-5 w-5 text-marca cr-md:h-6 cr-md:w-6" />
           <span className="fonte-display text-lg font-bold cr-md:text-xl">{secao.nome}</span>
           <span className="text-xs font-medium text-conteudo-suave cr-md:text-sm">
             {secao.produtos.length} {secao.produtos.length === 1 ? "opção" : "opções"}
@@ -677,19 +650,24 @@ const estiloDoCartao = (escolhido: boolean) =>
  * `discreta` (bebidas): o "Adicionar" em verde suave — várias lado a lado não competem com o "Pagar com
  * Pix"; adicionada, vira a pílula verde como a dos pratos.
  */
+/*
+ * Celular (abaixo de `cr-md`): sem o texto — "Adicionar" vira um botão redondo só com o "+" (a ação
+ * continua no aria-label) e o "− n +" fica mais estreito, sem perder os 36–40 px de toque.
+ */
 function PilulaQuantidade({ nome, quantidade, aoAlterar, discreta = false }: { nome: string; quantidade: number; aoAlterar: (delta: 1 | -1) => void; discreta?: boolean }) {
-  const forma = `flex items-center rounded-full ${discreta ? "h-9 w-full" : "h-10 w-[6.5rem]"}`;
+  const forma = `flex items-center rounded-full ${discreta ? "h-9 w-full" : "h-10 w-[5.75rem] cr-md:w-[6.5rem]"}`;
   if (quantidade === 0) {
+    const formaInicial = discreta ? "ml-auto h-9 w-9 cr-md:ml-0 cr-md:w-full cr-md:px-3" : "h-10 w-10 cr-md:w-[6.5rem] cr-md:px-3";
     return (
       <button
         type="button"
         data-aumentar
         aria-label={`Adicionar ${nome}`}
         onClick={() => aoAlterar(1)}
-        className={`${forma} shrink-0 justify-center gap-1 px-3 font-semibold transition-colors ${discreta ? "bg-marca-suave text-[13px] text-marca-suave-conteudo hover:bg-marca/20" : "bg-marca-forte text-sm text-marca-conteudo hover:opacity-90"}`}
+        className={`flex shrink-0 items-center justify-center gap-1 rounded-full font-semibold transition-colors ${formaInicial} ${discreta ? "bg-marca-suave text-[13px] text-marca-suave-conteudo hover:bg-marca/20" : "bg-marca-forte text-sm text-marca-conteudo hover:opacity-90"}`}
       >
-        <IconeMais className="h-4 w-4" />
-        Adicionar
+        <IconeMais className="h-5 w-5 cr-md:h-4 cr-md:w-4" />
+        <span className="hidden cr-md:inline">Adicionar</span>
       </button>
     );
   }
@@ -710,15 +688,15 @@ function PilulaQuantidade({ nome, quantidade, aoAlterar, discreta = false }: { n
 }
 
 /*
- * PRATO DO DIA. Celular: cartão horizontal — foto à esquerda em proporção fixa (igual em todos os pratos,
- * qualquer que seja o tamanho da descrição),
+ * PRATO DO DIA. Celular: cartão horizontal — miniatura quadrada à esquerda, do porte da foto das bebidas
+ * (igual em todos os pratos, qualquer que seja o tamanho da descrição),
  * nome, acompanhamentos e, embaixo, preço e quantidade. Tablet em diante: foto em cima, mais baixa
  * que larga, para os dois pratos caberem lado a lado sem cartões altos.
  */
 function CartaoDoDia({ produto, quantidade, aoAlterar }: { produto: ProdutoCompraRapida; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
   return (
     <li data-produto-compra-rapida={produto.id} className={`flex min-w-0 cr-md:flex-col ${estiloDoCartao(quantidade > 0)}`}>
-      <Imagem produto={produto} classe="aspect-[4/5] w-[6.5rem] shrink-0 self-start min-[400px]:w-32 cr-md:w-full cr-md:aspect-[16/9] cr-painel:aspect-[2/1]" />
+      <Imagem produto={produto} classe="m-3 mr-0 aspect-square w-24 shrink-0 self-start rounded-jaa-compacto min-[400px]:w-[6.5rem] cr-md:m-0 cr-md:w-full cr-md:rounded-none cr-md:aspect-[16/9] cr-painel:aspect-[2/1]" />
       <div className="flex min-w-0 flex-1 flex-col gap-1 p-3 cr-md:p-4 cr-painel:p-3.5">
         <h3 className="fonte-display text-base font-bold leading-snug text-conteudo [overflow-wrap:anywhere] cr-md:text-lg">{nomeSemQuebrarMedida(produto.nome)}</h3>
         {produto.descricao && <p className="line-clamp-3 text-[13px] leading-snug text-conteudo-suave cr-md:line-clamp-2 cr-md:text-sm">{produto.descricao}</p>}
