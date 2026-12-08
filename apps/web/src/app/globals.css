@@ -17,6 +17,42 @@
 }
 
 /*
+ * COMPRA RÁPIDA pela LARGURA DO PRÓPRIO CONTÊINER (`main[data-compra-rapida]`), não da janela: dentro da
+ * conversa a área é bem mais estreita que a tela (ex.: 390 px ao lado da lista num tablet de 768 px) e os
+ * breakpoints de janela montavam ali a grade de tablet — botões cortados. Na página do balcão o contêiner
+ * ocupa a tela toda, então vale o mesmo que `sm:`/`md:`/`lg:`/`painel:`/`painel-largo:` valiam.
+ */
+@custom-variant cr-sm {
+  @container compra-rapida (min-width: 40rem) {
+    @slot;
+  }
+}
+@custom-variant cr-md {
+  @container compra-rapida (min-width: 48rem) {
+    @slot;
+  }
+}
+@custom-variant cr-lg {
+  @container compra-rapida (min-width: 64rem) {
+    @slot;
+  }
+}
+@custom-variant cr-painel {
+  @media (orientation: landscape) {
+    @container compra-rapida (min-width: 64rem) {
+      @slot;
+    }
+  }
+}
+@custom-variant cr-painel-largo {
+  @media (orientation: landscape) {
+    @container compra-rapida (min-width: 80rem) {
+      @slot;
+    }
+  }
+}
+
+/*
  * Estilos do Leaflet carregados UMA vez, globalmente. Sem eles o mapa aparece CINZA (os tiles até
  * carregam, mas ficam sem posicionamento). Ficam aqui — e não dentro dos componentes — para valer em
  * qualquer tela com mapa e para os testes de componente (Node) não precisarem interpretar CSS.

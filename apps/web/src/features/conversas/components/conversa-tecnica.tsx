@@ -70,6 +70,8 @@ import {
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
 import { PaginaCompraRapida } from "@/features/compra-rapida/components/pagina-compra-rapida";
 import { useCompraRapidaPublica } from "@/features/compra-rapida/hooks/use-compra-rapida-publica";
+import { situacaoDoHorario } from "@/features/compra-rapida/lib/horario-do-balcao";
+import { definirNavegacaoNaConversa } from "../lib/navegacao-na-conversa";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
 import { TEXTO_CONTA_PARA_CONFIRMAR, TEXTO_CONTA_PARA_ENDERECO } from "@/features/carrinho/lib/carrinho-do-visitante";
 import { ContratarServico } from "@/features/agendar/components/contratar-servico";
@@ -334,6 +336,12 @@ export function ConversaTecnica({
     setCatalogoEscolhido(aberto);
   };
   const vendoCompraRapida = catalogoAberto && compraRapida !== null;
+  // Modelo 1: a barra inferior do Jaaa fica à vista no celular, no cardápio E na conversa desta empresa.
+  const comNavegacao = compraRapida !== null;
+  useEffect(() => {
+    definirNavegacaoNaConversa(comNavegacao);
+    return () => definirNavegacaoNaConversa(false);
+  }, [comNavegacao]);
   /*
    * O som de mensagem (no app inteiro) precisa saber qual conversa está NA TELA. Com o cardápio no
    * lugar das mensagens a pessoa não as está vendo: a conversa deixa de contar, e a mensagem toca.
@@ -1120,6 +1128,8 @@ export function ConversaTecnica({
           aoAbrirPerfil={() => setPerfilAberto(true)}
           inicio={inicioCabecalho}
           bloqueada={bloqueada}
+          priorizarNome={comNavegacao}
+          {...(vendoCompraRapida && !contratando ? { situacaoComercial: situacaoDoHorario(compraRapida.funcionamento) } : {})}
           // Agendando: o MESMO cabeçalho vira o do agendamento (segmento + "Conversar"), sem uma segunda barra.
           {...(contratando ? { subtitulo: recursos.segmento ? NOME_SEGMENTO[recursos.segmento] : outro.tipo === "empresarial" ? "Empresa" : "Profissional" } : {})}
           acoes={
@@ -1396,7 +1406,7 @@ export function ConversaTecnica({
           {contratando && (temAgenda || temEquipe) ? (
             <ContratarServico prestador={outro} aoVoltar={() => setContratando(false)} />
           ) : vendoCompraRapida ? (
-            <div data-compra-rapida-na-conversa className="painel-entrando min-h-0 flex-1 overflow-y-auto">
+            <div data-compra-rapida-na-conversa className="painel-entrando flex min-h-0 flex-1 flex-col overflow-hidden">
               <PaginaCompraRapida key={compraRapida.empresa.identidadeId} inicial={compraRapida} integrado />
             </div>
           ) : catalogoAberto && outraEhLoja ? (
@@ -1560,7 +1570,8 @@ export function ConversaTecnica({
           // Durante o agendamento o campo de mensagens sai de cena (volta ao retornar à conversa).
           className={`col-start-1 row-start-3 min-w-0 px-2 pt-1 sm:px-4 xl:row-start-2 ${contratando || vendoCompraRapida ? "hidden" : `xl:block ${painelPedidoOcupado ? "hidden" : "block"}`}`}
           style={{
-            paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
+            // Com a barra inferior do Jaaa embaixo, a área segura já é dela.
+            paddingBottom: comNavegacao ? "0.5rem" : "max(0.5rem, env(safe-area-inset-bottom))",
           }}
         >
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-1.5">

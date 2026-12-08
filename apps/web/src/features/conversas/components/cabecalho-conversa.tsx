@@ -27,7 +27,16 @@ export function CabecalhoConversa({
   inicio,
   bloqueada = false,
   subtitulo,
+  situacaoComercial,
+  priorizarNome = false,
 }: {
+  // Conversa com Compra Rápida (Modelo 1): no celular estreito o selo "Empresa" cede o espaço ao nome.
+  priorizarNome?: boolean;
+  /*
+   * Cardápio da Compra Rápida à vista: a linha mostra o FUNCIONAMENTO comercial ("Aberto até 14h",
+   * "Fechado agora"), não a presença de quem atende — são coisas diferentes. Na conversa, presença.
+   */
+  situacaoComercial?: { aberto: boolean; texto: string } | undefined;
   // Uma linha fixa no lugar da atividade (ex.: o segmento da empresa durante o agendamento).
   subtitulo?: string | undefined;
   // Tocar no nome ou na foto abre o perfil daquela identidade. Ausente = cabeçalho só informativo.
@@ -62,10 +71,11 @@ export function CabecalhoConversa({
        * próprio daqui destacava esta barra como se fosse de outro sistema. Quem separa a barra do
        * papel de parede da conversa é a borda de baixo, não um tom diferente.
        */
-      className="grid min-h-[4.5rem] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-borda bg-superficie px-3 py-2 md:px-5"
+      className="grid min-h-[4.5rem] shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 border-b border-borda bg-superficie px-2 py-2 min-[380px]:gap-3 min-[380px]:px-3 md:px-5"
       style={{ paddingTop: "max(0.5rem, env(safe-area-inset-top))" }}
     >
-      <div className="flex min-w-0 items-center gap-3">
+      {/* Espaços menores no celular estreito: cada pixel vai para o nome. */}
+      <div className="flex min-w-0 items-center gap-1.5 min-[380px]:gap-3">
         {aoVoltar && (
           <button
             type="button"
@@ -98,15 +108,17 @@ export function CabecalhoConversa({
         </span>
 
         <div className="flex min-w-0 flex-col">
-          <h2 className="flex items-center gap-2 truncate">
-            <span className="fonte-display truncate text-sm font-bold sm:text-base">
+          {/* O nome tem prioridade: até duas linhas antes de cortar (em tela estreita "R…" não identifica ninguém). */}
+          <h2 className="flex min-w-0 items-center gap-2">
+            <span className="fonte-display line-clamp-2 text-sm font-bold leading-tight [overflow-wrap:anywhere] sm:text-base">
               {outraIdentidade.nomeExibicao}
             </span>
             {bloqueada && <SimboloBloqueio />}
             {selo && (
               <span
                 data-tipo-participante={selo.tipo}
-                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${selo.tipo === "oficial" ? "bg-marca-suave text-marca" : "bg-ouro/20 text-aviso"}`}
+                // Com o funcionamento na linha de baixo, "Empresa" é redundante: sai no celular estreito para dar espaço ao nome.
+                className={`${(situacaoComercial || priorizarNome) && selo.tipo !== "oficial" ? "hidden sm:inline-block" : ""} shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${selo.tipo === "oficial" ? "bg-marca-suave text-marca" : "bg-ouro/20 text-aviso"}`}
               >
                 {selo.texto}
               </span>
@@ -116,6 +128,12 @@ export function CabecalhoConversa({
             Atividade em uma linha com a bolinha da referência. Quando a presença não é conhecida
             (privacidade), nada é afirmado: aparece só o @usuario, sem bolinha.
           */}
+          {situacaoComercial ? (
+            <p data-situacao-comercial={situacaoComercial.aberto ? "aberta" : "fechada"} className={`flex min-h-4 items-start gap-1.5 text-xs font-medium leading-tight ${situacaoComercial.aberto ? "text-marca" : "text-aviso"}`}>
+              <span aria-hidden className={`mt-[0.3rem] h-1.5 w-1.5 shrink-0 rounded-full ${situacaoComercial.aberto ? "bg-marca" : "bg-aviso"}`} />
+              {situacaoComercial.texto}
+            </p>
+          ) : (
           <p
             data-atividade={
               subtitulo ? "subtitulo" : digitando ? "digitando" : (presenca ?? "desconhecida")
@@ -139,17 +157,18 @@ export function CabecalhoConversa({
                   : "Off-line"
                 : `@${outraIdentidade.nomeUsuario}`}
           </p>
+          )}
         </div>
         </Identificacao>
       </div>
 
-      {acoes && <div className="flex shrink-0 items-center gap-1">{acoes}</div>}
+      {acoes && <div className="flex shrink-0 items-center min-[380px]:gap-1">{acoes}</div>}
     </header>
   );
 }
 
 function Identificacao({ aoAbrirPerfil, nome, children }: { aoAbrirPerfil: (() => void) | undefined; nome: string; children: ReactNode }) {
-  const classes = "flex min-w-0 items-center gap-3";
+  const classes = "flex min-w-0 items-center gap-2 min-[380px]:gap-3";
   if (!aoAbrirPerfil) return <div className={classes}>{children}</div>;
   return (
     /*

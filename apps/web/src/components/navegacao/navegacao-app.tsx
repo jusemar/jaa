@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Folha } from "@/components/ui/folha";
 import { IconeConversa, IconeMenu } from "@/components/ui/icones";
 import { rotuloTotalNaoLidas } from "@/features/conversas/lib/nao-lidas-globais";
@@ -111,6 +111,20 @@ export function NavegacaoApp({
 }) {
   const barra = dividirBarraInferior(areas);
   const [maisAberto, setMaisAberto] = useState(false);
+  /*
+   * Altura REAL da barra inferior (com a área segura) em `--altura-navegacao-inferior`: quem precisa terminar
+   * acima dela (conversa com Compra Rápida) usa a medida, sem número mágico. Escondida = 0.
+   */
+  const barraInferior = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const elemento = barraInferior.current;
+    if (!elemento) return;
+    const medir = () => document.documentElement.style.setProperty("--altura-navegacao-inferior", `${elemento.offsetHeight}px`);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(elemento);
+    return () => observador.disconnect();
+  }, []);
   return (
     <>
       {/* Desktop: coluna de ícones. Some no celular, onde a barra de baixo assume. */}
@@ -127,6 +141,7 @@ export function NavegacaoApp({
 
       {/* Celular: barra inferior, no alcance do polegar e acima da barra de gestos. */}
       <nav
+        ref={barraInferior}
         aria-label="Navegação principal"
         className={`fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie md:hidden ${ocultarNoCelular ? "hidden" : "flex"}`}
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}

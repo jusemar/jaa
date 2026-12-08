@@ -109,10 +109,13 @@ export function FileiraRolavel({ rotulo, className, children, ...dados }: { rotu
         onClickCapture={aoClicar}
         onKeyDown={aoTeclar}
         onDragStart={(evento) => evento.preventDefault()}
-        className={`${className} ${arrastando ? "cursor-grabbing select-none [scroll-snap-type:none]" : estado.transborda ? "select-none md:cursor-grab" : ""}`}
+        className={`${className} ${arrastando ? "cursor-grabbing select-none [scroll-snap-type:none]" : estado.transborda ? "select-none cr-md:cursor-grab" : ""}`}
       >
         {children}
       </ul>
+      {/* Esmaecido na borda onde ainda há produtos: sinal de "tem mais" mesmo antes de ver a seta. */}
+      {estado.podeVoltar && <div aria-hidden className="pointer-events-none absolute inset-y-0 left-0 z-[5] w-8 bg-gradient-to-r from-fundo to-transparent" />}
+      {estado.podeAvancar && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-[5] w-8 bg-gradient-to-l from-fundo to-transparent" />}
       {estado.podeVoltar && <SetaDaFileira sentido={-1} rotulo={rotulo} aoTocar={() => rolar(-1)} />}
       {estado.podeAvancar && <SetaDaFileira sentido={1} rotulo={rotulo} aoTocar={() => rolar(1)} />}
       {estado.transborda && (

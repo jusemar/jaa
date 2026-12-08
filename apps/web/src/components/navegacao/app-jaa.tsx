@@ -1,5 +1,6 @@
 "use client";
 
+import { useNavegacaoNaConversa } from "@/features/conversas/lib/navegacao-na-conversa";
 import { capacidadesDaEmpresaOperavel, segmentoDaEmpresaOperavel, type CapacidadeConta, type ContaAtual } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MensageiroTecnico } from "@/features/conversas/components/mensageiro-tecnico";
@@ -154,6 +155,7 @@ export function AppJaa({
   }
   const [areaPedida, setAreaPedida] = useState<string | null>(null);
   const [conversaAberta, setConversaAberta] = useState(false);
+  const navegacaoNaConversa = useNavegacaoNaConversa();
 
   // Chegando por um Link do Jaa, a área é Conversas — qualquer que seja o # que veio no endereço.
   // (Antes da leitura abaixo: ela já encontra o endereço certo.)
@@ -348,7 +350,7 @@ export function AppJaa({
           areas={areas}
           areaAtiva={areaAtiva}
           aoAbrir={abrirPelaNavegacao}
-          ocultarNoCelular={ehConversas && conversaAberta}
+          ocultarNoCelular={ehConversas && conversaAberta && !navegacaoNaConversa}
           naoLidasConversas={naoLidasConversas}
           pedidosAguardando={pedidosAguardando}
           rodape={
@@ -370,7 +372,8 @@ export function AppJaa({
           }
         />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* Conversa com Compra Rápida e barra inferior à vista: o conteúdo termina ACIMA dela (altura medida pela própria barra). */}
+        <main className={`flex min-h-0 min-w-0 flex-1 flex-col ${ehConversas && conversaAberta && navegacaoNaConversa ? "pb-[var(--altura-navegacao-inferior,0px)] md:pb-0" : ""}`}>
           {/* Celular: a marca e a identidade atuante no topo. Some quando a conversa toma a tela. */}
           <div
             className={`shrink-0 items-center gap-2.5 border-b border-borda bg-superficie px-4 py-3 md:hidden ${ehConversas && conversaAberta ? "hidden" : "flex"}`}
