@@ -71,7 +71,7 @@ import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-em
 import { PaginaCompraRapida } from "@/features/compra-rapida/components/pagina-compra-rapida";
 import { useCompraRapidaPublica } from "@/features/compra-rapida/hooks/use-compra-rapida-publica";
 import { situacaoDoHorario } from "@/features/compra-rapida/lib/horario-do-balcao";
-import { definirNavegacaoNaConversa } from "../lib/navegacao-na-conversa";
+import { esquecerContextoComercial, registrarConversaComercial, saiuDaConversaComercial, useContextoComercial } from "../lib/navegacao-na-conversa";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
 import { TEXTO_CONTA_PARA_CONFIRMAR, TEXTO_CONTA_PARA_ENDERECO } from "@/features/carrinho/lib/carrinho-do-visitante";
 import { ContratarServico } from "@/features/agendar/components/contratar-servico";
@@ -338,10 +338,20 @@ export function ConversaTecnica({
   const vendoCompraRapida = catalogoAberto && compraRapida !== null;
   // Modelo 1: a barra inferior do Jaaa fica à vista no celular, no cardápio E na conversa desta empresa.
   const comNavegacao = compraRapida !== null;
+  const outraId = conversa.outraIdentidade.identidadeId;
+  const outraUsuario = conversa.outraIdentidade.nomeUsuario;
+  // Conversa com OUTRA identidade que não a empresa lembrada: o item "Cardápio" da barra some até haver Compra Rápida aqui.
   useEffect(() => {
-    definirNavegacaoNaConversa(comNavegacao);
-    return () => definirNavegacaoNaConversa(false);
-  }, [comNavegacao]);
+    if (!outraEhEmpresa) esquecerContextoComercial();
+  }, [outraId, outraEhEmpresa]);
+  useEffect(() => {
+    if (!comNavegacao) return;
+    registrarConversaComercial({ identidadeId: outraId, nomeUsuario: outraUsuario }, vendoCompraRapida);
+  }, [comNavegacao, outraId, outraUsuario, vendoCompraRapida]);
+  useEffect(() => {
+    if (!comNavegacao) return;
+    return () => saiuDaConversaComercial();
+  }, [comNavegacao, outraId]);
   /*
    * O som de mensagem (no app inteiro) precisa saber qual conversa está NA TELA. Com o cardápio no
    * lugar das mensagens a pessoa não as está vendo: a conversa deixa de contar, e a mensagem toca.
@@ -352,6 +362,23 @@ export function ConversaTecnica({
    * só — sem a pergunta "com a empresa ou com a equipe" e sem painéis em sequência.
    */
   const [contratando, setContratando] = useState(false);
+  // Toque em "Cardápio" na barra inferior com esta conversa aberta: mostra o cardápio (mesmo estado do ícone do cabeçalho).
+  const { pedidos: pedidosDeCardapio, pedidosLista } = useContextoComercial();
+  const [listasAtendidas, setListasAtendidas] = useState(pedidosLista);
+  if (pedidosLista !== listasAtendidas) {
+    setListasAtendidas(pedidosLista);
+    // Conversas/Contatos na barra: no celular a conversa sai e a lista aparece (o mesmo "voltar" do cabeçalho).
+    if (comNavegacao && aoVoltar) queueMicrotask(aoVoltar);
+  }
+  const [pedidosAtendidos, setPedidosAtendidos] = useState(pedidosDeCardapio);
+  if (pedidosDeCardapio !== pedidosAtendidos) {
+    setPedidosAtendidos(pedidosDeCardapio);
+    if (comNavegacao) {
+      setContratando(false);
+      setEscolheuVista(true);
+      setCatalogoEscolhido(true);
+    }
+  }
   const mensagensAVista = !catalogoAberto && !contratando;
   useEffect(() => {
     definirConversaAberta(mensagensAVista ? conversa.id : null);

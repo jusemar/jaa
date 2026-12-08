@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Folha } from "@/components/ui/folha";
-import { IconeConversa, IconeMenu } from "@/components/ui/icones";
+import { IconeConversa, IconeLoja, IconeMenu } from "@/components/ui/icones";
 import { rotuloTotalNaoLidas } from "@/features/conversas/lib/nao-lidas-globais";
-import { dividirBarraInferior, type AreaApp } from "./areas";
+import { dividirBarraInferior, MAXIMO_ITENS_BARRA, type AreaApp } from "./areas";
+
+// Item "Cardápio" da barra inferior (Modelo 1): volta à Compra Rápida da empresa em contexto.
+const AREA_CARDAPIO: AreaApp = { id: "cardapio", rotulo: "Cardápio", Icone: IconeLoja, descricao: "Cardápio do estabelecimento" };
 
 /*
  * NAVEGAÇÃO — coluna estreita no desktop, barra inferior no celular.
@@ -96,7 +99,13 @@ export function NavegacaoApp({
   ocultarNoCelular = false,
   naoLidasConversas = 0,
   pedidosAguardando = 0,
+  cardapio = null,
 }: {
+  /*
+   * Contexto comercial (conversa com empresa de Compra Rápida): "Cardápio" entra na barra do celular, depois de
+   * Contatos. Ausente para quem não está numa Compra Rápida — a barra fica como sempre.
+   */
+  cardapio?: { ativo: boolean; aoAbrir: () => void } | null;
   areas: AreaApp[];
   areaAtiva: string;
   aoAbrir: (id: string) => void;
@@ -109,7 +118,12 @@ export function NavegacaoApp({
   // Pedidos recebidos aguardando a empresa: indicador no item Pedidos (pedido não é conversa).
   pedidosAguardando?: number;
 }) {
-  const barra = dividirBarraInferior(areas);
+  // Com "Cardápio", a barra continua com no máximo 5 posições: ele ocupa uma, o resto se divide como sempre.
+  const barraBase = dividirBarraInferior(areas, cardapio ? MAXIMO_ITENS_BARRA - 1 : MAXIMO_ITENS_BARRA);
+  const posicaoCardapio = Math.max(barraBase.visiveis.findIndex((area) => area.id === "contatos"), barraBase.visiveis.findIndex((area) => area.id === "conversas")) + 1;
+  const barra = cardapio ? { ...barraBase, visiveis: [...barraBase.visiveis.slice(0, posicaoCardapio), AREA_CARDAPIO, ...barraBase.visiveis.slice(posicaoCardapio)] } : barraBase;
+  const abrirDaBarra = (id: string) => (id === AREA_CARDAPIO.id && cardapio ? cardapio.aoAbrir() : aoAbrir(id));
+  const ativaNaBarra = (id: string) => (cardapio?.ativo ? id === AREA_CARDAPIO.id : id === areaAtiva);
   const [maisAberto, setMaisAberto] = useState(false);
   /*
    * Altura REAL da barra inferior (com a área segura) em `--altura-navegacao-inferior`: quem precisa terminar
@@ -147,7 +161,7 @@ export function NavegacaoApp({
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         {barra.visiveis.map((area) => (
-          <Item key={area.id} area={area} ativa={area.id === areaAtiva} aoAbrir={aoAbrir} compacto naoLidas={area.id === "conversas" ? naoLidasConversas : 0} pedidosAguardando={area.id === "pedidos" ? pedidosAguardando : 0} />
+          <Item key={area.id} area={area} ativa={ativaNaBarra(area.id)} aoAbrir={abrirDaBarra} compacto naoLidas={area.id === "conversas" ? naoLidasConversas : 0} pedidosAguardando={area.id === "pedidos" ? pedidosAguardando : 0} />
         ))}
         {barra.excedentes.length > 0 && (
           <Item area={AREA_MAIS} ativa={barra.excedentes.some((area) => area.id === areaAtiva)} aoAbrir={() => setMaisAberto(true)} compacto />

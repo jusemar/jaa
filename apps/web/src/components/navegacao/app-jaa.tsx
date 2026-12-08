@@ -1,6 +1,6 @@
 "use client";
 
-import { useNavegacaoNaConversa } from "@/features/conversas/lib/navegacao-na-conversa";
+import { esquecerContextoComercial, pedirCardapio, pedirLista, useContextoComercial } from "@/features/conversas/lib/navegacao-na-conversa";
 import { capacidadesDaEmpresaOperavel, segmentoDaEmpresaOperavel, type CapacidadeConta, type ContaAtual } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MensageiroTecnico } from "@/features/conversas/components/mensageiro-tecnico";
@@ -155,7 +155,8 @@ export function AppJaa({
   }
   const [areaPedida, setAreaPedida] = useState<string | null>(null);
   const [conversaAberta, setConversaAberta] = useState(false);
-  const navegacaoNaConversa = useNavegacaoNaConversa();
+  const contextoComercial = useContextoComercial();
+  const navegacaoNaConversa = contextoComercial.naTela;
 
   // Chegando por um Link do Jaa, a área é Conversas — qualquer que seja o # que veio no endereço.
   // (Antes da leitura abaixo: ela já encontra o endereço certo.)
@@ -233,6 +234,8 @@ export function AppJaa({
     // Uma tela com alteração não salva pergunta antes de trocar de área.
     sairComProtecao(() => {
       if (areaComPainelLateral(id)) preferenciaPainel.definir(false);
+      // Conversa com Compra Rápida na tela (barra à vista): Conversas/Contatos mostram a lista.
+      if (areaComPainelLateral(id) && contextoComercial.naTela) pedirLista();
       abrir(id);
     });
   }
@@ -268,6 +271,28 @@ export function AppJaa({
     abrir("conversas");
   }
   const conversaAtendida = useCallback(() => setConversaSolicitada(null), []);
+  /*
+   * "Cardápio" na barra inferior: volta à Compra Rápida da empresa em contexto. Conversa dela ainda aberta
+   * (Conversas ou Contatos) → só pede o cardápio; fora dela (Perfil, lista) → reabre a MESMA conversa direta
+   * (o servidor devolve a existente) já no cardápio. A seleção de produtos está guardada por empresa.
+   */
+  function abrirCardapioComercial() {
+    const empresa = contextoComercial.empresa;
+    if (!empresa) return;
+    sairComProtecao(() => {
+      if (contextoComercial.naTela) pedirCardapio();
+      else {
+        setRascunhoDaSolicitada(null);
+        setCardapioDaSolicitada(true);
+        setConversaSolicitada(empresa.nomeUsuario);
+      }
+      abrir("conversas");
+    });
+  }
+  // Outra identidade atuante: outro contexto, nada da empresa anterior.
+  useEffect(() => {
+    esquecerContextoComercial();
+  }, [identidadeAtualId]);
   // "Falar com o Suporte" (Ajuda, Perfil profissional): o servidor diz quem é; a conversa é a de sempre.
   useEffect(
     () =>
@@ -351,6 +376,7 @@ export function AppJaa({
           areaAtiva={areaAtiva}
           aoAbrir={abrirPelaNavegacao}
           ocultarNoCelular={ehConversas && conversaAberta && !navegacaoNaConversa}
+          cardapio={contextoComercial.empresa ? { ativo: ehConversas && contextoComercial.naTela && contextoComercial.vendoCardapio, aoAbrir: abrirCardapioComercial } : null}
           naoLidasConversas={naoLidasConversas}
           pedidosAguardando={pedidosAguardando}
           rodape={
