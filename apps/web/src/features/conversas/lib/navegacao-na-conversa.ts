@@ -21,9 +21,10 @@ export interface ContextoComercial {
   vendoCardapio: boolean;
   pedidos: number;
   pedidosLista: number;
+  pedidosConversa: number;
 }
 
-let estado: ContextoComercial = { naTela: false, empresa: null, vendoCardapio: false, pedidos: 0, pedidosLista: 0 };
+let estado: ContextoComercial = { naTela: false, empresa: null, vendoCardapio: false, pedidos: 0, pedidosLista: 0, pedidosConversa: 0 };
 const ouvintes = new Set<() => void>();
 
 function atualizar(parcial: Partial<ContextoComercial>): void {
@@ -33,6 +34,7 @@ function atualizar(parcial: Partial<ContextoComercial>): void {
     proximo.vendoCardapio === estado.vendoCardapio &&
     proximo.pedidos === estado.pedidos &&
     proximo.pedidosLista === estado.pedidosLista &&
+    proximo.pedidosConversa === estado.pedidosConversa &&
     proximo.empresa?.identidadeId === estado.empresa?.identidadeId &&
     proximo.empresa?.nomeUsuario === estado.empresa?.nomeUsuario
   ) {
@@ -63,6 +65,11 @@ export function pedirCardapio(): void {
 
 export function pedirLista(): void {
   atualizar({ pedidosLista: estado.pedidosLista + 1 });
+}
+
+// "Conversas" na barra com o cardápio à vista: a conversa com a empresa atual (não a lista).
+export function pedirConversa(): void {
+  atualizar({ pedidosConversa: estado.pedidosConversa + 1 });
 }
 
 export function useContextoComercial(): ContextoComercial {

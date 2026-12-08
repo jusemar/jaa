@@ -161,7 +161,10 @@ function BotaoCabecalho({
   dados,
   aoClicar,
   children,
+  soComColuna = false,
 }: {
+  // Só onde não há barra inferior (do `md` em diante): no celular a barra já faz a alternância.
+  soComColuna?: boolean;
   ativo: boolean;
   expandido?: boolean;
   titulo: string;
@@ -181,7 +184,7 @@ function BotaoCabecalho({
       {...(expandido === undefined
         ? { "aria-pressed": ativo }
         : { "aria-expanded": expandido })}
-      className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-jaa-compacto border transition-colors sm:h-9 sm:w-9 ${
+      className={`relative ${soComColuna ? "hidden md:grid" : "grid"} h-11 w-11 shrink-0 place-items-center rounded-jaa-compacto border transition-colors sm:h-9 sm:w-9 ${
         ativo
           ? "border-selecionado-borda bg-selecionado-fundo text-marca"
           : "border-transparent text-conteudo-suave hover:bg-realce hover:text-conteudo"
@@ -363,7 +366,13 @@ export function ConversaTecnica({
    */
   const [contratando, setContratando] = useState(false);
   // Toque em "Cardápio" na barra inferior com esta conversa aberta: mostra o cardápio (mesmo estado do ícone do cabeçalho).
-  const { pedidos: pedidosDeCardapio, pedidosLista } = useContextoComercial();
+  const { pedidos: pedidosDeCardapio, pedidosLista, pedidosConversa } = useContextoComercial();
+  const [conversasAtendidas, setConversasAtendidas] = useState(pedidosConversa);
+  if (pedidosConversa !== conversasAtendidas) {
+    setConversasAtendidas(pedidosConversa);
+    // "Conversas" na barra com o cardápio à vista: mostra a conversa com esta empresa.
+    if (comNavegacao) setCatalogoAberto(false);
+  }
   const [listasAtendidas, setListasAtendidas] = useState(pedidosLista);
   if (pedidosLista !== listasAtendidas) {
     setListasAtendidas(pedidosLista);
@@ -1236,6 +1245,8 @@ export function ConversaTecnica({
                   ativo={!catalogoAberto}
                   titulo={catalogoAberto ? "Voltar à conversa" : ehCardapio ? "Ver cardápio" : "Ver produtos"}
                   dados={{ "data-abrir-catalogo": recursos.apresentacao }}
+                  // Modelo 1: com a barra inferior (Conversas/Cardápio) à vista, o ícone do cabeçalho seria duplicado.
+                  soComColuna={comNavegacao}
                   aoClicar={() => {
                     setContratando(false);
                     setCatalogoAberto(!catalogoAberto);

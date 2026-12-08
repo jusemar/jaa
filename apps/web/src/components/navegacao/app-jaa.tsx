@@ -1,6 +1,6 @@
 "use client";
 
-import { esquecerContextoComercial, pedirCardapio, pedirLista, useContextoComercial } from "@/features/conversas/lib/navegacao-na-conversa";
+import { esquecerContextoComercial, pedirCardapio, pedirConversa, pedirLista, useContextoComercial } from "@/features/conversas/lib/navegacao-na-conversa";
 import { capacidadesDaEmpresaOperavel, segmentoDaEmpresaOperavel, type CapacidadeConta, type ContaAtual } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MensageiroTecnico } from "@/features/conversas/components/mensageiro-tecnico";
@@ -235,7 +235,8 @@ export function AppJaa({
     sairComProtecao(() => {
       if (areaComPainelLateral(id)) preferenciaPainel.definir(false);
       // Conversa com Compra Rápida na tela (barra à vista): Conversas/Contatos mostram a lista.
-      if (areaComPainelLateral(id) && contextoComercial.naTela) pedirLista();
+      if (id === "conversas" && contextoComercial.naTela && contextoComercial.vendoCardapio) pedirConversa();
+      else if (areaComPainelLateral(id) && contextoComercial.naTela) pedirLista();
       abrir(id);
     });
   }
