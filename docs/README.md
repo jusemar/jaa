@@ -51,6 +51,7 @@ O texto dos documentos foi mantido como estava; estas são as leituras válidas:
 7. **Mapas** — a seção 32 cita Leaflet + OSM na Web; os mapas de rota e o do acompanhamento do cliente já são Mapbox. Leaflet/OSM seguem nos mapas de ponto (endereço, base, zonas) sem token Mapbox.
 8. **Categorias de produto** — o "Estado atual" lista "categorias/variações/estoque" como proibidos, mas categorias de produto existem (filtro e tela de Categorias na Web e no Mobile). Continuam proibidos variações e estoque.
 9. **Comissão como capacidade** — "Tipos de empresa e capacidades" diz "Futuras (estoque, comissão) NÃO existem". Vale: comissão não é uma CAPACIDADE de empresa; o domínio de comissões/financeiro existe (Fase E) sem capacidade associada.
+10. **Pagamento dentro do Jaa** — o "Estado atual" e a seção 3 ("Pagamento na primeira versão: na entrega") proíbem pagamento dentro do Jaa. Vale: o Pix direto da Compra Rápida (0083) e a **Central de Pagamentos** aprovada em 2026-12-08 (`pagamentos.md`, documento criado depois da reorganização) são as exceções; fora deles, o pagamento continua na entrega.
 
 ## Migrations ainda não aplicadas em produção
 

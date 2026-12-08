@@ -6,9 +6,10 @@ Fonte de verdade arquitetural e operacional do Jaa. Em conflito com código anti
 
 Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, não um marketplace com chat anexado. Prioridade: confiabilidade da comunicação primeiro, evolução sem reescrita depois.
 
-- Implementados: Fase 1 (mensageria) e a Fase 2 até a Busca Unificada (lista em `docs/produto-e-roadmap.md`, "Estado atual").
-- **Compra Rápida** (0082): capacidade `compra_rapida` (nunca tipo de empresa), desligada por padrão; pedido `compra_rapida` na retirada, Pix direto (BR Code, 0083) confirmado à mão. **Fechada ao público até aprovação.**
-- **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, pagamento dentro do Jaa (fora o Pix direto da Compra Rápida, pagamento é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional, avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
+- Implementadas: Fase 1 (mensageria) e Fase 2 até a Busca Unificada (`docs/produto-e-roadmap.md`).
+- **Compra Rápida** (0082): capacidade `compra_rapida` (nunca tipo de empresa), desligada por padrão; retirada com Pix direto (BR Code, 0083) confirmado à mão.
+- **Central de Pagamentos** (`pagamentos.md`): provedores por adaptador num registro do servidor; só aparece provedor liberado; dinheiro direto ao recebedor, sem custódia/comissão/split.
+- **Continuam proibidos até início explícito**: variações/estoque, múltiplas imagens por produto, outro pagamento (fora da Central, é **na entrega**: dinheiro com troco ou cartão; nunca pedir/guardar dado de cartão), ETA do cliente, frete, loja pública funcional, avaliação de pedido, RBAC completo, "Encontrar" definitivo, Oportunidades, desenho de área do profissional no mapa, integração profissional ↔ entregadores, feed/posts, IA.
 - Uma etapa só é implementada quando explicitamente iniciada. Não criar código, tabelas ou abstrações "para o futuro".
 
 ## 2. Arquitetura
@@ -105,7 +106,7 @@ Além do já dito: domínio duplicado; arquitetura futura antecipada; microsserv
 
 ## 13. Documentação sob demanda (`docs/`)
 
-`produto-e-roadmap.md` · `engenharia.md` · `mobile-ambientes-e-distribuicao.md` · `api-realtime-banco.md` · `autenticacao.md` · `empresas-catalogo-pedidos.md` · `mensageria.md` · `logistica.md` · `profissionais-e-agenda.md` · `equipe-atendimentos-financeiro.md` · `busca-unificada.md` · `interfaces-web-e-mobile.md` · `midia-e-uploads.md`. Índice, mapa das seções e contradições: `docs/README.md`.
+produto-e-roadmap · engenharia · mobile-ambientes-e-distribuicao · api-realtime-banco · autenticacao · empresas-catalogo-pedidos · mensageria · logistica · profissionais-e-agenda · equipe-atendimentos-financeiro · busca-unificada · interfaces-web-e-mobile · midia-e-uploads · pagamentos. Índice, mapa e contradições: `docs/README.md`.
 
 ## 14. Atualização deste arquivo
 

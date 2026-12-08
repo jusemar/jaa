@@ -234,7 +234,7 @@ Não inventar decisão para os itens abaixo. Eles serão definidos quando necess
 - infraestrutura de filas;
 - Redis;
 - mecanismo de busca (decidido para toda a busca unificada: PostgreSQL com pg_trgm + unaccent, seção 14; motor externo só com nova decisão);
-- pagamentos online futuros (a primeira versão já está decidida: pagamento na entrega, sem pagamento dentro do Jaa; seção 3);
+- ~~pagamentos online futuros~~ — decidido em 2026-12-08: **Central de Pagamentos** multiprovedores (`pagamentos.md`), com o dinheiro direto na conta do recebedor, Pix direto preservado e o Mercado Pago como primeiro provedor externo, por etapas autorizadas; fora dela, o pagamento continua na entrega (seção 3);
 - biblioteca de styling mobile;
 - infraestrutura final de rastreamento;
 - estratégia de criptografia ponta a ponta, caso seja adotada;
