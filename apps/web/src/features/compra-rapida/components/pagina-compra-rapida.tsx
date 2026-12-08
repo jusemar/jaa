@@ -64,6 +64,36 @@ import { PedidoCompraRapidaTela } from "./pedido-compra-rapida";
 
 const PARAMETRO_PEDIDO = "pedido";
 
+/* Guardado na ABA (sessionStorage), por empresa: some ao fechar a aba; nada vai ao servidor. */
+const chaveDaSessao = (tipo: "selecao" | "pedido", identidadeEmpresaId: string) => `jaa:compra-rapida:${tipo}:${identidadeEmpresaId}`;
+
+function lerTextoGuardado(chave: string): string | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+
+function lerSelecaoGuardada(chave: string): Quantidades {
+  try {
+    const valor: unknown = JSON.parse(lerTextoGuardado(chave) ?? "{}");
+    if (!valor || typeof valor !== "object") return {};
+    return Object.fromEntries(Object.entries(valor).filter((par): par is [string, number] => Number.isInteger(par[1]) && (par[1] as number) > 0));
+  } catch {
+    return {};
+  }
+}
+
+function guardar(chave: string, valor: string | null) {
+  try {
+    if (valor === null) window.sessionStorage.removeItem(chave);
+    else window.sessionStorage.setItem(chave, valor);
+  } catch {
+    // Navegação privada sem armazenamento: só não guarda.
+  }
+}
+
 function lerPedidoDaUrl(): string | null {
   if (typeof window === "undefined") return null;
   return new URLSearchParams(window.location.search).get(PARAMETRO_PEDIDO);
@@ -77,15 +107,24 @@ function gravarPedidoNaUrl(pedidoId: string | null) {
   window.history.replaceState(window.history.state, "", url);
 }
 
-export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inicial: CompraRapidaPublica; autoatendimento?: boolean }) {
+/*
+ * `integrado`: a MESMA compra rápida dentro da conversa com a empresa (Modelo 1). Muda só a moldura: sem
+ * o cabeçalho próprio (o da conversa já mostra a empresa), rodapé preso ao fim da ÁREA (não da tela, para
+ * não cobrir a navegação do Jaaa) e seleção + pedido aberto guardados POR EMPRESA na aba do navegador —
+ * alternar para a conversa e voltar não perde nada, e uma empresa nunca vê a seleção de outra.
+ */
+export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado = false }: { inicial: CompraRapidaPublica; autoatendimento?: boolean; integrado?: boolean }) {
   const [dados, setDados] = useState(inicial);
-  const [quantidades, setQuantidades] = useState<Quantidades>({});
+  const chaveDaSelecao = integrado ? chaveDaSessao("selecao", inicial.empresa.identidadeId) : null;
+  const chaveDoPedido = integrado ? chaveDaSessao("pedido", inicial.empresa.identidadeId) : null;
+  const [quantidades, setQuantidades] = useState<Quantidades>(() => (chaveDaSelecao ? manterSoOferecidos(lerSelecaoGuardada(chaveDaSelecao), inicial.produtos) : {}));
+  const raiz = useRef<HTMLElement>(null);
   // Seção em destaque na barra de categorias (acompanha a rolagem; null = a primeira).
   const [secaoAtiva, setSecaoAtiva] = useState<string | null>(null);
   // Tablet deitado/desktop: só a coluna de produtos rola (é ela que a navegação por seção move).
   const colunaDeProdutos = useRef<HTMLElement>(null);
   // No tablet da loja o pedido NUNCA vem da URL: o próximo cliente não reabre o pedido do anterior.
-  const [pedidoAberto, setPedidoAberto] = useState<string | null>(() => (autoatendimento ? null : lerPedidoDaUrl()));
+  const [pedidoAberto, setPedidoAberto] = useState<string | null>(() => (autoatendimento ? null : chaveDoPedido ? lerTextoGuardado(chaveDoPedido) : lerPedidoDaUrl()));
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [meusPedidos, setMeusPedidos] = useState<PedidoCompraRapida[]>([]);
@@ -102,6 +141,10 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
   const itens = itensSelecionados(quantidades, produtos);
   const alterar = (produtoId: string, delta: 1 | -1) => setQuantidades((atuais) => alterarQuantidade(atuais, produtoId, delta));
   const remover = (produtoId: string) => setQuantidades((atuais) => removerDaSelecao(atuais, produtoId));
+
+  useEffect(() => {
+    if (chaveDaSelecao) guardar(chaveDaSelecao, Object.keys(quantidades).length > 0 ? JSON.stringify(quantidades) : null);
+  }, [chaveDaSelecao, quantidades]);
 
   const carregarMeusPedidos = useCallback(async () => {
     const lista = await listarMeusPedidosCompraRapida(empresa.identidadeId);
@@ -121,9 +164,12 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
   }, [autoatendimento, carregarMeusPedidos]);
 
   function abrirPedido(pedidoId: string | null) {
-    if (!autoatendimento) gravarPedidoNaUrl(pedidoId);
+    // Na conversa o endereço é o do mensageiro: o pedido aberto fica guardado na aba, não na URL.
+    if (chaveDoPedido) guardar(chaveDoPedido, pedidoId);
+    else if (!autoatendimento) gravarPedidoNaUrl(pedidoId);
     setPedidoAberto(pedidoId);
-    window.scrollTo({ top: 0 });
+    if (integrado) raiz.current?.scrollIntoView({ block: "start" });
+    else window.scrollTo({ top: 0 });
   }
 
   // NOVO ATENDIMENTO (tablet): limpa a tela e a sessão do cliente que saiu. O pedido dele fica no servidor.
@@ -182,10 +228,15 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
   return (
     // Tablet deitado / desktop escolhendo: a tela tem a altura da janela, só a grade rola e o painel
     // "Seu pedido" ocupa a altura toda (total e "Pagar com Pix" sempre embaixo, à vista).
-    <main data-compra-rapida data-modo={autoatendimento ? "autoatendimento" : "balcao"} className={`tema-balcao min-h-dvh ${pedidoAberto ? "" : "painel:h-dvh painel:overflow-hidden"}`}>
+    <main
+      ref={raiz}
+      data-compra-rapida
+      data-modo={autoatendimento ? "autoatendimento" : integrado ? "conversa" : "balcao"}
+      className={`tema-balcao ${integrado ? "flex min-h-full flex-col" : "min-h-dvh"} ${pedidoAberto ? "" : integrado ? "painel:h-full painel:overflow-hidden" : "painel:h-dvh painel:overflow-hidden"}`}
+    >
       {/* Largura FLUIDA: ocupa a tela até um teto confortável (nada de coluna de celular num tablet). */}
-      <div className={`mx-auto flex w-full max-w-xl flex-col gap-3 px-4 pt-3 sm:max-w-none sm:px-5 md:px-6 lg:max-w-6xl painel:max-w-[1280px] painel:gap-4 painel:pt-4 ${pedidoAberto ? "" : "painel:h-full painel:pb-4"}`}>
-        <Cabecalho dados={dados} autoatendimento={autoatendimento} />
+      <div className={`mx-auto flex w-full max-w-xl flex-col gap-3 px-4 pt-3 sm:max-w-none sm:px-5 md:px-6 lg:max-w-6xl painel:max-w-[1280px] painel:gap-4 painel:pt-4 ${integrado ? "flex-1" : ""} ${pedidoAberto ? "" : "painel:h-full painel:pb-4"}`}>
+        {!integrado && <Cabecalho dados={dados} autoatendimento={autoatendimento} />}
 
         {pedidoAberto ? (
           <div className={`mx-auto w-full max-w-lg pt-1 md:max-w-2xl ${autoatendimento ? "painel:max-w-4xl" : ""}`}>
@@ -201,7 +252,7 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
           </div>
         ) : (
           <div className="flex flex-col gap-3 painel:grid painel:min-h-0 painel:flex-1 painel:grid-cols-[minmax(0,1fr)_minmax(300px,32%)] painel:gap-6">
-            <section ref={colunaDeProdutos} aria-label="Produtos" className="flex min-w-0 flex-col gap-5 pb-32 painel:h-full painel:overflow-y-auto painel:pb-6 painel:pr-1">
+            <section ref={colunaDeProdutos} aria-label="Produtos" className={`flex min-w-0 flex-col gap-5 ${integrado ? "pb-4" : "pb-32"} painel:h-full painel:overflow-y-auto painel:pb-6 painel:pr-1`}>
               {secoes.length > 1 && <BarraDeCategorias secoes={secoes} ativa={secaoAtiva ?? secoes[0]?.id ?? null} quantidades={quantidades} aoMudarAtiva={setSecaoAtiva} coluna={colunaDeProdutos} />}
               {secoes.map((secao) => (
                 <SecaoDaVitrine key={secao.id} secao={secao} hoje={hoje} quantidades={quantidades} aoAlterar={alterar} />
@@ -218,7 +269,7 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
       </div>
 
       {/* Celular e tablet em pé: total e pagamento presos ao pé da tela, sem cobrir os produtos. */}
-      {!pedidoAberto && <RodapePagamento {...resumo} aoAlterar={alterar} aoRemover={remover} />}
+      {!pedidoAberto && <RodapePagamento {...resumo} aoAlterar={alterar} aoRemover={remover} integrado={integrado} />}
 
       {autoatendimento && <ControleDeInatividade tela={atendimentoEmCurso({ itensEscolhidos: itens.length, pedidoAberto: pedidoAberto !== null })} aoRecomecar={recomecar} />}
     </main>
@@ -709,15 +760,16 @@ function BotaoPagar({ itens, aberta, enviando, aoPagar, grande = false, largo = 
  * Pé da tela (celular e tablet em pé): total e "Pagar com Pix" sempre à vista. Com algo escolhido, a
  * linha "Seu pedido" abre a lista para alterar ou remover itens sem procurar o produto na grade.
  */
-function RodapePagamento({ aoAlterar, aoRemover, ...resumo }: Resumo & AcoesDosItens) {
+function RodapePagamento({ aoAlterar, aoRemover, integrado = false, ...resumo }: Resumo & AcoesDosItens & { integrado?: boolean }) {
   const [aberto, setAberto] = useState(false);
   const quantidadeTotal = Object.values(resumo.quantidades).reduce((soma, quantidade) => soma + quantidade, 0);
   const expandido = aberto && resumo.itens > 0;
   return (
     <footer
       data-rodape-compra-rapida
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie/95 shadow-[0_-4px_12px_rgb(0_0_0/0.05)] backdrop-blur painel:hidden"
-      style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+      // Na conversa: preso ao fim da área (acima da navegação do Jaaa, que já cuida da área segura).
+      className={`${integrado ? "sticky" : "fixed inset-x-0"} bottom-0 z-20 border-t border-borda bg-superficie/95 shadow-[0_-4px_12px_rgb(0_0_0/0.05)] backdrop-blur painel:hidden`}
+      style={{ paddingBottom: integrado ? "0.5rem" : "max(0.5rem, env(safe-area-inset-bottom))" }}
     >
       <div className="mx-auto flex w-full max-w-xl flex-col gap-1 px-4 pt-1.5 sm:max-w-none sm:px-5 md:px-6 lg:max-w-6xl">
         {/* Linha 1: o pedido (abre a lista para alterar) ou, vazio, como funciona. */}

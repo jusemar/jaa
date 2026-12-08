@@ -68,6 +68,8 @@ import {
   rotuloAutorResposta,
 } from "../lib/respostas";
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
+import { PaginaCompraRapida } from "@/features/compra-rapida/components/pagina-compra-rapida";
+import { useCompraRapidaPublica } from "@/features/compra-rapida/hooks/use-compra-rapida-publica";
 import { useTemAgenda } from "@/features/agendar/hooks/use-tem-agenda";
 import { TEXTO_CONTA_PARA_CONFIRMAR, TEXTO_CONTA_PARA_ENDERECO } from "@/features/carrinho/lib/carrinho-do-visitante";
 import { ContratarServico } from "@/features/agendar/components/contratar-servico";
@@ -315,9 +317,23 @@ export function ConversaTecnica({
   const outraEhLoja = outraEhEmpresa && recursos.catalogo;
   const ehCardapio = recursos.apresentacao === "cardapio";
   // Catálogo (consulta de cliente) aberto dentro da conversa com uma empresa.
-  const [catalogoAberto, setCatalogoAberto] = useState(
+  const [catalogoEscolhido, setCatalogoEscolhido] = useState(
     conversa.abrirCardapio === true && conversa.outraIdentidade.tipo === "empresarial",
   );
+  /*
+   * COMPRA RÁPIDA NA CONVERSA (Modelo 1): empresa com a Compra Rápida aberta ao público abre DIRETO no cardápio
+   * dela (o mesmo da página do balcão), sem bloco intermediário. A troca cardápio ↔ conversa é só pelo ícone do
+   * cabeçalho; a seleção fica guardada por empresa, então alternar não perde nada.
+   */
+  const compraRapida = useCompraRapidaPublica(outraEhEmpresa ? conversa.outraIdentidade.identidadeId : null);
+  const [escolheuVista, setEscolheuVista] = useState(false);
+  // Até a pessoa tocar no ícone, a Compra Rápida disponível é a vista inicial.
+  const catalogoAberto = compraRapida !== null && !escolheuVista ? true : catalogoEscolhido;
+  const setCatalogoAberto = (aberto: boolean) => {
+    setEscolheuVista(true);
+    setCatalogoEscolhido(aberto);
+  };
+  const vendoCompraRapida = catalogoAberto && compraRapida !== null;
   /*
    * O som de mensagem (no app inteiro) precisa saber qual conversa está NA TELA. Com o cardápio no
    * lugar das mensagens a pessoa não as está vendo: a conversa deixa de contar, e a mensagem toca.
@@ -1170,7 +1186,7 @@ export function ConversaTecnica({
                 </div>
               </Folha>
             )}
-            {outraEhLoja && (
+            {(outraEhLoja || compraRapida) && (
               /*
                 CABEÇALHO SÓ COM ÍCONES: rótulo escrito virava três palavras competindo com o nome da
                 empresa em tela estreita. O significado vai em `aria-label` + `title` (dica ao passar o
@@ -1185,7 +1201,7 @@ export function ConversaTecnica({
                   dados={{ "data-abrir-catalogo": recursos.apresentacao }}
                   aoClicar={() => {
                     setContratando(false);
-                    setCatalogoAberto((aberto) => !aberto);
+                    setCatalogoAberto(!catalogoAberto);
                   }}
                 >
                   {catalogoAberto ? (
@@ -1379,6 +1395,10 @@ export function ConversaTecnica({
         >
           {contratando && (temAgenda || temEquipe) ? (
             <ContratarServico prestador={outro} aoVoltar={() => setContratando(false)} />
+          ) : vendoCompraRapida ? (
+            <div data-compra-rapida-na-conversa className="painel-entrando min-h-0 flex-1 overflow-y-auto">
+              <PaginaCompraRapida key={compraRapida.empresa.identidadeId} inicial={compraRapida} integrado />
+            </div>
           ) : catalogoAberto && outraEhLoja ? (
             <div className="painel-entrando min-h-0 flex-1 overflow-y-auto">
               <CatalogoDaEmpresa
@@ -1538,7 +1558,7 @@ export function ConversaTecnica({
         */}
         <div
           // Durante o agendamento o campo de mensagens sai de cena (volta ao retornar à conversa).
-          className={`col-start-1 row-start-3 min-w-0 px-2 pt-1 sm:px-4 xl:row-start-2 ${contratando ? "hidden" : `xl:block ${painelPedidoOcupado ? "hidden" : "block"}`}`}
+          className={`col-start-1 row-start-3 min-w-0 px-2 pt-1 sm:px-4 xl:row-start-2 ${contratando || vendoCompraRapida ? "hidden" : `xl:block ${painelPedidoOcupado ? "hidden" : "block"}`}`}
           style={{
             paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))",
           }}

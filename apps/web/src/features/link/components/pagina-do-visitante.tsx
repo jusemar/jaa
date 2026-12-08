@@ -4,6 +4,8 @@ import type { IdentidadePublica } from "@jaa/contratos";
 import type { ReactNode } from "react";
 import { Cartao } from "@/components/ui/primitivos";
 import { CatalogoDaEmpresa } from "@/features/catalogo/components/catalogo-da-empresa";
+import { PaginaCompraRapida } from "@/features/compra-rapida/components/pagina-compra-rapida";
+import { useCompraRapidaPublica } from "@/features/compra-rapida/hooks/use-compra-rapida-publica";
 import { ApresentacaoIdentidade } from "@/features/perfil/components/apresentacao-identidade";
 
 /*
@@ -21,6 +23,8 @@ import { ApresentacaoIdentidade } from "@/features/perfil/components/apresentaca
  */
 export function PaginaDoVisitante({ identidade, entrada, aoPedirEntrada }: { identidade: IdentidadePublica; entrada: ReactNode; aoPedirEntrada: () => void }) {
   const { temCardapio } = identidade;
+  // Compra Rápida aberta: o visitante já compra aqui, sem conta (como no balcão), sem bloco intermediário.
+  const compraRapida = useCompraRapidaPublica(identidade.tipo === "empresarial" ? identidade.identidadeId : null);
   return (
     <main data-pagina-do-visitante className="min-h-dvh bg-fundo" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
       <div
@@ -44,13 +48,17 @@ export function PaginaDoVisitante({ identidade, entrada, aoPedirEntrada }: { ide
         </div>
 
         {temCardapio && (
-          <Cartao className="min-w-0 scroll-mt-4 overflow-hidden lg:col-start-1 lg:row-start-2">
+          <Cartao className={`min-w-0 scroll-mt-4 lg:col-start-1 lg:row-start-2 ${compraRapida ? "" : "overflow-hidden"}`}>
             <div id="cardapio">
-              <CatalogoDaEmpresa
-                identidadeEmpresaId={identidade.identidadeId}
-                // Escolher um produto é o primeiro passo do pedido: exige conta.
-                aoAdicionarAoCarrinho={aoPedirEntrada}
-              />
+              {compraRapida ? (
+                <PaginaCompraRapida inicial={compraRapida} integrado />
+              ) : (
+                <CatalogoDaEmpresa
+                  identidadeEmpresaId={identidade.identidadeId}
+                  // Escolher um produto é o primeiro passo do pedido: exige conta.
+                  aoAdicionarAoCarrinho={aoPedirEntrada}
+                />
+              )}
             </div>
           </Cartao>
         )}

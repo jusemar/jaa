@@ -3,7 +3,6 @@
 import type { CatalogoPublico, GrupoOpcoesPublico, ProdutoPublico } from "@jaa/contratos";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
-import { AcessoCompraRapida } from "@/features/compra-rapida/components/acesso-compra-rapida";
 import { useFuncionamento } from "../hooks/use-funcionamento";
 import { obterCatalogo, obterProdutoDoCatalogo } from "../lib/api-catalogo";
 import { montarSecoes, produtoParaMontarNaSecao, secaoAtiva } from "../lib/cardapio";
@@ -195,10 +194,6 @@ export function CatalogoDaEmpresa({
     >
       {!catalogo && !erro && (
         <p className="rounded-jaa bg-superficie px-4 py-6 text-center text-sm text-conteudo-suave shadow-cartao">Carregando o cardápio…</p>
-      )}
-      {/* Montado uma vez por cardápio (só escondido no detalhe do produto): uma consulta, não uma por volta. */}
-      {catalogo && (
-        <AcessoCompraRapida identidadeEmpresaId={identidadeEmpresaId} nomeUsuario={catalogo.empresa.nomeUsuario} soCompraRapida={catalogo.modalidades.length === 0} oculto={aberto !== null} />
       )}
       {catalogo && !aberto && (
         <Cardapio
