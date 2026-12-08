@@ -17,7 +17,7 @@ import {
   type PeriodoPedidos,
   type SaidaEntrega,
 } from "@jaa/contratos";
-import { IconeCalendario, IconeSeta, IconeVoltar } from "@/components/ui/icones";
+import { IconeCalendario, IconeCheck, IconeSeta, IconeVoltar } from "@/components/ui/icones";
 import { formatarHorarioMensagem } from "@/features/conversas/lib/horarios";
 import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 import type { ResumoDaPagina } from "../lib/paginacao-pedidos";
@@ -147,17 +147,34 @@ export function FiltroDePeriodo({
   );
 }
 
+export type AcaoBalcao = "confirmar" | "concluir";
+
+/*
+ * Atalho do BALCÃO (Compra Rápida com retirada, ainda em Recebidos): aguardando pagamento → "Confirmar
+ * pagamento" (confirma e conclui numa operação); já pago e pendente → "Concluir". Pedido simulado (antiga
+ * demonstração) não tem atalho: continua só pelo detalhe, com o aviso de que não é venda.
+ */
+export function acaoBalcaoDoPedido(pedido: Pick<PedidoDaEmpresa, "origem" | "modalidade" | "status" | "pagamentoConfirmadoEm" | "simulado">): AcaoBalcao | null {
+  if (pedido.origem !== "compra_rapida" || pedido.modalidade !== "retirada" || pedido.status !== "recebido" || pedido.simulado) return null;
+  return pedido.pagamentoConfirmadoEm ? "concluir" : "confirmar";
+}
+
 export function ListaPedidosEmpresa({
   pedidos,
   saidas = [],
   vazio = "Nenhum pedido aqui.",
   aoAbrir,
+  aoConcluirNoBalcao,
+  ocupadoId = null,
 }: {
   pedidos: PedidoDaEmpresa[];
   saidas?: SaidaEntrega[];
   // O que dizer quando não há pedido (muda com o período e o filtro escolhidos).
   vazio?: string;
   aoAbrir: (pedido: PedidoDaEmpresa) => void;
+  // Compra Rápida no balcão: "Confirmar pagamento" (confirma e conclui) ou "Concluir" (já pago).
+  aoConcluirNoBalcao?: ((pedido: PedidoDaEmpresa, acao: AcaoBalcao) => void) | undefined;
+  ocupadoId?: string | null;
 }) {
   if (pedidos.length === 0)
     return <p data-lista-vazia className="text-sm text-conteudo-suave">{vazio}</p>;
@@ -175,6 +192,7 @@ export function ListaPedidosEmpresa({
         // Compra Rápida: número falado no balcão e a situação que importa (pagamento, depois retirada).
         const compraRapida = pedido.origem === "compra_rapida";
         const situacao = compraRapida ? situacaoCompraRapida(pedido) : null;
+        const acaoBalcao = aoConcluirNoBalcao ? acaoBalcaoDoPedido(pedido) : null;
         return (
           <li
             key={pedido.id}
@@ -221,14 +239,41 @@ export function ListaPedidosEmpresa({
                 />
               )}
             </div>
-            <button
-              type="button"
-              data-botao-abrir
-              onClick={() => aoAbrir(pedido)}
-              className="shrink-0 rounded-jaa border px-2 py-1 text-xs"
-            >
-              Abrir
-            </button>
+            <div className="flex shrink-0 flex-col items-stretch gap-1 sm:flex-row sm:items-center">
+              {acaoBalcao && aoConcluirNoBalcao && (
+                <button
+                  type="button"
+                  data-acao-balcao={acaoBalcao}
+                  disabled={ocupadoId === pedido.id}
+                  aria-busy={ocupadoId === pedido.id || undefined}
+                  onClick={() => aoConcluirNoBalcao(pedido, acaoBalcao)}
+                  title={acaoBalcao === "confirmar" ? "Use depois de ver o Pix na conta: confirma o pagamento e conclui o pedido" : "Pagamento já confirmado: conclui o pedido"}
+                  aria-label={acaoBalcao === "confirmar" ? `Confirmar pagamento e concluir o pedido ${formatarNumeroCompraRapida(pedido.numero)}` : `Concluir o pedido ${formatarNumeroCompraRapida(pedido.numero)}`}
+                  className="inline-flex items-center justify-center gap-1 rounded-jaa border border-marca bg-marca px-2 py-1 text-xs font-semibold text-marca-conteudo disabled:opacity-50"
+                >
+                  <IconeCheck className="h-3.5 w-3.5" />
+                  {ocupadoId === pedido.id ? (
+                    "Salvando…"
+                  ) : acaoBalcao === "confirmar" ? (
+                    <>
+                      {/* No celular, só "Confirmar" (o nome acessível e a dica dizem tudo); dali para cima, completo. */}
+                      <span className="sm:hidden">Confirmar</span>
+                      <span className="hidden sm:inline">Confirmar pagamento</span>
+                    </>
+                  ) : (
+                    "Concluir"
+                  )}
+                </button>
+              )}
+              <button
+                type="button"
+                data-botao-abrir
+                onClick={() => aoAbrir(pedido)}
+                className="rounded-jaa border px-2 py-1 text-xs"
+              >
+                Abrir
+              </button>
+            </div>
           </li>
         );
       })}

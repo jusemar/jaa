@@ -338,6 +338,76 @@ describe("compra como visitante", () => {
     const resposta = await ctx.api(dona, "POST", `/empresas/${pizzaria.id}/pedidos/${pedidoId}/confirmar-pagamento`);
     assert.equal(resposta.statusCode, 404, resposta.body);
   });
+
+  it("balcão: confirmar pagamento e concluir num toque — entregue, quem confirmou registrado, cliente avisado; repetir não muda nada", async () => {
+    const cliente = await criarVisitante();
+    const criado = await comprar(cliente, [{ produtoId: produto.carne, quantidade: 1 }]);
+    assert.equal(criado.statusCode, 201, criado.body);
+    const id = criado.json().id;
+    const socket = await ctx.conectar(cliente);
+    const recebidos = coletar<EventoPedidoStatusAtualizado>(socket, EVENTO_PEDIDO_STATUS_ATUALIZADO);
+
+    const concluido = await ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`);
+    assert.equal(concluido.statusCode, 200, concluido.body);
+    const corpo = concluido.json();
+    assert.equal(corpo.status, "entregue");
+    assert.ok(corpo.pagamentoConfirmadoEm);
+    assert.deepEqual(
+      corpo.historico.map((evento: { status: string }) => evento.status),
+      ["recebido", "entregue"],
+    );
+    const [auditoria] = await ctx.banco.select({ por: pedidos.pagamentoConfirmadoPorUsuarioId }).from(pedidos).where(eq(pedidos.id, id));
+    assert.ok(auditoria?.por, "quem confirmou fica registrado");
+    await aguardarAte(() => recebidos.some((evento) => evento.pedido.id === id && evento.pedido.status === "entregue" && evento.pedido.pagamentoConfirmadoEm));
+    const visto = pedidoCompraRapidaSchema.parse((await ctx.api(cliente, "GET", `/pedidos/compra-rapida/${id}`)).json());
+    assert.equal(visto.status, "entregue");
+
+    // Toque duplo ou outro operador: devolve como está, sem histórico novo nem outra confirmação.
+    const denovo = await ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`);
+    assert.equal(denovo.statusCode, 200, denovo.body);
+    assert.equal(denovo.json().pagamentoConfirmadoEm, corpo.pagamentoConfirmadoEm);
+    assert.equal(denovo.json().historico.length, 2);
+    const linha = (await listaDaEmpresa("&compraRapida=sim&filtro=entregues")).pedidos.find((item: { id: string }) => item.id === id);
+    assert.ok(linha, "vai para Entregues");
+    socket.disconnect();
+  });
+
+  it("toques simultâneos: um conclui, o outro recebe o pedido como ficou (uma confirmação, um histórico)", async () => {
+    const cliente = await criarVisitante();
+    const id = (await comprar(cliente, [{ produtoId: produto.queijo, quantidade: 1 }])).json().id;
+    const [a, b] = await Promise.all([
+      ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`),
+      ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`),
+    ]);
+    assert.deepEqual([a.statusCode, b.statusCode], [200, 200], `${a.body} ${b.body}`);
+    assert.equal(a.json().pagamentoConfirmadoEm, b.json().pagamentoConfirmadoEm);
+    assert.deepEqual(
+      b.json().historico.map((evento: { status: string }) => evento.status),
+      ["recebido", "entregue"],
+    );
+  });
+
+  it("já pago e ainda pendente: a mesma operação só conclui, sem trocar quem nem quando confirmou", async () => {
+    const cliente = await criarVisitante();
+    const id = (await comprar(cliente, [{ produtoId: produto.caldo, quantidade: 1 }])).json().id;
+    const quando = (await ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento`)).json().pagamentoConfirmadoEm;
+    const concluido = await ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`);
+    assert.equal(concluido.statusCode, 200, concluido.body);
+    assert.equal(concluido.json().status, "entregue");
+    assert.equal(concluido.json().pagamentoConfirmadoEm, quando);
+  });
+
+  it("cancelado não confirma nem conclui (409); outra empresa ou conta sem acesso: 404", async () => {
+    const cliente = await criarVisitante();
+    const id = (await comprar(cliente, [{ produtoId: produto.carne, quantidade: 1 }])).json().id;
+    assert.equal((await ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/cancelar`, { statusAtual: "recebido", motivo: "Desistiu" })).statusCode, 200);
+    const tarde = await ctx.api(dona, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`);
+    assert.equal(tarde.statusCode, 409, tarde.body);
+    const [linha] = await ctx.banco.select({ quando: pedidos.pagamentoConfirmadoEm, status: pedidos.status }).from(pedidos).where(eq(pedidos.id, id));
+    assert.deepEqual(linha, { quando: null, status: "cancelado" });
+    assert.equal((await ctx.api(dona, "POST", `/empresas/${pizzaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`)).statusCode, 404);
+    assert.equal((await ctx.api(contaExistente, "POST", `/empresas/${pastelaria.id}/pedidos/${id}/confirmar-pagamento-e-concluir`)).statusCode, 404);
+  });
 });
 
 describe("visitante: rede compartilhada, expiração e conta", () => {

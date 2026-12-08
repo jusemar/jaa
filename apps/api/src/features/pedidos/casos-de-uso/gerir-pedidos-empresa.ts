@@ -25,6 +25,7 @@ import { buscarSaidaAtivaDoPedido } from "../../entregas/repositorios/repositori
 import type { CanalEventosEntregas } from "../../entregas/lib/eventos-entregas.js";
 import { buscarAtribuicaoAtual } from "../../entregas/repositorios/repositorio-atribuicoes.js";
 import { montarResumoPedido } from "../lib/resumo-pedido.js";
+import { confirmarPagamentoCompraRapida } from "../repositorios/repositorio-compra-rapida.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
 import {
   alterarStatusPedido,
@@ -227,4 +228,67 @@ export async function executarAlteracaoStatusPedido(
   });
 
   return { tipo: "alterado", pedido, empresa };
+}
+
+/* ---------- Compra Rápida no balcão: confirmar o pagamento e concluir num toque ---------- */
+
+export type ResultadoConfirmarEConcluir = ResultadoAlterar | { tipo: "nao-confirmavel" };
+
+/**
+ * CONFIRMAR PAGAMENTO E CONCLUIR (Compra Rápida com retirada, aguardando pagamento): o operador já
+ * conferiu o Pix no banco dele. Reaproveita os DOIS caminhos do domínio, sem atalho:
+ * 1. a confirmação de sempre (`confirmarPagamentoCompraRapida`): grava quem e quando, uma vez só;
+ * 2. a transição de sempre (`executarAlteracaoStatusPedido`, recebido → entregue): histórico, realtime e
+ *    a exigência do pagamento confirmado conferida no próprio UPDATE.
+ * Nunca há pedido concluído sem pagamento. Se a 2ª etapa não acontecer, o pedido fica "pago, ainda não
+ * concluído" — estado válido, resolvido pelo "Concluir" (avançar). Repetição (toque duplo, outro
+ * operador) devolve o pedido como está, sem gravar nada de novo.
+ */
+export async function confirmarPagamentoEConcluirAutorizado(
+  dependencias: { banco: Banco; eventosPedidos: CanalEventosPedidos; eventosEntregas: CanalEventosEntregas },
+  usuarioId: string,
+  empresaId: string,
+  pedidoId: string,
+): Promise<ResultadoConfirmarEConcluir> {
+  const { banco, eventosPedidos } = dependencias;
+  if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-pedidos"))) return { tipo: "empresa-nao-encontrada" };
+
+  const comoEsta = async (): Promise<ResultadoConfirmarEConcluir> => {
+    const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
+    const empresa = await buscarEmpresaPublicaPorId(banco, empresaId);
+    if (!pedido || !empresa) return { tipo: "pedido-nao-encontrado" };
+    if (pedido.pedido.status === "entregue" && pedido.pedido.pagamentoConfirmadoEm) return { tipo: "alterado", pedido, empresa };
+    return { tipo: "transicao-invalida", statusAtual: pedido.pedido.status };
+  };
+
+  const atual = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
+  if (!atual) return { tipo: "pedido-nao-encontrado" };
+  if (atual.pedido.origem !== "compra_rapida" || atual.pedido.modalidade !== "retirada") return { tipo: "nao-confirmavel" };
+  if (atual.pedido.status !== "recebido") return comoEsta();
+
+  const confirmacao = await confirmarPagamentoCompraRapida(banco, { empresaId, pedidoId, usuarioId });
+  if (confirmacao.tipo === "nao-confirmavel") return comoEsta();
+
+  const conclusao = await executarAlteracaoStatusPedido(dependencias, usuarioId, empresaId, pedidoId, { tipo: "avancar", statusAtual: "recebido" });
+  if (conclusao.tipo === "alterado") return conclusao;
+  if (conclusao.tipo === "transicao-invalida") {
+    const resultado = await comoEsta();
+    if (resultado.tipo === "alterado") return resultado;
+  }
+  // Pago e não concluído: o cliente e a empresa ainda precisam saber do pagamento confirmado.
+  if (confirmacao.tipo === "confirmado") {
+    const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
+    const empresa = await buscarEmpresaPublicaPorId(banco, empresaId);
+    if (pedido && empresa) {
+      eventosPedidos.publicar({
+        tipo: "pedido-status-atualizado",
+        destinatariosIdentidadeIds: [pedido.pedido.clienteIdentidadeId, empresa.identidadeId],
+        conversaId: null,
+        pedido: montarResumoPedido(pedido),
+        motivoCancelamento: null,
+        ocorridoEm: pedido.pedido.atualizadoEm,
+      });
+    }
+  }
+  return conclusao;
 }

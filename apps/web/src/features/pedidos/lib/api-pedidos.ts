@@ -57,6 +57,11 @@ export function confirmarPagamentoPedido(empresaId: string, pedidoId: string): P
   return requisitarApi(caminhoEmpresa(empresaId, `/${encodeURIComponent(pedidoId)}/confirmar-pagamento`), pedidoSchema, { method: "POST" });
 }
 
+// Compra Rápida no balcão: confirma o Pix (conferido pelo operador no banco) e conclui numa operação.
+export function confirmarPagamentoEConcluirPedido(empresaId: string, pedidoId: string): Promise<ResultadoApi<Pedido>> {
+  return requisitarApi(caminhoEmpresa(empresaId, `/${encodeURIComponent(pedidoId)}/confirmar-pagamento-e-concluir`), pedidoSchema, { method: "POST" });
+}
+
 export function cancelarPedido(empresaId: string, pedidoId: string, statusAtual: StatusPedido, motivo: string): Promise<ResultadoApi<Pedido>> {
   return requisitarApi(caminhoEmpresa(empresaId, `/${encodeURIComponent(pedidoId)}/cancelar`), pedidoSchema, { method: "POST", body: JSON.stringify({ statusAtual, motivo }) });
 }

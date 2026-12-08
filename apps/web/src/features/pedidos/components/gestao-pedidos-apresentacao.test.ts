@@ -11,7 +11,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AcoesPedidoEmpresa } from "./acoes-pedido-empresa.tsx";
 import { DetalhePedido, TimelinePedido } from "./apresentacao-pedido.tsx";
-import { FiltroDePeriodo, FiltrosPedidos, ListaPedidosEmpresa } from "./lista-pedidos-empresa.tsx";
+import { FiltroDePeriodo, FiltrosPedidos, ListaPedidosEmpresa, acaoBalcaoDoPedido } from "./lista-pedidos-empresa.tsx";
 import {
   APRESENTACAO_STATUS_ENTREGA,
   LegendaStatusEntrega,
@@ -672,5 +672,29 @@ describe("entregador no resumo logístico: nada de 'aguardando atribuição' em 
     const html = texto(renderToStaticMarkup(createElement(ListaPedidosEmpresa, { pedidos: [{ ...linha, id: pedidoId, status: "cancelado" }], saidas, aoAbrir: () => {} })));
     assert.ok(html.includes(`Entregador: ${manual.entregador?.nomeExibicao ?? "?"}`), html);
     assert.ok(!html.includes("Aguardando atribuição"));
+  });
+});
+
+describe("balcão da Compra Rápida: Confirmar pagamento / Concluir ao lado de Abrir", () => {
+  const balcao = { ...linha, origem: "compra_rapida" as const, modalidade: "retirada" as const, status: "recebido" as const, pagamentoConfirmadoEm: null, formaPagamentoNaEntrega: "pix" as const };
+
+  it("só Compra Rápida com retirada em Recebidos; aguardando → confirmar, já pago → concluir; simulado e tradicional sem atalho", () => {
+    assert.equal(acaoBalcaoDoPedido(balcao), "confirmar");
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, pagamentoConfirmadoEm: "2026-12-08T12:00:00.000Z" }), "concluir");
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, status: "entregue", pagamentoConfirmadoEm: "2026-12-08T12:00:00.000Z" }), null);
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, status: "cancelado" }), null);
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, simulado: true as const }), null);
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, origem: "conversa" }), null);
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, modalidade: "entrega" }), null);
+  });
+
+  it("o botão compacto aparece junto do 'Abrir' (que continua), só quando a área passa a ação", () => {
+    const comAcao = renderToStaticMarkup(createElement(ListaPedidosEmpresa, { pedidos: [balcao], aoAbrir: () => {}, aoConcluirNoBalcao: () => {} }));
+    assert.match(comAcao, /data-acao-balcao="confirmar"/);
+    assert.ok(comAcao.includes("Confirmar pagamento") && comAcao.includes("data-botao-abrir"));
+    const pago = renderToStaticMarkup(createElement(ListaPedidosEmpresa, { pedidos: [{ ...balcao, pagamentoConfirmadoEm: "2026-12-08T12:00:00.000Z" }], aoAbrir: () => {}, aoConcluirNoBalcao: () => {} }));
+    assert.match(pago, /data-acao-balcao="concluir"[^>]*>.*Concluir/);
+    const semAcao = renderToStaticMarkup(createElement(ListaPedidosEmpresa, { pedidos: [balcao], aoAbrir: () => {} }));
+    assert.ok(!semAcao.includes("data-acao-balcao") && semAcao.includes("data-botao-abrir"));
   });
 });

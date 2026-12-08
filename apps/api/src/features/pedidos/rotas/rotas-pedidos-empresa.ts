@@ -13,9 +13,11 @@ import { exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../auten
 import { serializarEmpresaPublica } from "../../catalogo/lib/serializar-catalogo.js";
 import {
   alterarStatusPedidoAutorizado,
+  confirmarPagamentoEConcluirAutorizado,
   listarPedidosDaEmpresaAutorizado,
   obterPedidoDaEmpresaAutorizado,
   type IntencaoStatus,
+  type ResultadoConfirmarEConcluir,
 } from "../casos-de-uso/gerir-pedidos-empresa.js";
 import type { CanalEventosEntregas } from "../../entregas/lib/eventos-entregas.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
@@ -87,7 +89,13 @@ export function registrarRotasPedidosEmpresa(
     if (!intencao) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Informe o status atual do pedido e, no cancelamento, o motivo." });
 
     const resultado = await alterarStatusPedidoAutorizado(dependencias, usuarioId, parametros.data.empresaId, parametros.data.pedidoId, intencao);
+    return responderAlteracao(resposta, resultado);
+  }
+
+  function responderAlteracao(resposta: FastifyReply, resultado: ResultadoConfirmarEConcluir) {
     switch (resultado.tipo) {
+      case "nao-confirmavel":
+        return responder(resposta, 409, { codigo: "TRANSICAO_PEDIDO_INVALIDA", mensagem: "Só pedidos da Compra Rápida com retirada aguardando pagamento podem ser confirmados assim." });
       case "empresa-nao-encontrada":
         return responder(resposta, 404, NAO_ENCONTRADA);
       case "pedido-nao-encontrado":
@@ -112,6 +120,15 @@ export function registrarRotasPedidosEmpresa(
       return entrada.success ? { tipo: "avancar", statusAtual: entrada.data.statusAtual } : null;
     }),
   );
+
+  // Compra Rápida no balcão: confirma o Pix (conferido pelo operador no banco) e conclui numa chamada só.
+  servidor.post("/empresas/:empresaId/pedidos/:pedidoId/confirmar-pagamento-e-concluir", { preHandler }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosPedidoSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Pedido inválido." });
+    const resultado = await confirmarPagamentoEConcluirAutorizado(dependencias, usuarioId, parametros.data.empresaId, parametros.data.pedidoId);
+    return responderAlteracao(resposta, resultado);
+  });
 
   servidor.post("/empresas/:empresaId/pedidos/:pedidoId/cancelar", { preHandler }, async (requisicao, resposta) =>
     alterar(requisicao, resposta, (corpo) => {

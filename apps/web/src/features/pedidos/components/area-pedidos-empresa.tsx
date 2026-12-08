@@ -1,6 +1,6 @@
 "use client";
 
-import { EVENTO_PEDIDO_NOVO, EVENTO_PEDIDO_STATUS_ATUALIZADO, EVENTO_SAIDA_ATUALIZADA, entregadorPodeReceberAtribuicao, eventoSaidaAtualizadaSchema, formatarNumeroCompraRapida, type EntregaDoPedido, type EntregadorDaEmpresa, type ListaPedidosEmpresa as PaginaDaLista, type Pedido, type SaidaEntrega } from "@jaa/contratos";
+import { EVENTO_PEDIDO_NOVO, EVENTO_PEDIDO_STATUS_ATUALIZADO, EVENTO_SAIDA_ATUALIZADA, entregadorPodeReceberAtribuicao, eventoSaidaAtualizadaSchema, formatarNumeroCompraRapida, type EntregaDoPedido, type EntregadorDaEmpresa, type ListaPedidosEmpresa as PaginaDaLista, type Pedido, type SaidaEntrega, type StatusPedido } from "@jaa/contratos";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { avisar } from "@/components/ui/avisos";
 import { Carregando } from "@/components/ui/primitivos";
@@ -10,12 +10,12 @@ import { atribuirEntrega, listarEntregadores, listarSaidasDaEmpresa, obterEntreg
 import { obterClienteRealtime } from "@/lib/realtime/cliente-realtime";
 import type { ResultadoApi } from "@/lib/api";
 import { useStatusPedido } from "../hooks/use-status-pedido";
-import { avancarStatusPedido, cancelarPedido, confirmarPagamentoPedido, listarPedidosDaEmpresa, obterPedidoDaEmpresa } from "../lib/api-pedidos";
+import { avancarStatusPedido, cancelarPedido, confirmarPagamentoEConcluirPedido, confirmarPagamentoPedido, listarPedidosDaEmpresa, obterPedidoDaEmpresa } from "../lib/api-pedidos";
 import { criarSincroniaDaEntrega } from "../lib/sincronia-entrega";
 import { CONSULTA_INICIAL, PEDIDOS_POR_PAGINA, cursorDaPagina, dataDeHojeNoCampo, irParaAnterior, irParaProxima, paginaAtual, paginaFicouVazia, parametrosDoPeriodo, problemaDoPeriodo, resumoDaPagina, trocarFiltro, trocarPeriodo, type ConsultaPedidos } from "../lib/paginacao-pedidos";
 import { AcoesPedidoEmpresa } from "./acoes-pedido-empresa";
 import { DetalhePedido } from "./apresentacao-pedido";
-import { FiltroDePeriodo, FiltrosPedidos, ListaPedidosEmpresa, PaginacaoPedidos } from "./lista-pedidos-empresa";
+import { FiltroDePeriodo, FiltrosPedidos, ListaPedidosEmpresa, PaginacaoPedidos, type AcaoBalcao } from "./lista-pedidos-empresa";
 import { LegendaStatusEntrega } from "./resumo-logistico-pedido";
 
 /*
@@ -48,6 +48,7 @@ export function AreaPedidosEmpresa({
   const [aberto, setAberto] = useState<Pedido | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [concluindoId, setConcluindoId] = useState<string | null>(null);
   // Entrega do pedido aberto: quem está levando + histórico de atribuições.
   const [entrega, setEntrega] = useState<EntregaDoPedido | null>(null);
   // Rota mudou sem ação desta tela (despacho automático, recusa, outro operador): o evento avisa e a
@@ -255,6 +256,20 @@ export function AreaPedidosEmpresa({
     }
   }
 
+  // Atalho do balcão na LISTA: conclui sem abrir o pedido; a lista relê e ele passa para "Entregues".
+  async function concluirNoBalcao(pedido: { id: string; numero: number; status: StatusPedido }, acao: AcaoBalcao) {
+    setConcluindoId(pedido.id);
+    try {
+      const resultado = acao === "confirmar" ? await confirmarPagamentoEConcluirPedido(empresaId, pedido.id) : await avancarStatusPedido(empresaId, pedido.id, pedido.status);
+      await carregar();
+      if (!resultado.ok) return setErro(resultado.mensagem);
+      setErro(null);
+      avisar.sucesso(`Pedido ${formatarNumeroCompraRapida(pedido.numero)} concluído.`);
+    } finally {
+      setConcluindoId(null);
+    }
+  }
+
   function escolherPeriodo(novo: typeof consulta.periodo) {
     if (novo !== "personalizado") {
       setDatasDoPeriodo(null);
@@ -361,6 +376,8 @@ export function AreaPedidosEmpresa({
               saidas={saidas}
               vazio={consulta.periodo === "todos" ? "Nenhum pedido aqui." : "Nenhum pedido neste período."}
               aoAbrir={(pedido) => void abrir(pedido.id)}
+              aoConcluirNoBalcao={(pedido, acao) => void concluirNoBalcao(pedido, acao)}
+              ocupadoId={concluindoId}
             />
           )}
           <PaginacaoPedidos resumo={resumo} ocupado={carregando} aoAnterior={() => navegar(irParaAnterior(consulta))} aoProxima={() => navegar(irParaProxima(consulta, lista?.proximoCursor ?? null))} />
