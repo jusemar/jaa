@@ -42,7 +42,10 @@ export type PermissaoEmpresa =
   // Recebimento Pix (0083): a chave Pix PRÓPRIA da empresa. Gerenciar é trocar para onde vai o dinheiro dos
   // clientes — por isso permissão própria. Sem capacidade associada: a estrutura serve a qualquer recurso.
   | "ver-recebimento-pix"
-  | "gerenciar-recebimento-pix";
+  | "gerenciar-recebimento-pix"
+  // Central de Pagamentos (docs/pagamentos.md): ver os provedores disponíveis e a situação de cada um. Sem
+  // capacidade associada: quem decide se um provedor existe para a empresa é o adaptador dele.
+  | "ver-pagamentos";
 
 const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpresa>> = {
   proprietario: new Set([
@@ -63,6 +66,7 @@ const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpr
     "gerenciar-financeiro",
     "ver-recebimento-pix",
     "gerenciar-recebimento-pix",
+    "ver-pagamentos",
   ]),
 };
 

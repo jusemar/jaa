@@ -103,7 +103,7 @@ apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HT
 | Etapa | Conteúdo | Situação |
 |---|---|---|
 | E0 | Documentação e registro das decisões | Concluída (2026-12-08) |
-| E1 | Fundação: contratos, registro de provedores, adaptador do Pix direto, permissão e rota da Central | Autorizada |
+| E1 | Fundação: contratos, registro de provedores, adaptador do Pix direto, permissão e rota da Central | Concluída (2026-12-08), sem migration |
 | E2 | Central na Web, só com o Pix direto | Autorizada |
 | E3 | Conexão OAuth com o Mercado Pago (ambiente de teste) | Aguarda autorização |
 | E4 | Cobrança Pix do Mercado Pago, webhook durável e conciliação (teste) | Aguarda autorização |

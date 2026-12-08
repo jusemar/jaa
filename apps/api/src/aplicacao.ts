@@ -41,6 +41,9 @@ import { registrarRotasPedidosEmpresa } from "./features/pedidos/rotas/rotas-ped
 import { registrarRotasCompraRapida } from "./features/pedidos/rotas/rotas-compra-rapida.js";
 import { pixDiretoIndisponivel, type PixDireto } from "./features/pedidos/lib/pix-direto.js";
 import { registrarRotasRecebimentoPix } from "./features/pix/rotas/rotas-recebimento-pix.js";
+import { criarProvedorPixDireto } from "./features/pagamentos/provedores/pix-direto/provedor-pix-direto.js";
+import { criarRegistroProvedoresPagamento } from "./features/pagamentos/registro-provedores.js";
+import { registrarRotasCentralPagamentos } from "./features/pagamentos/rotas/rotas-central-pagamentos.js";
 import { registrarRotasCategorias } from "./features/produtos/rotas/rotas-categorias.js";
 import { registrarRotasPersonalizacao } from "./features/produtos/rotas/rotas-personalizacao.js";
 import { registrarRotasVisitantes } from "./features/visitantes/rotas/rotas-visitantes.js";
@@ -234,6 +237,9 @@ export async function criarAplicacao({
   registrarRotasPedidosEmpresa(servidor, { banco, autenticacao, eventosPedidos, eventosEntregas });
   registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto, armazenamento });
   registrarRotasRecebimentoPix(servidor, { banco, autenticacao, pixDireto });
+  // Central de Pagamentos: só os provedores implementados — hoje o Pix direto, sobre a mesma fronteira `PixDireto`.
+  const provedoresPagamento = criarRegistroProvedoresPagamento([criarProvedorPixDireto({ banco, pixDireto })]);
+  registrarRotasCentralPagamentos(servidor, { banco, autenticacao, provedoresPagamento });
   registrarRotasEntregas(servidor, {
     banco,
     autenticacao,

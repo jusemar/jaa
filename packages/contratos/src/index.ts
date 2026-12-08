@@ -22,6 +22,7 @@ export * from "./pedidos/periodo-pedidos.ts";
 export * from "./pedidos/gestao-pedidos.ts";
 export * from "./pedidos/compra-rapida.ts";
 export * from "./pix/recebimento-pix.ts";
+export * from "./pagamentos/central-pagamentos.ts";
 export * from "./entregas/entregador.ts";
 export * from "./entregas/historico-entregas.ts";
 export * from "./entregas/saida.ts";
