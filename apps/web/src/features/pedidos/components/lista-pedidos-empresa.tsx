@@ -208,6 +208,7 @@ export function ListaPedidosEmpresa({
               {compraRapida ? (
                 <span data-origem-pedido="compra_rapida" className="mt-1 self-start rounded-jaa-compacto bg-ouro/25 px-1.5 py-0.5 text-[11px] font-semibold text-conteudo">
                   ⚡ Compra rápida · {ROTULO_MODALIDADE_PEDIDO.retirada}
+                  {pedido.simulado ? <span data-pedido-simulado> · simulado, não é venda</span> : null}
                 </span>
               ) : retirada ? (
                 <span data-modalidade-pedido="retirada" className="mt-1 self-start rounded-jaa-compacto bg-marca-suave px-1.5 py-0.5 text-[11px] font-semibold text-marca-suave-conteudo">

@@ -51,8 +51,11 @@ const ambienteSchema = z
      *   recebe o seu QR Code / Copia e Cola.
      */
     COMPRA_RAPIDA_PIX: z.enum(["indisponivel", "direto"]).default("indisponivel"),
-    // Empresas (ids, separados por vírgula) com a Compra Rápida em DEMONSTRAÇÃO: sem Pix real.
-    COMPRA_RAPIDA_DEMONSTRACOES: z
+    /*
+     * Liberação gradual do Pix direto: ids de empresa separados por vírgula. Preenchida = SÓ essas empresas
+     * (as de teste do proprietário, até o pagamento bancário real ser validado); vazia = todas as elegíveis.
+     */
+    COMPRA_RAPIDA_PIX_EMPRESAS: z
       .string()
       .default("")
       .transform((valor) => valor.split(",").map((parte) => parte.trim()).filter(Boolean))

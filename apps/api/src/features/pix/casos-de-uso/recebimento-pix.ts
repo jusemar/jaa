@@ -1,6 +1,7 @@
 import type { Banco } from "@jaa/banco";
 import { LIMITES_RECEBIMENTO_PIX, textoParaBrCode, type RecebimentoPix, type SituacaoRecebimentoPix, type TipoChavePix } from "@jaa/contratos";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
+import type { PixDireto } from "../../pedidos/lib/pix-direto.js";
 import { buscarRecebimentoPix, dadosParaSugestaoPix, removerRecebimentoPix, salvarRecebimentoPix, type RecebimentoPixRegistro } from "../repositorios/repositorio-pix.js";
 
 /*
@@ -19,7 +20,7 @@ function serializar(registro: RecebimentoPixRegistro): RecebimentoPix {
   };
 }
 
-export async function consultarRecebimentoPix(banco: Banco, usuarioId: string, empresaId: string): Promise<SituacaoRecebimentoPix | null> {
+export async function consultarRecebimentoPix(banco: Banco, pixDireto: PixDireto, usuarioId: string, empresaId: string): Promise<SituacaoRecebimentoPix | null> {
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "ver-recebimento-pix"))) return null;
   const [registro, dados] = await Promise.all([buscarRecebimentoPix(banco, empresaId), dadosParaSugestaoPix(banco, empresaId)]);
   return {
@@ -28,6 +29,7 @@ export async function consultarRecebimentoPix(banco: Banco, usuarioId: string, e
       nomeRecebedor: textoParaBrCode(dados?.nome ?? "", LIMITES_RECEBIMENTO_PIX.nomeMaximo),
       cidade: textoParaBrCode(dados?.cidade ?? "", LIMITES_RECEBIMENTO_PIX.cidadeMaxima),
     },
+    liberado: pixDireto.liberadoPara(empresaId),
   };
 }
 
@@ -44,6 +46,6 @@ export async function definirRecebimentoPix(
 /** Remover fecha a Compra Rápida para pedidos novos; os já emitidos mantêm o Pix que receberam. */
 export async function removerRecebimentoPixAutorizado(banco: Banco, usuarioId: string, empresaId: string): Promise<boolean> {
   if (!(await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-recebimento-pix"))) return false;
-  await removerRecebimentoPix(banco, empresaId);
+  await removerRecebimentoPix(banco, empresaId, usuarioId);
   return true;
 }

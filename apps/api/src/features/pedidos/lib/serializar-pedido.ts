@@ -52,6 +52,8 @@ export function serializarPedidoDaEmpresa(registro: PedidoDaEmpresaRegistro): Pe
     trocoParaCentavos: registro.trocoParaCentavos,
     origem: registro.origem,
     pagamentoConfirmadoEm: registro.pagamentoConfirmadoEm?.toISOString() ?? null,
+    // Pedido do antigo modo demonstração: nunca é venda real.
+    ...(registro.simulado ? { simulado: true as const } : {}),
     criadoEm: registro.criadoEm.toISOString(),
   };
 }
@@ -75,5 +77,6 @@ export function serializarCompraRapida({ registro, empresa, cobrancaPix }: Compr
     empresa: { identidadeId: empresa.identidadeId, nome: empresa.nome, nomeUsuario: empresa.nomeUsuario },
     cobrancaPix,
     criadoEm: pedido.criadoEm.toISOString(),
+    ...(pedido.simulado ? { simulado: true as const } : {}),
   };
 }

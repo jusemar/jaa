@@ -14,10 +14,12 @@ import { avisar } from "@/components/ui/avisos";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
 import { Aviso, Botao, Carregando, CampoSelecao, CampoTexto } from "@/components/ui/primitivos";
 import { obterRecebimentoPix, removerRecebimentoPix, salvarRecebimentoPix } from "../lib/api-recebimento-pix";
+import { exibirChavePix, finalDaChavePix, mascararChavePix } from "../lib/mascara-chave-pix";
 
 /*
- * RECEBIMENTO PIX (Perfil → Recursos, junto da Compra Rápida): a chave Pix da PRÓPRIA empresa. Sem ela a
- * Compra Rápida não abre ao público. O formulário confere o formato antes de enviar (o servidor confere
+ * RECEBIMENTO VIA PIX (Perfil → Recursos, junto da Compra Rápida): a chave Pix da PRÓPRIA empresa. Sem ela
+ * a Compra Rápida não abre ao público. Trocar a chave é trocar para onde vai o dinheiro: pede confirmação
+ * mostrando só o final da chave nova (o servidor limita as trocas e guarda o histórico). O formulário confere o formato antes de enviar (o servidor confere
  * de novo); o Jaaa NÃO confirma que a chave existe nem que é da empresa — isso só o banco do pagador vê.
  */
 
@@ -40,7 +42,7 @@ function formularioInicial(situacao: SituacaoRecebimentoPix): Formulario {
   const atual = situacao.recebimento;
   return {
     tipoChave: atual?.tipoChave ?? "cnpj",
-    chave: atual?.chave ?? "",
+    chave: atual ? mascararChavePix(atual.tipoChave, atual.chave) : "",
     nomeRecebedor: atual?.nomeRecebedor ?? situacao.sugestao.nomeRecebedor,
     cidade: atual?.cidade ?? situacao.sugestao.cidade,
   };
@@ -75,6 +77,14 @@ export function RecebimentoPixDaEmpresa({ empresaId }: { empresaId: string }) {
 
   return (
     <div data-recebimento-pix className="flex flex-col gap-3">
+      {situacao.liberado === false ? (
+        <Aviso>
+          O recebimento via Pix desta empresa ainda não foi liberado pelo Jaaa. Você já pode cadastrar a chave: a compra rápida e o autoatendimento abrem ao público assim que a liberação
+          acontecer.
+        </Aviso>
+      ) : situacao.recebimento === null ? (
+        <Aviso tom="atencao">Cadastre a chave Pix para abrir a compra rápida e o autoatendimento ao público. Sem ela, os clientes não conseguem fazer pedidos.</Aviso>
+      ) : null}
       {situacao.recebimento && !editando ? (
         <ResumoRecebimento recebimento={situacao.recebimento} aoAlterar={() => setEditando(true)} empresaId={empresaId} aoRemover={() => atualizar(null)} />
       ) : (
@@ -114,7 +124,7 @@ function ResumoRecebimento({ recebimento, empresaId, aoAlterar, aoRemover }: { r
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-conteudo-suave">{ROTULO_TIPO_CHAVE_PIX[recebimento.tipoChave]}</dt>
         <dd data-chave-pix className="min-w-0 font-medium [overflow-wrap:anywhere]">
-          {recebimento.chave}
+          {exibirChavePix(recebimento.tipoChave, recebimento.chave)}
         </dd>
         <dt className="text-conteudo-suave">Recebedor</dt>
         <dd className="font-medium">{recebimento.nomeRecebedor}</dd>
@@ -165,24 +175,33 @@ function FormularioRecebimento({
   const [formulario, setFormulario] = useState<Formulario>(inicial);
   const [erroChave, setErroChave] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  // Troca de chave existente: confirmação explícita com o final da chave nova antes de gravar.
+  const [confirmarTroca, setConfirmarTroca] = useState<string | null>(null);
   const mudar = (campo: keyof Formulario, valor: string) => setFormulario((atual) => ({ ...atual, [campo]: valor }));
+  const mudarTipo = (tipo: TipoChavePix) => setFormulario((atual) => ({ ...atual, tipoChave: tipo, chave: mascararChavePix(tipo, atual.chave) }));
 
-  async function enviar(evento: FormEvent) {
-    evento.preventDefault();
-    const chave = normalizarChavePix(formulario.tipoChave, formulario.chave);
-    if (!chave.ok) return setErroChave(chave.mensagem);
-    setErroChave(null);
+  async function gravar() {
     setSalvando(true);
     const resultado = await salvarRecebimentoPix(empresaId, formulario);
     setSalvando(false);
+    setConfirmarTroca(null);
     if (!resultado.ok) return avisar.erro(resultado.status === 0 ? "Sem conexão. Tente de novo." : resultado.mensagem);
     avisar.sucesso(existente ? "Chave Pix alterada" : "Chave Pix cadastrada");
     aoSalvar(resultado.dados);
   }
 
+  function enviar(evento: FormEvent) {
+    evento.preventDefault();
+    const chave = normalizarChavePix(formulario.tipoChave, formulario.chave);
+    if (!chave.ok) return setErroChave(chave.mensagem);
+    setErroChave(null);
+    if (existente) return setConfirmarTroca(chave.chave);
+    void gravar();
+  }
+
   return (
-    <form data-formulario-recebimento-pix onSubmit={(evento) => void enviar(evento)} className="flex flex-col gap-3 rounded-jaa border border-borda bg-superficie p-4">
-      <CampoSelecao id="pix-tipo-chave" rotulo="Tipo de chave" value={formulario.tipoChave} onChange={(evento) => mudar("tipoChave", evento.target.value)}>
+    <form data-formulario-recebimento-pix onSubmit={enviar} className="flex flex-col gap-3 rounded-jaa border border-borda bg-superficie p-4">
+      <CampoSelecao id="pix-tipo-chave" rotulo="Tipo de chave" value={formulario.tipoChave} onChange={(evento) => mudarTipo(evento.target.value as TipoChavePix)}>
         {TIPOS_CHAVE_PIX.map((tipo) => (
           <option key={tipo} value={tipo}>
             {ROTULO_TIPO_CHAVE_PIX[tipo]}
@@ -195,7 +214,8 @@ function FormularioRecebimento({
         dica={DICA_CHAVE[formulario.tipoChave]}
         erro={erroChave}
         value={formulario.chave}
-        onChange={(evento) => mudar("chave", evento.target.value)}
+        onChange={(evento) => mudar("chave", mascararChavePix(formulario.tipoChave, evento.target.value))}
+        inputMode={formulario.tipoChave === "cpf" || formulario.tipoChave === "telefone" ? "numeric" : formulario.tipoChave === "email" ? "email" : "text"}
         autoComplete="off"
         spellCheck={false}
         maxLength={120}
@@ -230,6 +250,18 @@ function FormularioRecebimento({
           </Botao>
         )}
       </div>
+      {confirmarTroca && (
+        <DialogoConfirmacao
+          titulo="Trocar a chave Pix?"
+          texto={`Os próximos pagamentos irão para a conta da chave ${finalDaChavePix(confirmarTroca)}. Confira se ela é mesmo da sua empresa.`}
+          rotuloConfirmar="Trocar chave"
+          ocupado={salvando}
+          erro={null}
+          aoConfirmar={() => void gravar()}
+          aoCancelar={() => setConfirmarTroca(null)}
+          idTitulo="titulo-trocar-chave-pix"
+        />
+      )}
     </form>
   );
 }

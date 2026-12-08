@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { basesEmpresa, cobrancasPix, identidades, recebimentosPixEmpresa } from "@jaa/banco/schema";
+import { alteracoesRecebimentoPix, basesEmpresa, cobrancasPix, identidades, recebimentosPixEmpresa } from "@jaa/banco/schema";
 import type { TipoChavePix } from "@jaa/contratos";
 import { and, eq } from "drizzle-orm";
 
@@ -17,22 +17,44 @@ export async function empresaTemRecebimentoPix(banco: Banco, empresaId: string):
   return Boolean(linha);
 }
 
+// Só o FINAL da chave vai ao histórico: basta para reconhecer a troca sem guardar a chave de novo.
+export function finalDaChave(chave: string): string {
+  return chave.slice(-4);
+}
+
+/*
+ * Gravar e registrar a alteração são UMA transação: não existe chave trocada sem rastro. A trava da linha
+ * (`for update`) decide "cadastrada" × "alterada" sem corrida entre duas gravações simultâneas.
+ */
 export async function salvarRecebimentoPix(
   banco: Banco,
   dados: { empresaId: string; tipoChave: TipoChavePix; chave: string; nomeRecebedor: string; cidade: string; usuarioId: string },
 ): Promise<RecebimentoPixRegistro> {
   const valores = { tipoChave: dados.tipoChave, chave: dados.chave, nomeRecebedor: dados.nomeRecebedor, cidade: dados.cidade, atualizadoPorUsuarioId: dados.usuarioId };
-  const [linha] = await banco
-    .insert(recebimentosPixEmpresa)
-    .values({ empresaId: dados.empresaId, ...valores })
-    .onConflictDoUpdate({ target: recebimentosPixEmpresa.empresaId, set: { ...valores, atualizadoEm: new Date() } })
-    .returning();
-  if (!linha) throw new Error("recebimento Pix não gravado");
-  return linha;
+  return banco.transaction(async (tx) => {
+    const [anterior] = await tx.select({ empresaId: recebimentosPixEmpresa.empresaId }).from(recebimentosPixEmpresa).where(eq(recebimentosPixEmpresa.empresaId, dados.empresaId)).for("update");
+    const [linha] = await tx
+      .insert(recebimentosPixEmpresa)
+      .values({ empresaId: dados.empresaId, ...valores })
+      .onConflictDoUpdate({ target: recebimentosPixEmpresa.empresaId, set: { ...valores, atualizadoEm: new Date() } })
+      .returning();
+    if (!linha) throw new Error("recebimento Pix não gravado");
+    await tx.insert(alteracoesRecebimentoPix).values({
+      empresaId: dados.empresaId,
+      usuarioId: dados.usuarioId,
+      acao: anterior ? "alterada" : "cadastrada",
+      tipoChave: dados.tipoChave,
+      finalChave: finalDaChave(dados.chave),
+    });
+    return linha;
+  });
 }
 
-export async function removerRecebimentoPix(banco: Banco, empresaId: string): Promise<void> {
-  await banco.delete(recebimentosPixEmpresa).where(eq(recebimentosPixEmpresa.empresaId, empresaId));
+export async function removerRecebimentoPix(banco: Banco, empresaId: string, usuarioId: string): Promise<void> {
+  await banco.transaction(async (tx) => {
+    const [removido] = await tx.delete(recebimentosPixEmpresa).where(eq(recebimentosPixEmpresa.empresaId, empresaId)).returning({ tipoChave: recebimentosPixEmpresa.tipoChave, chave: recebimentosPixEmpresa.chave });
+    if (removido) await tx.insert(alteracoesRecebimentoPix).values({ empresaId, usuarioId, acao: "removida", tipoChave: removido.tipoChave, finalChave: finalDaChave(removido.chave) });
+  });
 }
 
 /*

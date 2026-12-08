@@ -43,7 +43,7 @@ let real: PixDireto | null = null;
 const pixDireto: PixDireto = {
   empresaRecebe: (empresaId) => (real ? real.empresaRecebe(empresaId) : Promise.resolve(false)),
   cobranca: (pedido) => (real ? real.cobranca(pedido) : Promise.resolve(null)),
-  demonstracao: () => false,
+  liberadoPara: () => true,
 };
 const ctx = criarAmbienteIntegracao({ telefones: ["+5531987688001", "+5531987688002", "+5531987688003"], prefixoIp: "198.18.188.", pixDireto });
 const FUSO = "America/Sao_Paulo";

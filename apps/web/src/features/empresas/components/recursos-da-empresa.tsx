@@ -158,7 +158,10 @@ export function RecursosDaEmpresa({ empresaId, aoMudar, aoAbrirArea }: { empresa
       {/* Compra Rápida: a chave Pix da empresa (sem ela a compra rápida não abre) e o QR Code PERMANENTE do
           balcão (o link público). O QR Code Pix é outro: um por pedido, gerado no servidor. */}
       {empresa.capacidades.includes("compra_rapida") && (
-        <Secao titulo="Recebimento por Pix" descricao="A chave Pix da sua empresa. Cada pedido da compra rápida recebe um QR Code Pix com o valor exato.">
+        <Secao
+          titulo="Recebimento via Pix"
+          descricao="Receba os pagamentos diretamente na conta bancária vinculada à sua chave Pix. O Jaaa não intermedeia os pagamentos nem cobra taxas sobre essas transações."
+        >
           <RecebimentoPixDaEmpresa empresaId={empresa.id} />
         </Secao>
       )}

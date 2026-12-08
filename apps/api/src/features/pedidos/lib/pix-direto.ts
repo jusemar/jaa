@@ -10,35 +10,36 @@ import type { CobrancaPix } from "@jaa/contratos";
  *
  * - `empresaRecebe`: a empresa tem o Pix direto pronto para receber? Sem isso a Compra Rápida dela não
  *   abre ao público (o link segue o caminho de sempre) e a criação do pedido é recusada;
- * - `cobranca`: o Pix Copia e Cola (de onde sai também o QR Code) deste pedido, ou null.
+ * - `cobranca`: o Pix Copia e Cola (de onde sai também o QR Code) deste pedido, ou null;
+ * - `liberadoPara`: o Pix direto está LIBERADO para esta empresa (mesmo antes de ela cadastrar a chave)?
+ *   Só serve para a área de configuração orientar quem administra.
  *
  * Confirmar o recebimento continua sendo da EMPRESA, à mão: nada aqui confirma pagamento.
  */
 export interface PixDireto {
   empresaRecebe(empresaId: string): Promise<boolean>;
   cobranca(pedido: { empresaId: string; pedidoId: string; numero: number; totalCentavos: number }): Promise<CobrancaPix | null>;
-  /** Estabelecimento de demonstração: Compra Rápida aberta SEM Pix (pagamento simulado). */
-  demonstracao(empresaId: string): boolean;
+  liberadoPara(empresaId: string): boolean;
 }
 
 // Padrão (e PRODUÇÃO até a liberação aprovada): Pix direto desligado = Compra Rápida fechada ao público.
 export const pixDiretoIndisponivel: PixDireto = {
   empresaRecebe: async () => false,
   cobranca: async () => null,
-  demonstracao: () => false,
+  liberadoPara: () => false,
 };
 
 /*
- * DEMONSTRAÇÕES COMERCIAIS (`COMPRA_RAPIDA_DEMONSTRACOES`): só as empresas listadas abrem a Compra
- * Rápida sem chave Pix e NUNCA recebem cobrança (nenhum BR Code é gerado nem congelado). As demais
- * seguem o Pix direto de base — em produção, indisponível. A confirmação continua manual da empresa.
+ * LIBERAÇÃO GRADUAL (`COMPRA_RAPIDA_PIX_EMPRESAS`): com a lista preenchida, só as empresas listadas usam o
+ * Pix direto (e abrem a Compra Rápida); as demais continuam fechadas, mesmo com a chave cadastrada.
+ * Lista vazia = todas as empresas elegíveis — a liberação geral é tirar a lista, sem mudar código.
  */
-export function comDemonstracoes(base: PixDireto, empresaIds: readonly string[]): PixDireto {
+export function somenteParaEmpresas(base: PixDireto, empresaIds: readonly string[]): PixDireto {
   if (empresaIds.length === 0) return base;
-  const demonstracoes = new Set(empresaIds);
+  const liberadas = new Set(empresaIds);
   return {
-    empresaRecebe: async (empresaId) => demonstracoes.has(empresaId) || base.empresaRecebe(empresaId),
-    cobranca: async (pedido) => (demonstracoes.has(pedido.empresaId) ? null : base.cobranca(pedido)),
-    demonstracao: (empresaId) => demonstracoes.has(empresaId),
+    empresaRecebe: async (empresaId) => liberadas.has(empresaId) && base.empresaRecebe(empresaId),
+    cobranca: async (pedido) => (liberadas.has(pedido.empresaId) ? base.cobranca(pedido) : null),
+    liberadoPara: (empresaId) => liberadas.has(empresaId) && base.liberadoPara(empresaId),
   };
 }

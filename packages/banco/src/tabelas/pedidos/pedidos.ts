@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { users } from "../autenticacao/better-auth.js";
 import { conversas } from "../conversas/conversas.js";
 import { participantesConversa } from "../conversas/participantes-conversa.js";
@@ -102,6 +102,11 @@ export const pedidos = pgTable(
      */
     pagamentoConfirmadoEm: timestamp({ withTimezone: true }),
     pagamentoConfirmadoPorUsuarioId: text().references(() => users.id, { onDelete: "set null" }),
+    /*
+     * Pedido SIMULADO (0085): feito no antigo modo demonstração da Compra Rápida, sem Pix. Só HISTÓRICO
+     * (nenhum pedido novo nasce simulado); fica marcado para nunca ser confundido com venda real.
+     */
+    simulado: boolean().notNull().default(false),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp({ withTimezone: true })
       .notNull()
@@ -159,6 +164,7 @@ export const pedidos = pgTable(
       sql`(${tabela.pagamentoConfirmadoEm} is null or ${tabela.origem}::text = 'compra_rapida') and (${tabela.pagamentoConfirmadoPorUsuarioId} is null or ${tabela.pagamentoConfirmadoEm} is not null)`,
     ),
     // Entregar a Compra Rápida exige o pagamento confirmado: pedido pago e não pago nunca se confundem.
+    check("pedidos_simulado_so_compra_rapida", sql`not ${tabela.simulado} or ${tabela.origem}::text = 'compra_rapida'`),
     check("pedidos_compra_rapida_entregue_pago", sql`${tabela.origem}::text <> 'compra_rapida' or ${tabela.status}::text <> 'entregue' or ${tabela.pagamentoConfirmadoEm} is not null`),
   ],
 );

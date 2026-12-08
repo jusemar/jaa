@@ -15,7 +15,7 @@ import { iniciarRotinaVisitantes } from "./features/visitantes/lib/rotina-visita
 import { iniciarRotinaLembretes } from "./features/agendamentos/lib/rotina-lembretes.js";
 import { iniciarRotinaRetencaoNotificacoes } from "./features/notificacoes/lib/rotina-retencao-notificacoes.js";
 import { criarCanalEventosPedidos } from "./features/pedidos/lib/eventos-pedidos.js";
-import { comDemonstracoes, pixDiretoIndisponivel } from "./features/pedidos/lib/pix-direto.js";
+import { pixDiretoIndisponivel, somenteParaEmpresas } from "./features/pedidos/lib/pix-direto.js";
 import { criarPixDireto } from "./features/pix/lib/pix-direto-banco.js";
 import { NOMES_VARIAVEIS_ARMAZENAMENTO, carregarAmbiente, exigirBancoLocalForaDeProducao, situacaoArmazenamentoPrivado, situacaoArmazenamentoPublico } from "./lib/ambiente.js";
 import { criarArmazenamento, criarArmazenamentoPrivado } from "./lib/armazenamento/criar-armazenamento.js";
@@ -68,7 +68,7 @@ const servidor = await criarAplicacao({
   armazenamentoPrivado: criarArmazenamentoPrivado(ambiente),
   atividade,
   // Compra Rápida só abre com o Pix direto ligado de propósito; o padrão (produção) é fechada.
-  pixDireto: comDemonstracoes(ambiente.COMPRA_RAPIDA_PIX === "direto" ? criarPixDireto(conexao.banco) : pixDiretoIndisponivel, ambiente.COMPRA_RAPIDA_DEMONSTRACOES),
+  pixDireto: ambiente.COMPRA_RAPIDA_PIX === "direto" ? somenteParaEmpresas(criarPixDireto(conexao.banco), ambiente.COMPRA_RAPIDA_PIX_EMPRESAS) : pixDiretoIndisponivel,
   logger: true,
 });
 

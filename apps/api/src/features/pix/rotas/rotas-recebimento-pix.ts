@@ -5,6 +5,7 @@ import * as z from "zod";
 import { consumirLimiteDeUso } from "../../../lib/limite-de-uso.js";
 import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
+import type { PixDireto } from "../../pedidos/lib/pix-direto.js";
 import { consultarRecebimentoPix, definirRecebimentoPix, removerRecebimentoPixAutorizado } from "../casos-de-uso/recebimento-pix.js";
 
 const parametrosEmpresaSchema = z.object({ empresaId: z.uuid() });
@@ -25,7 +26,7 @@ function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
  * RECEBIMENTO PIX da empresa (Perfil → Recursos, na Compra Rápida). A chave nunca vai a log; o corpo
  * só sai para quem tem a permissão. Sem acesso e inexistente respondem igual (404).
  */
-export function registrarRotasRecebimentoPix(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao }) {
+export function registrarRotasRecebimentoPix(servidor: FastifyInstance, dependencias: { banco: Banco; autenticacao: Autenticacao; pixDireto: PixDireto }) {
   const { banco } = dependencias;
   const preHandler = exigirIdentidadeAutenticada(dependencias);
 
@@ -33,7 +34,7 @@ export function registrarRotasRecebimentoPix(servidor: FastifyInstance, dependen
     const { usuarioId } = obterIdentidadeExigida(requisicao);
     const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
     if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Empresa inválida." });
-    const situacao = await consultarRecebimentoPix(banco, usuarioId, parametros.data.empresaId);
+    const situacao = await consultarRecebimentoPix(banco, dependencias.pixDireto, usuarioId, parametros.data.empresaId);
     return situacao ?? responder(resposta, 404, EMPRESA_NAO_ENCONTRADA);
   });
 
@@ -61,6 +62,14 @@ export function registrarRotasRecebimentoPix(servidor: FastifyInstance, dependen
     const { usuarioId } = obterIdentidadeExigida(requisicao);
     const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
     if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Empresa inválida." });
+    // Remover também é alteração (fecha a Compra Rápida): mesma cota de gravar.
+    const limite = await consumirLimiteDeUso(banco, `recebimento-pix:${usuarioId}:${parametros.data.empresaId}`, LIMITE_ALTERACOES_POR_EMPRESA);
+    if (!limite.permitido) {
+      return resposta
+        .header("retry-after", String(limite.tenteNovamenteEmSegundos))
+        .code(429)
+        .send({ codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitas alterações da chave Pix em pouco tempo. Aguarde um pouco." } satisfies ErroApi);
+    }
     if (!(await removerRecebimentoPixAutorizado(banco, usuarioId, parametros.data.empresaId))) return responder(resposta, 404, EMPRESA_NAO_ENCONTRADA);
     return { removido: true };
   });

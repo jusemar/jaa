@@ -16,6 +16,7 @@ import {
   IconePizza,
   IconePrato,
   IconeRelogio,
+  IconeSacola,
   IconeSetaBaixo,
   IconeSorvete,
   IconeTigela,
@@ -36,6 +37,7 @@ import { apresentacaoDaSecao, iconeDaCategoria, nomeSemQuebrarMedida, type Icone
 import { NOME_DIA_COMPLETO, semanaParaExibir, situacaoDoHorario } from "../lib/horario-do-balcao";
 import { abasDaVitrine, type AbaVitrine } from "../lib/vitrine";
 import { ControleDoTerminal } from "./controle-do-terminal";
+import { FileiraRolavel } from "./fileira-rolavel";
 import { PedidoCompraRapidaTela } from "./pedido-compra-rapida";
 
 /*
@@ -181,11 +183,12 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false }: { inici
     // Tablet deitado / desktop escolhendo: a tela tem a altura da janela, só a grade rola e o painel
     // "Seu pedido" ocupa a altura toda (total e "Pagar com Pix" sempre embaixo, à vista).
     <main data-compra-rapida data-modo={autoatendimento ? "autoatendimento" : "balcao"} className={`tema-balcao min-h-dvh ${pedidoAberto ? "" : "painel:h-dvh painel:overflow-hidden"}`}>
-      <div className={`mx-auto flex w-full max-w-lg flex-col gap-3 px-4 pt-3 md:max-w-4xl painel:max-w-[1280px] painel:gap-4 painel:px-6 painel:pt-4 ${pedidoAberto ? "" : "painel:h-full painel:pb-4"}`}>
+      {/* Largura FLUIDA: ocupa a tela até um teto confortável (nada de coluna de celular num tablet). */}
+      <div className={`mx-auto flex w-full max-w-xl flex-col gap-3 px-4 pt-3 sm:max-w-none sm:px-5 md:px-6 lg:max-w-6xl painel:max-w-[1280px] painel:gap-4 painel:pt-4 ${pedidoAberto ? "" : "painel:h-full painel:pb-4"}`}>
         <Cabecalho dados={dados} autoatendimento={autoatendimento} />
 
         {pedidoAberto ? (
-          <div className={`mx-auto w-full max-w-lg pt-1 ${autoatendimento ? "painel:max-w-4xl" : ""}`}>
+          <div className={`mx-auto w-full max-w-lg pt-1 md:max-w-2xl ${autoatendimento ? "painel:max-w-4xl" : ""}`}>
             <PedidoCompraRapidaTela
               pedidoId={pedidoAberto}
               autoatendimento={autoatendimento}
@@ -262,14 +265,13 @@ function Cabecalho({ dados, autoatendimento }: { dados: CompraRapidaPublica; aut
     <header ref={cabecalho} data-cabecalho-balcao className="relative flex items-center gap-3">
       <AvatarIdentidade identidade={{ identidadeId: empresa.identidadeId, nomeExibicao: empresa.nome, tipo: "empresarial", fotoUrl: empresa.fotoUrl }} tamanho="medio" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <h1 className="fonte-display truncate text-[17px] font-bold leading-tight text-conteudo min-[400px]:text-lg md:text-xl">{empresa.nome}</h1>
-        <p className="flex min-w-0 items-center gap-x-1.5 text-xs leading-tight text-conteudo-suave md:text-sm">
-          {/* Demonstração comercial: identificada com discrição, sem mudar o layout aprovado. */}
-          <span className="truncate">
+        <h1 className="fonte-display line-clamp-2 text-[17px] font-bold leading-tight text-conteudo [overflow-wrap:anywhere] min-[400px]:text-lg md:text-xl">{empresa.nome}</h1>
+        {/* Sem corte: em tela estreita o horário desce para a linha de baixo e o @usuario aparece inteiro. */}
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs leading-tight text-conteudo-suave md:text-sm">
+          <span data-usuario-balcao className="min-w-0 [overflow-wrap:anywhere]">
             @{empresa.nomeUsuario}
-            {dados.demonstracao ? <span data-demonstracao> · demonstração</span> : null}
           </span>
-          <span aria-hidden>·</span>
+          {/* Sem "·" solto: o ícone do relógio já separa, e ele desce junto com o horário quando quebra. */}
           {situacao.temSemana ? (
             <button
               type="button"
@@ -469,28 +471,29 @@ function SecaoDaVitrine({ secao, hoje, quantidades, aoAlterar }: { secao: AbaVit
       )}
 
       {apresentacao === "compacta" ? (
-        // Celular: UMA linha que rola na horizontal (o próximo cartão aparece pela metade, convidando a
-        // deslizar); a partir de `sm`, grade sem rolagem.
-        <ul
+        // Celular: UMA linha que rola na horizontal (o próximo cartão aparece pela metade, com setas e a
+        // barrinha da posição); a partir de `sm`, grade sem rolagem.
+        <FileiraRolavel
+          rotulo={secao.nome}
           data-grade-compra-rapida
           data-grade-compacta
-          className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0 md:gap-3 [&::-webkit-scrollbar]:hidden ${secao.produtos.length > 4 ? "painel-largo:grid-cols-5" : ""}`}
+          className={`-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-2.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:grid sm:snap-none sm:grid-cols-4 sm:overflow-visible sm:px-0 sm:pb-0 md:gap-3 [&::-webkit-scrollbar]:hidden ${secao.produtos.length > 4 ? "lg:grid-cols-5 painel:grid-cols-4 painel-largo:grid-cols-5" : ""}`}
         >
           {secao.produtos.map((produto) => (
             <CartaoCompacto key={produto.id} produto={produto} quantidade={quantidades[produto.id] ?? 0} aoAlterar={(delta) => aoAlterar(produto.id, delta)} />
           ))}
-        </ul>
+        </FileiraRolavel>
       ) : unico ? (
         <ProdutoEmDestaque produto={unico} quantidade={quantidades[unico.id] ?? 0} aoAlterar={(delta) => aoAlterar(unico.id, delta)} />
       ) : apresentacao === "do-dia" ? (
         // Celular: um prato abaixo do outro (cartão horizontal); tablet em diante: lado a lado.
-        <ul data-grade-compra-rapida data-grade-do-dia className={`grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 ${secao.produtos.length > 2 ? "painel-largo:grid-cols-3" : ""}`}>
+        <ul data-grade-compra-rapida data-grade-do-dia className={`grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4 ${secao.produtos.length > 2 ? "lg:grid-cols-3 painel:grid-cols-2 painel-largo:grid-cols-3" : ""}`}>
           {secao.produtos.map((produto) => (
             <CartaoDoDia key={produto.id} produto={produto} quantidade={quantidades[produto.id] ?? 0} aoAlterar={(delta) => aoAlterar(produto.id, delta)} />
           ))}
         </ul>
       ) : (
-        <ul data-grade-compra-rapida className="grid grid-cols-2 gap-3 md:grid-cols-3 painel:grid-cols-2 painel-largo:grid-cols-3">
+        <ul data-grade-compra-rapida className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 painel:grid-cols-2 painel-largo:grid-cols-3">
           {secao.produtos.map((produto) => (
             <CartaoProduto key={produto.id} produto={produto} quantidade={quantidades[produto.id] ?? 0} aoAlterar={(delta) => aoAlterar(produto.id, delta)} />
           ))}
@@ -630,7 +633,7 @@ function CartaoDoDia({ produto, quantidade, aoAlterar }: { produto: ProdutoCompr
         <h3 className="fonte-display text-base font-bold leading-snug text-conteudo [overflow-wrap:anywhere] md:text-lg">{nomeSemQuebrarMedida(produto.nome)}</h3>
         {produto.descricao && <p className="line-clamp-3 text-[13px] leading-snug text-conteudo-suave md:line-clamp-2 md:text-sm">{produto.descricao}</p>}
         <div className="mt-auto flex items-center justify-between gap-2 pt-1.5">
-          <span className="text-lg font-bold tabular-nums text-conteudo md:text-xl">{formatarPrecoCentavos(produto.precoCentavos)}</span>
+          <span className="whitespace-nowrap text-lg font-bold tabular-nums text-conteudo md:text-xl">{formatarPrecoCentavos(produto.precoCentavos)}</span>
           <PilulaQuantidade nome={produto.nome} quantidade={quantidade} aoAlterar={aoAlterar} />
         </div>
       </div>
@@ -716,7 +719,7 @@ function RodapePagamento({ aoAlterar, aoRemover, ...resumo }: Resumo & AcoesDosI
       className="fixed inset-x-0 bottom-0 z-20 border-t border-borda bg-superficie/95 shadow-[0_-4px_12px_rgb(0_0_0/0.05)] backdrop-blur painel:hidden"
       style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
     >
-      <div className="mx-auto flex w-full max-w-lg flex-col gap-1 px-4 pt-1.5 md:max-w-4xl">
+      <div className="mx-auto flex w-full max-w-xl flex-col gap-1 px-4 pt-1.5 sm:max-w-none sm:px-5 md:px-6 lg:max-w-6xl">
         {/* Linha 1: o pedido (abre a lista para alterar) ou, vazio, como funciona. */}
         {resumo.itens > 0 ? (
           <button
@@ -725,14 +728,23 @@ function RodapePagamento({ aoAlterar, aoRemover, ...resumo }: Resumo & AcoesDosI
             aria-expanded={expandido}
             aria-controls="itens-seu-pedido"
             onClick={() => setAberto((atual) => !atual)}
-            className="flex min-h-9 items-center gap-1.5 text-left text-sm text-conteudo"
+            className="group flex min-h-11 items-center gap-2 text-left text-sm text-conteudo"
           >
             <span className="font-semibold">Seu pedido</span>
             <span className="text-conteudo-suave">
               · {quantidadeTotal} {quantidadeTotal === 1 ? "item" : "itens"}
             </span>
-            <span className="ml-auto text-[13px] font-semibold text-marca">{expandido ? "Fechar" : "Ver e alterar"}</span>
-            <IconeSetaBaixo className={`h-4 w-4 text-marca transition-transform ${expandido ? "" : "rotate-180"}`} />
+            {/* Botão SECUNDÁRIO de verdade (contorno, ícone, seta), abaixo do "Pagar com Pix" na hierarquia. */}
+            <span
+              data-ver-e-alterar
+              className={`ml-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors group-focus-visible:ring-2 group-focus-visible:ring-marca ${
+                expandido ? "border-marca bg-marca-suave text-marca-suave-conteudo" : "border-marca/50 bg-superficie text-marca group-hover:bg-marca-suave/60"
+              }`}
+            >
+              <IconeSacola className="h-4 w-4" />
+              {expandido ? "Fechar" : "Ver e alterar"}
+              <IconeSetaBaixo className={`h-3.5 w-3.5 transition-transform ${expandido ? "" : "rotate-180"}`} />
+            </span>
           </button>
         ) : (
           <p className="flex min-h-9 items-center text-[13px] text-conteudo-suave">Escolha, pague com Pix e retire no balcão.</p>

@@ -24,15 +24,15 @@ export function AcoesPedidoEmpresa({
   aoAvancar,
   aoCancelar,
   aoConfirmarPagamento,
-  demonstracao = false,
+  simulado = false,
 }: {
   pedido: Pedido;
   ocupado: boolean;
   aoAvancar: () => void;
   aoCancelar: (motivo: string) => void;
   aoConfirmarPagamento?: (() => void) | undefined;
-  // Estabelecimento de demonstração: a confirmação é de um pagamento SIMULADO (nenhum Pix existiu).
-  demonstracao?: boolean;
+  // Pedido SIMULADO do antigo modo demonstração (histórico): nenhum Pix existiu para ele.
+  simulado?: boolean;
 }) {
   const compraRapida = pedido.origem === "compra_rapida";
   const motivos: readonly string[] = compraRapida ? MOTIVOS_CANCELAMENTO_COMPRA_RAPIDA : MOTIVOS_CANCELAMENTO_SUGERIDOS;
@@ -59,7 +59,7 @@ export function AcoesPedidoEmpresa({
       <div className="flex flex-wrap gap-2">
         {aguardandoPagamento && aoConfirmarPagamento && !confirmandoPagamento && (
           <button type="button" data-confirmar-pagamento disabled={ocupado} onClick={() => setConfirmandoPagamento(true)} className="rounded bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50">
-            {demonstracao ? "Confirmar pagamento simulado" : "Confirmar pagamento"}
+            Confirmar pagamento
           </button>
         )}
         {rotuloAvancar && (
@@ -74,13 +74,14 @@ export function AcoesPedidoEmpresa({
         )}
       </div>
 
-      {/* Confirmar o pagamento é um FATO que não se desfaz: pede a conferência no banco antes. */}
+      {/* Confirmar o pagamento é um FATO que não se desfaz: pede a conferência no banco antes. O Jaaa não vê
+          o extrato: a confirmação é sempre MANUAL, de quem conferiu a conta do estabelecimento. */}
       {confirmandoPagamento && aoConfirmarPagamento && (
         <div role="group" aria-label="Confirmar pagamento" className="flex flex-col gap-2 rounded-jaa border border-marca/40 bg-marca-suave/40 p-2 text-sm">
           <p>
-            {demonstracao
-              ? "Pedido de demonstração: nenhum valor foi cobrado. Confirmar o pagamento simulado? A confirmação não pode ser desfeita."
-              : "Você já viu este Pix na conta do estabelecimento? A confirmação não pode ser desfeita."}
+            {simulado
+              ? "Pedido simulado (antiga demonstração): nenhum valor foi cobrado e ele não é venda. Concluir assim mesmo? Não pode ser desfeito."
+              : "Confira na conta bancária do estabelecimento se o Pix deste pedido entrou (valor e horário). O Jaaa não verifica o recebimento: a confirmação é sua e não pode ser desfeita."}
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -93,7 +94,7 @@ export function AcoesPedidoEmpresa({
               }}
               className="rounded-jaa-compacto bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50"
             >
-              {demonstracao ? "Sim, confirmar" : "Sim, o pagamento entrou"}
+              {simulado ? "Sim, concluir" : "Sim, o pagamento entrou"}
             </button>
             <button type="button" onClick={() => setConfirmandoPagamento(false)} className="rounded-jaa border px-3 py-1.5 text-sm">
               Ainda não

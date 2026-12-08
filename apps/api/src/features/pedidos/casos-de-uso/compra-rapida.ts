@@ -199,9 +199,12 @@ export interface CompraRapidaDoCliente {
   cobrancaPix: CobrancaPix | null;
 }
 
-// O Pix só interessa enquanto o pedido aguarda pagamento: confirmado, entregue ou cancelado não cobra.
-async function cobrancaSeAguardando(pixDireto: PixDireto, { pedido }: CompraRapidaRegistro): Promise<CobrancaPix | null> {
-  if (pedido.status !== "recebido" || pedido.pagamentoConfirmadoEm) return null;
+/*
+ * O Pix só interessa enquanto o pedido aguarda pagamento: confirmado, entregue ou cancelado não cobra.
+ * Pedido SIMULADO (antiga demonstração) nunca ganha cobrança, nem depois que a empresa cadastra a chave.
+ */
+export async function cobrancaSeAguardando(pixDireto: PixDireto, { pedido }: CompraRapidaRegistro): Promise<CobrancaPix | null> {
+  if (pedido.status !== "recebido" || pedido.pagamentoConfirmadoEm || pedido.simulado) return null;
   return pixDireto.cobranca({ empresaId: pedido.empresaId, pedidoId: pedido.id, numero: pedido.numero, totalCentavos: pedido.totalCentavos });
 }
 

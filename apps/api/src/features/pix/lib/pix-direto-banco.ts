@@ -16,7 +16,7 @@ import { montarBrCodeEstatico, txidDoPedido } from "./br-code.js";
 export function criarPixDireto(banco: Banco): PixDireto {
   return {
     empresaRecebe: (empresaId) => empresaTemRecebimentoPix(banco, empresaId),
-    demonstracao: () => false,
+    liberadoPara: () => true,
 
     async cobranca({ empresaId, pedidoId, numero, totalCentavos }): Promise<CobrancaPix | null> {
       const existente = await buscarCobrancaPix(banco, empresaId, pedidoId);

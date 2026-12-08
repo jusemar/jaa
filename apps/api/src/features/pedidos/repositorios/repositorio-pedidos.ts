@@ -299,6 +299,7 @@ export interface PedidoDaEmpresaRegistro {
   modalidade: ModalidadePedido;
   origem: OrigemPedido;
   pagamentoConfirmadoEm: Date | null;
+  simulado: boolean;
   id: string;
   numero: number;
   status: StatusPedido;
@@ -335,6 +336,7 @@ export async function listarPedidosDaEmpresa(
       modalidade: pedidos.modalidade,
       origem: pedidos.origem,
       pagamentoConfirmadoEm: pedidos.pagamentoConfirmadoEm,
+      simulado: pedidos.simulado,
       conversaId: pedidos.conversaId,
       subtotalCentavos: pedidos.subtotalCentavos,
       freteFinalCentavos: pedidos.freteFinalCentavos,

@@ -165,6 +165,11 @@ export const situacaoRecebimentoPixSchema = z
   .object({
     recebimento: recebimentoPixSchema.nullable(),
     sugestao: z.object({ nomeRecebedor: z.string(), cidade: z.string() }).strict(),
+    /*
+     * O Pix direto já está liberado para esta empresa? Liberação gradual (decidida no servidor): com a
+     * chave cadastrada mas sem liberação, a Compra Rápida continua fechada ao público. Opcional.
+     */
+    liberado: z.boolean().optional(),
   })
   .strict();
 

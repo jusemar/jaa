@@ -156,6 +156,8 @@ export function PedidoCompraRapidaTela({ pedidoId, aoFazerOutroPedido, autoatend
  */
 function PagamentoPix({ pedido, grande }: { pedido: PedidoCompraRapida; grande: boolean }) {
   const [copiado, setCopiado] = useState(false);
+  // Navegador que recusa a área de transferência (alguns apps abrem links assim): o código aparece para copiar à mão.
+  const [mostrarCodigo, setMostrarCodigo] = useState(false);
   const copiaECola = pedido.cobrancaPix?.copiaECola ?? null;
 
   async function copiar() {
@@ -166,15 +168,15 @@ function PagamentoPix({ pedido, grande }: { pedido: PedidoCompraRapida; grande: 
       window.setTimeout(() => setCopiado(false), 2500);
     } catch {
       setCopiado(false);
+      setMostrarCodigo(true);
     }
   }
 
-  // Demonstração: nenhum Pix existe (nem real nem "de mentira"); a empresa confirma à mão, como simulação.
-  if (pedido.demonstracao) {
+  // Pedido SIMULADO antigo (do modo demonstração, já encerrado): nunca teve nem terá Pix.
+  if (pedido.simulado) {
     return (
-      <div data-pix-demonstracao className="rounded-jaa border border-dashed border-borda bg-superficie-suave p-4 text-center text-sm text-conteudo-suave">
-        <p className="font-semibold text-conteudo">Demonstração: nenhum pagamento é cobrado.</p>
-        <p className="mt-1">Informe o número do pedido no balcão. O estabelecimento confirma o pagamento simulado.</p>
+      <div data-pix-simulado className="rounded-jaa border border-dashed border-borda bg-superficie-suave p-4 text-center text-sm text-conteudo-suave">
+        Pedido simulado, sem cobrança. Fale com o balcão.
       </div>
     );
   }
@@ -196,8 +198,14 @@ function PagamentoPix({ pedido, grande }: { pedido: PedidoCompraRapida; grande: 
       ) : (
         <button type="button" data-pix-copia-e-cola onClick={() => void copiar()} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-jaa bg-marca-forte px-4 text-sm font-semibold text-marca-conteudo">
           {copiado ? <IconeCheck className="h-4 w-4" /> : <IconeCopiar className="h-4 w-4" />}
-          {copiado ? "Código copiado" : "Pix Copia e Cola"}
+          {copiado ? "Código copiado" : "Copiar código Pix"}
         </button>
+      )}
+      {!grande && mostrarCodigo && (
+        <label className="flex w-full flex-col gap-1 text-xs text-conteudo-suave">
+          Não foi possível copiar. Selecione o código e copie:
+          <textarea data-pix-codigo readOnly value={copiaECola} rows={3} onFocus={(evento) => evento.currentTarget.select()} className="w-full resize-none rounded-jaa-compacto border border-borda bg-superficie-suave p-2 font-mono text-[11px] text-conteudo [overflow-wrap:anywhere]" />
+        </label>
       )}
       <p className="text-center text-xs text-conteudo-suave">Pagamento direto ao estabelecimento. Não é preciso mostrar o comprovante.</p>
     </div>
