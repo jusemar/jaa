@@ -34,7 +34,7 @@ import {
 import { atendimentoEmCurso, faseDaInatividade, segundosParaRecomecar } from "../lib/atendimento";
 import { alterarQuantidade, assinaturaDaSelecao, itensSelecionados, manterSoOferecidos, removerDaSelecao, totalDaSelecao, type Quantidades } from "../lib/selecao";
 import { apresentacaoDaSecao, iconeDaCategoria, nomeSemQuebrarMedida, type IconeDaCategoria } from "../lib/apresentacao-categorias";
-import { NOME_DIA_COMPLETO, semanaParaExibir, situacaoDoHorario } from "../lib/horario-do-balcao";
+import { NOME_DIA_COMPLETO, esperaAteReler, semanaParaExibir, situacaoDoHorario } from "../lib/horario-do-balcao";
 import { abasDaVitrine, type AbaVitrine } from "../lib/vitrine";
 import { ControleDoTerminal } from "./controle-do-terminal";
 import { FileiraRolavel } from "./fileira-rolavel";
@@ -187,6 +187,42 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
       if (atualizada.ok) setDados(atualizada.dados);
     });
   }, [empresa.identidadeId]);
+
+  /*
+   * ABRIU/FECHOU com o cardápio aberto: uma releitura logo depois da virada informada pelo servidor (não
+   * é consulta periódica). Aba em segundo plano atrasa o timer: ao voltar, relê na hora se já passou.
+   */
+  const estadoDoHorario = funcionamento.estado;
+  useEffect(() => {
+    let ativo = true;
+    let relogio: number | undefined;
+    const reler = () => {
+      relogio = undefined;
+      void obterCompraRapidaPublica(empresa.identidadeId).then((atualizada) => {
+        if (!ativo) return;
+        if (!atualizada.ok) {
+          relogio = window.setTimeout(reler, 5 * 60_000);
+          return;
+        }
+        setDados(atualizada.dados);
+        setQuantidades((atuais) => manterSoOferecidos(atuais, atualizada.dados.produtos));
+      });
+    };
+    const espera = esperaAteReler(estadoDoHorario, new Date());
+    const limite = Date.now() + espera;
+    relogio = window.setTimeout(reler, espera);
+    const aoVoltar = () => {
+      if (document.visibilityState !== "visible" || relogio === undefined || Date.now() < limite) return;
+      window.clearTimeout(relogio);
+      reler();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => {
+      ativo = false;
+      window.clearTimeout(relogio);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
+  }, [empresa.identidadeId, estadoDoHorario]);
 
   async function pagarComPix() {
     if (itens.length === 0 || enviando) return;
@@ -600,7 +636,7 @@ function ProdutoEmDestaque({ produto, quantidade, aoAlterar }: { produto: Produt
       data-destaque
       className={`flex flex-col overflow-hidden rounded-jaa border bg-superficie shadow-cartao cr-md:max-w-2xl cr-md:flex-row ${quantidade > 0 ? "border-marca" : "border-borda"}`}
     >
-      <Imagem produto={produto} classe="aspect-[2/1] max-h-44 w-full cr-md:aspect-[4/3] cr-md:max-h-none cr-md:w-[45%] cr-md:shrink-0" />
+      <Imagem produto={produto} classe="aspect-[2/1] max-h-44 w-full cr-md:aspect-[4/3] cr-md:max-h-none cr-md:w-[45%] cr-md:shrink-0 cr-md:self-start" />
       <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-3.5 cr-md:gap-2 cr-md:p-5">
         <h3 className="fonte-display text-lg font-bold leading-snug text-conteudo [overflow-wrap:anywhere] cr-md:text-xl">{produto.nome}</h3>
         {produto.descricao && <p className="line-clamp-3 text-sm leading-relaxed text-conteudo-suave">{produto.descricao}</p>}
@@ -674,14 +710,15 @@ function PilulaQuantidade({ nome, quantidade, aoAlterar, discreta = false }: { n
 }
 
 /*
- * PRATO DO DIA. Celular: cartão horizontal — foto à esquerda (da altura do texto, sem altura fixa),
+ * PRATO DO DIA. Celular: cartão horizontal — foto à esquerda em proporção fixa (igual em todos os pratos,
+ * qualquer que seja o tamanho da descrição),
  * nome, acompanhamentos e, embaixo, preço e quantidade. Tablet em diante: foto em cima, mais baixa
  * que larga, para os dois pratos caberem lado a lado sem cartões altos.
  */
 function CartaoDoDia({ produto, quantidade, aoAlterar }: { produto: ProdutoCompraRapida; quantidade: number; aoAlterar: (delta: 1 | -1) => void }) {
   return (
     <li data-produto-compra-rapida={produto.id} className={`flex min-w-0 cr-md:flex-col ${estiloDoCartao(quantidade > 0)}`}>
-      <Imagem produto={produto} classe="min-h-32 w-[6.5rem] shrink-0 self-stretch min-[400px]:w-32 cr-md:min-h-0 cr-md:w-full cr-md:self-auto cr-md:aspect-[16/9] cr-painel:aspect-[2/1]" />
+      <Imagem produto={produto} classe="aspect-[4/5] w-[6.5rem] shrink-0 self-start min-[400px]:w-32 cr-md:w-full cr-md:aspect-[16/9] cr-painel:aspect-[2/1]" />
       <div className="flex min-w-0 flex-1 flex-col gap-1 p-3 cr-md:p-4 cr-painel:p-3.5">
         <h3 className="fonte-display text-base font-bold leading-snug text-conteudo [overflow-wrap:anywhere] cr-md:text-lg">{nomeSemQuebrarMedida(produto.nome)}</h3>
         {produto.descricao && <p className="line-clamp-3 text-[13px] leading-snug text-conteudo-suave cr-md:line-clamp-2 cr-md:text-sm">{produto.descricao}</p>}

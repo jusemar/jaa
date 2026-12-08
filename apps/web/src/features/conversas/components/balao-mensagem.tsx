@@ -114,6 +114,13 @@ export function BalaoMensagem({
     acoes.push({ id: "apagar-para-todos", rotulo: "Apagar para todos", Icone: IconeLixeira, executar: () => aoExcluirParaTodos(mensagem), perigosa: true });
   }
 
+  /*
+   * A seta do menu fica no canto superior direito, sobre o respiro do balão, e cobria o fim de textos
+   * curtos. Um espaço flutuante do tamanho dela, só na PRIMEIRA linha e só sem citação acima, afasta o
+   * texto da seta sem mudar o resto do balão (as demais linhas usam a largura toda).
+   */
+  const reservaDoMenu = acoes.length > 0 && !referencia ? <span aria-hidden data-reserva-menu className="float-right h-5 w-3.5" /> : null;
+
   // Horário e (nas próprias) estado: o mesmo rodapé no balão e no card de agendamento.
   const rodape = (
     <span
@@ -233,6 +240,7 @@ export function BalaoMensagem({
 
         {excluida ? (
           <span data-conteudo-excluido className="italic opacity-70">
+            {reservaDoMenu}
             Mensagem excluída
           </span>
         ) : ehAudio ? (
@@ -271,6 +279,7 @@ export function BalaoMensagem({
             data-conteudo
             className="whitespace-pre-wrap [overflow-wrap:anywhere]"
           >
+            {reservaDoMenu}
             <TextoComLinks texto={mensagem.conteudo} {...(origemDoSite !== undefined ? { origemDoSite } : {})} aoAbrirConversa={aoAbrirConversa} />
           </span>
         )}
