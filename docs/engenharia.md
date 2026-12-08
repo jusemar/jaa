@@ -383,6 +383,19 @@ Para mudanças restritas a um workspace, preferir validar o workspace afetado qu
 
 Não afirmar que algo foi testado se não foi executado.
 
+## Contas de teste no ambiente local (2026-12-08)
+
+Regra curta no `CLAUDE.md` (seção 9). Vale **só para contas fictícias no banco LOCAL** de desenvolvimento: nunca em produção (Neon) e nunca para alterar a senha de um usuário real.
+
+- **Senha padrão `123456`** para todo usuário de teste (o mínimo do Jaaa é 6, `SENHA_TAMANHO_MINIMO`). Defina pelo fluxo do próprio app, não escrevendo no banco: com a sessão da conta, `POST /conta/senha { "senha": "123456" }`. Isso só define a PRIMEIRA senha; para trocar, o app exige a atual.
+- **API local sem envios reais**: suba com `NODE_ENV=development OTP_ENTREGA=desenvolvimento OTP_EMAIL_ENTREGA=desenvolvimento PUSH_ENTREGA=desativado` (é o que `npm run mobile:iniciar` faz). O `apps/api/.env` local pode apontar para SMS/e-mail reais. Com OTP de desenvolvimento, o código sai no log da API (`[SOMENTE DESENVOLVIMENTO]`).
+  - Antes de mandar um pedido de código, confira quem atende a porta 3333: um `tsx watch` esquecido reinicia a API sozinho, com o `.env` padrão.
+- Use números de celular fictícios e nomes que deixem claro que é teste.
+- **Ao concluir a tarefa**, informar de cada conta criada:
+  - nome, @usuário, telefone, e-mail (se houver) e senha `123456`;
+  - empresa vinculada, perfil e permissões;
+  - finalidade e caminho na interface para testar.
+
 ---
 
 # 26. Qualidade do Código

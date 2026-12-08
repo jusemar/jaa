@@ -1,6 +1,6 @@
 # CLAUDE.md — Regras do Projeto Jaa
 
-Fonte de verdade arquitetural e operacional do Jaa. Em conflito com código antigo, docs secundárias ou padrões genéricos, **este arquivo prevalece**. O detalhe de cada domínio fica em `docs/` (consulta sob demanda, mapa no fim): **antes de alterar um domínio, leia o documento dele**. Referências "seção N do CLAUDE.md" no código apontam para o original arquivado em `docs/arquivo/CLAUDE-completo-2026-11-18.md` (tabela de seções em `docs/README.md`).
+Fonte de verdade arquitetural e operacional do Jaa. Em conflito com código antigo, docs secundárias ou padrões genéricos, **este arquivo prevalece**. O detalhe de cada domínio fica em `docs/` (consulta sob demanda, mapa no fim): **antes de alterar um domínio, leia o documento dele**. Referências "seção N do CLAUDE.md" no código: tabela em `docs/README.md`.
 
 ## 1. Produto e fase
 
@@ -38,7 +38,6 @@ Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, nã
 - `@jaa/contratos` é consumido como código-fonte: imports relativos internos com extensão `.ts`.
 - Better Auth para conta/sessão/OTP/senha (Web e Expo, mesma sessão); sem segundo sistema de autenticação. Telefone: só celular brasileiro, normalizado para E.164 pelo servidor.
 - TanStack Query quando fizer sentido; reconciliar HTTP, cache e eventos realtime.
-- Next.js: em dúvida, ver `node_modules/next/dist/docs/`.
 - Dependência nova só sem equivalente no projeto e madura/compatível; sem atualizações amplas fora da tarefa.
 
 ## 5. Organização do código
@@ -80,9 +79,10 @@ Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, nã
 
 ## 9. Testes e validação
 
-- Validação proporcional ao risco. Antes de concluir, rodar os scripts existentes aplicáveis: `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build` (ou só o workspace afetado, quando suficiente).
-- Testes de banco rodam **só no banco descartável** (`npm test` da API e de `@jaa/banco` já são isolados); nunca no banco de desenvolvimento. Testes nunca enviam SMS/e-mail/push reais.
+- Validação proporcional ao risco: antes de concluir, rodar `typecheck`, `lint`, `test` e `build` aplicáveis (ou só do workspace afetado).
+- Testes de banco rodam **só no banco descartável** (`npm test` da API e de `@jaa/banco` já isolam); nunca no de desenvolvimento. Testes nunca enviam SMS/e-mail/push reais.
 - Nunca afirmar que algo foi testado sem ter executado.
+- **Contas de teste** (só LOCAL; nunca produção nem conta real): usuários/empresas fictícios, sempre com senha `123456`. Ao concluir, informar: nome, @usuário, telefone, e-mail (se houver), senha, empresa, perfil e permissões, finalidade e caminho para testar.
 
 ## 10. Git, publicação e trabalho existente
 
@@ -96,13 +96,13 @@ Plataforma de comunicação em tempo real: **o núcleo é a comunicação**, nã
 
 - Antes de codificar: ler o documento do domínio em `docs/` e o código existente.
 - Pode sem pedir: ler, pesquisar, rodar lint/typecheck/testes/build, investigar logs, validar UI.
-- Pare e peça antes de: apagar dados reais, migration destrutiva em produção, mexer em credenciais reais, cobrança, deploy em produção, escolher entre decisões de negócio materialmente diferentes (não inventar decisões em aberto — ver `docs/produto-e-roadmap.md`, seção 32).
+- Pare e peça antes de: apagar dados reais, migration destrutiva em produção, mexer em credenciais reais, cobrança, deploy em produção, escolher entre decisões de negócio materialmente diferentes (não inventar decisões em aberto: `produto-e-roadmap.md`, seção 32).
 - Alteração grande: explicar antes objetivo, abordagem e partes afetadas.
 - Ao finalizar: o que foi feito, arquivos alterados, testes executados e resultado, pendências reais.
 
 ## 12. Proibições absolutas
 
-Além do já dito: domínio duplicado; arquitetura futura antecipada; microsserviços, filas, Redis ou sharding sem necessidade; banco por empresa; regra acoplada à biblioteca de realtime; mensagem "enviada" só porque apareceu na UI; contatos como autorização; funcionário vendo conversa pessoal do proprietário.
+Domínio duplicado; arquitetura futura antecipada; microsserviços, filas, Redis ou sharding sem necessidade; banco por empresa; regra acoplada à biblioteca de realtime; mensagem "enviada" só porque apareceu na UI; contatos como autorização; funcionário vendo conversa pessoal do proprietário.
 
 ## 13. Documentação sob demanda (`docs/`)
 
