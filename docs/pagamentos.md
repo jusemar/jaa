@@ -82,6 +82,14 @@ apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HT
 - Capacidades declaradas: `pix`, `qr_code`, `copia_e_cola`, `confirmacao_manual`.
 - `features/pix`, a interface `PixDireto`, o BR Code, o TxId, a cobrança congelada e a confirmação manual **não mudam**.
 
+## Interface Web (E2)
+
+- `features/pagamentos/components/central-de-pagamentos.tsx`, em Perfil → Recursos, no lugar da antiga seção "Recebimento via Pix" (o QR Code do balcão continua logo abaixo).
+- Lê `GET …/pagamentos/provedores`. Enquanto carrega e quando a lista vem vazia, não mostra nada: sem provedor disponível, a seção não existe. Remonta quando as capacidades da empresa mudam.
+- Cada provedor vira um cartão com: nome, selo da situação ("Configurado"/"Não configurado"), "Aguardando liberação" quando `liberadoParaUso` é falso, descrição, os recursos (rótulos de `ROTULO_CAPACIDADE_PROVEDOR_PAGAMENTO`) e o componente de configuração do **tipo de conexão**.
+- `CONFIGURACAO_POR_TIPO`: um `Record` exaustivo sobre `TipoConexaoPagamento`. Hoje `chave_pix` → `RecebimentoPixDaEmpresa` (o mesmo formulário do Pix direto, que ganhou só o callback opcional `aoMudar` para a Central reler a situação depois de salvar ou remover).
+- Mobile: sem mudança (a Web é a referência da administração).
+
 ## Segurança (regras do módulo)
 
 - **Cada cobrança usa a credencial da própria empresa.** Nunca uma conta única recebendo por todas.
@@ -104,7 +112,7 @@ apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HT
 |---|---|---|
 | E0 | Documentação e registro das decisões | Concluída (2026-12-08) |
 | E1 | Fundação: contratos, registro de provedores, adaptador do Pix direto, permissão e rota da Central | Concluída (2026-12-08), sem migration |
-| E2 | Central na Web, só com o Pix direto | Autorizada |
+| E2 | Central na Web, só com o Pix direto | Concluída (2026-12-08) |
 | E3 | Conexão OAuth com o Mercado Pago (ambiente de teste) | Aguarda autorização |
 | E4 | Cobrança Pix do Mercado Pago, webhook durável e conciliação (teste) | Aguarda autorização |
 | E5 | Compra Rápida e Autoatendimento escolhendo o provedor; confirmação automática | Aguarda autorização |

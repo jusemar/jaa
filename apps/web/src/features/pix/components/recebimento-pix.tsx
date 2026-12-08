@@ -48,7 +48,8 @@ function formularioInicial(situacao: SituacaoRecebimentoPix): Formulario {
   };
 }
 
-export function RecebimentoPixDaEmpresa({ empresaId }: { empresaId: string }) {
+// `aoMudar`: avisa quem mostra o resumo (a Central de Pagamentos) que a chave foi salva ou removida.
+export function RecebimentoPixDaEmpresa({ empresaId, aoMudar }: { empresaId: string; aoMudar?: () => void }) {
   const [situacao, setSituacao] = useState<SituacaoRecebimentoPix | null>(null);
   const [erroCarregar, setErroCarregar] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
@@ -73,6 +74,7 @@ export function RecebimentoPixDaEmpresa({ empresaId }: { empresaId: string }) {
   const atualizar = (recebimento: RecebimentoPix | null) => {
     setSituacao({ ...situacao, recebimento });
     setEditando(recebimento === null);
+    aoMudar?.();
   };
 
   return (
