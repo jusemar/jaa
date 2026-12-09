@@ -117,7 +117,7 @@ export function DetalhePedidoEmpresa({ pedido, children }: { pedido: Pedido; chi
       )}
 
       <View style={estilos.bloco}>
-        <Texto>Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}</Texto>
+        <Texto>Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade, pedido.provedorPagamento)}</Texto>
         {pedido.trocoParaCentavos !== null && (
           <Texto>
             Troco para: {formatarPrecoCentavos(pedido.trocoParaCentavos)}

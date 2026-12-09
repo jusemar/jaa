@@ -459,7 +459,7 @@ function ItemDaLista({ pedido, saida, primeiro, abrindo, aoAbrir }: { pedido: Pe
           Pedido #{pedido.numero} · {pedido.cliente.nomeExibicao}
         </Texto>
         <Texto variante="pequeno" cor="conteudoSuave">
-          Criado às {formatarHorarioMensagem(pedido.criadoEm)} · {rotuloDeItens(pedido.quantidadeItens)} · {formatarPrecoCentavos(pedido.totalCentavos)} · {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
+          Criado às {formatarHorarioMensagem(pedido.criadoEm)} · {rotuloDeItens(pedido.quantidadeItens)} · {formatarPrecoCentavos(pedido.totalCentavos)} · {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade, pedido.provedorPagamento)}
         </Texto>
         <Texto variante="pequenoMedio">Pedido: {rotuloStatus}</Texto>
         {retirada && (
