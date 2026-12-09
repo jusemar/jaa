@@ -9,7 +9,17 @@
  *
  * Idempotente: a empresa é localizada pelo @usuario (criada uma vez, pelo mesmo caminho das empresas
  * de atendimento); categorias e produtos mantêm o id de origem (`on conflict` atualiza); horários são
- * os da origem; imagem já presente no destino não é reenviada.
+ * os da origem; imagem já presente no destino não é reenviada. Com a migration 0088 no destino, o
+ * layout da Compra Rápida também vai.
+ *
+ * Opções:
+ *   --somente=acaitropical[,…]  só as demonstrações listadas (as outras nem são lidas).
+ *   --somente-imagens           SÓ imagens: envia os WebP e troca a `imagem_chave` dos produtos que JÁ
+ *                               existem no destino (mesmo id; senão, nome único igual na empresa). Nunca
+ *                               cria empresa/produto nem muda nome, preço, disponibilidade, categoria,
+ *                               horário, capacidade, layout ou perfil (a foto da empresa só entra se o
+ *                               destino não tiver nenhuma). Produto sem par no destino é só listado.
+ *   --simular                   mostra o que faria, sem enviar imagem nem gravar nada.
  */
 import { createInterface } from "node:readline/promises";
 import { criarConexaoBanco } from "@jaa/banco";
@@ -19,6 +29,8 @@ import { provisionarEmpresaDeAtendimento } from "../src/features/empresas/casos-
 import { criarArmazenamentoR2 } from "../src/lib/armazenamento/armazenamento-r2.js";
 
 const DEMONSTRACOES = ["sabordacasa", "acaitropical", "fornodacasa"] as const;
+type Demonstracao = (typeof DEMONSTRACOES)[number];
+const ehDemonstracao = (valor: string): valor is Demonstracao => (DEMONSTRACOES as readonly string[]).includes(valor);
 const LOCAIS = ["127.0.0.1", "localhost", "::1"];
 
 function falhar(mensagem: string): never {
@@ -45,6 +57,19 @@ if (!LOCAIS.includes(hostDestino)) {
   leitor.close();
   if (resposta !== "PRODUCTION") falhar("Cancelado. Nada foi alterado.");
 }
+const argumento = (nome: string) => process.argv.find((a) => a.startsWith(`--${nome}=`))?.slice(nome.length + 3);
+const somenteImagens = process.argv.includes("--somente-imagens");
+const simular = process.argv.includes("--simular");
+const filtro = argumento("somente");
+const escolhidas: readonly Demonstracao[] = (() => {
+  if (filtro === undefined) return DEMONSTRACOES;
+  const nomes = filtro.split(",").map((parte) => parte.trim().replace(/^@/, "").toLowerCase()).filter(Boolean);
+  if (nomes.length === 0) falhar("--somente vazio: informe ao menos uma demonstração.");
+  const desconhecidas = nomes.filter((nome) => !ehDemonstracao(nome));
+  if (desconhecidas.length > 0) falhar(`--somente: ${desconhecidas.join(", ")} não é demonstração (${DEMONSTRACOES.join(", ")}).`);
+  return [...new Set(nomes.filter(ehDemonstracao))];
+})();
+console.log(`Demonstrações: ${escolhidas.join(", ")} · modo: ${somenteImagens ? "SÓ IMAGENS" : "completo"}${simular ? " · SIMULAÇÃO (nada é gravado)" : ""}`);
 const operador = process.argv.find((a) => a.startsWith("--operador="))?.slice("--operador=".length).replace(/^@/, "").toLowerCase();
 if (!operador) falhar("Informe a conta operadora: --operador=<@usuario>");
 
@@ -74,9 +99,14 @@ const destino = (() => {
 const enderecoDe = (base: string, chave: string) => `${base}/${chave.split("/").map(encodeURIComponent).join("/")}`;
 
 // Mesma chave no destino; só WebP (o padrão do pipeline de imagens), conferido pelos bytes.
-async function transferirImagem(chave: string): Promise<"enviada" | "existente"> {
+async function transferirImagem(chave: string): Promise<"enviada" | "existente" | "a-enviar"> {
   const noDestino = await fetch(enderecoDe(destino.publica, chave), { method: "HEAD" });
   if (noDestino.ok) return "existente";
+  if (simular) {
+    const naOrigem = await fetch(enderecoDe(local, chave), { method: "HEAD" });
+    if (!naOrigem.ok) throw new Error(`imagem ausente na origem (${naOrigem.status}): ${chave}`);
+    return "a-enviar";
+  }
   const resposta = await fetch(enderecoDe(local, chave));
   if (!resposta.ok) throw new Error(`imagem ausente na origem (${resposta.status}): ${chave}`);
   const conteudo = Buffer.from(await resposta.arrayBuffer());
@@ -90,6 +120,73 @@ const origem = criarConexaoBanco(origemUrl);
 const alvo = criarConexaoBanco(destinoUrl);
 const linhas = async (consulta: ReturnType<typeof sql>) => (await origem.banco.execute(consulta)).rows as Linha[];
 
+// Empresa de demonstração já existente no destino (nunca criada por aqui).
+async function empresaNoDestino(nomeUsuario: string): Promise<{ empresaId: string; identidadeId: string } | null> {
+  const [linha] = (await alvo.banco.execute(sql`select empresa_id, id from identidades where nome_usuario = ${nomeUsuario} and tipo = 'empresarial'`)).rows as Linha[];
+  return linha && typeof linha.empresa_id === "string" && typeof linha.id === "string" ? { empresaId: linha.empresa_id, identidadeId: linha.id } : null;
+}
+
+// A coluna do layout só existe com a migration 0088 aplicada no destino.
+async function colunaLayoutNoDestino(): Promise<boolean> {
+  const [linha] = (await alvo.banco.execute(sql`select 1 as existe from information_schema.columns where table_name = 'empresas' and column_name = 'layout_compra_rapida'`)).rows as Linha[];
+  return Boolean(linha);
+}
+
+const normalizar = (texto: unknown) => String(texto ?? "").trim().toLocaleLowerCase("pt-BR");
+
+/*
+ * SÓ IMAGENS. Pareia cada produto da origem com o do destino (mesmo id na mesma empresa; senão, nome
+ * ÚNICO igual) e troca só `imagem_chave`, depois de o WebP estar no destino. Tudo o mais fica como está.
+ */
+async function transferirSoImagens(nomeUsuario: Demonstracao): Promise<void> {
+  const noDestino = await empresaNoDestino(nomeUsuario);
+  if (!noDestino) falhar(`@${nomeUsuario} não existe no destino: o modo --somente-imagens não cria empresa.`);
+  const [perfil] = await linhas(sql`select e.id, i.foto_chave from identidades i join empresas e on e.id = i.empresa_id where i.nome_usuario = ${nomeUsuario} and i.tipo = 'empresarial'`);
+  if (!perfil) falhar(`@${nomeUsuario} não existe na origem.`);
+  const produtosOrigem = await linhas(sql`select id, nome, imagem_chave from produtos where empresa_id = ${String(perfil.id)} and imagem_chave is not null`);
+  const produtosDestino = (await alvo.banco.execute(sql`select id, nome, imagem_chave from produtos where empresa_id = ${noDestino.empresaId}`)).rows as Linha[];
+  const [identidadeDestino] = (await alvo.banco.execute(sql`select foto_chave from identidades where id = ${noDestino.identidadeId}`)).rows as Linha[];
+
+  const porId = new Map(produtosDestino.map((p) => [String(p.id), p]));
+  const porNome = new Map<string, Linha | null>();
+  for (const p of produtosDestino) porNome.set(normalizar(p.nome), porNome.has(normalizar(p.nome)) ? null : p);
+
+  const trocas: { produtoId: string; chave: string }[] = [];
+  const semPar: string[] = [];
+  let iguais = 0;
+  for (const p of produtosOrigem) {
+    const par = porId.get(String(p.id)) ?? porNome.get(normalizar(p.nome)) ?? null;
+    if (!par) {
+      semPar.push(String(p.nome));
+      continue;
+    }
+    if (par.imagem_chave === p.imagem_chave) iguais++;
+    else trocas.push({ produtoId: String(par.id), chave: String(p.imagem_chave) });
+  }
+  const fotoPerfil = !identidadeDestino?.foto_chave && typeof perfil.foto_chave === "string" && perfil.foto_chave ? perfil.foto_chave : null;
+
+  // Imagens primeiro: o banco só passa a apontar para chaves que já existem no destino.
+  const chaves = [...new Set([...trocas.map((t) => t.chave), ...(fotoPerfil ? [fotoPerfil] : [])])];
+  let enviadas = 0;
+  for (const chave of chaves) if ((await transferirImagem(chave)) !== "existente") enviadas++;
+
+  if (!simular) {
+    await alvo.banco.transaction(async (tx) => {
+      for (const { produtoId, chave } of trocas) {
+        await tx.execute(sql`update produtos set imagem_chave = ${chave}, atualizado_em = now() where id = ${produtoId} and empresa_id = ${noDestino.empresaId}`);
+      }
+      if (fotoPerfil) {
+        await tx.execute(sql`update identidades set foto_chave = ${fotoPerfil}, atualizado_em = now() where id = ${noDestino.identidadeId} and foto_chave is null`);
+      }
+    });
+  }
+  console.log(
+    `@${nomeUsuario}${simular ? " (simulação)" : ""}: ${trocas.length} produtos ${simular ? "teriam" : "com"} imagem nova, ${iguais} já iguais, ` +
+      `${chaves.length} imagens (${enviadas} ${simular ? "a enviar" : "enviadas agora"})${fotoPerfil ? ", foto da empresa (destino sem foto)" : ""}.`,
+  );
+  if (semPar.length > 0) console.log(`  Sem par no destino (nada feito): ${semPar.join("; ")}`);
+}
+
 try {
   const [conta] = await alvo.banco
     .select({ usuarioId: identidades.usuarioId })
@@ -99,16 +196,25 @@ try {
   if (!conta?.usuarioId) falhar(`nenhuma conta com identidade pessoal @${operador} no destino.`);
   const usuarioId = conta.usuarioId;
 
-  for (const nomeUsuario of DEMONSTRACOES) {
+  for (const nomeUsuario of escolhidas) {
+    if (somenteImagens) {
+      await transferirSoImagens(nomeUsuario);
+      continue;
+    }
     const [perfil] = await linhas(sql`
-      select e.id, e.status, e.fuso_horario, e.horario_funcionamento_ativo, e.tipo_empresa_id, e.tipo_descricao,
+      select e.id, e.status, e.fuso_horario, to_jsonb(e) ->> 'layout_compra_rapida' as layout_compra_rapida, e.horario_funcionamento_ativo, e.tipo_empresa_id, e.tipo_descricao,
              i.nome_exibicao, i.foto_chave, i.frase_status, i.cidade, i.sobre
       from identidades i join empresas e on e.id = i.empresa_id
       where i.nome_usuario = ${nomeUsuario} and i.tipo = 'empresarial'`);
     if (!perfil) falhar(`@${nomeUsuario} não existe na origem.`);
     const empresaOrigem = String(perfil.id);
 
-    const resultado = await provisionarEmpresaDeAtendimento(alvo.banco, usuarioId, { nome: String(perfil.nome_exibicao), nomeUsuario });
+    const existente = await empresaNoDestino(nomeUsuario);
+    const resultado = simular
+      ? existente
+        ? { tipo: "existente" as const, ...existente }
+        : { tipo: "criada" as const, empresaId: "", identidadeId: "" }
+      : await provisionarEmpresaDeAtendimento(alvo.banco, usuarioId, { nome: String(perfil.nome_exibicao), nomeUsuario });
     if (resultado.tipo !== "criada" && resultado.tipo !== "existente") falhar(`@${nomeUsuario} indisponível no destino (${resultado.tipo}).`);
     const { empresaId, identidadeId } = resultado;
 
@@ -124,7 +230,12 @@ try {
     // Imagens primeiro: o banco só passa a apontar para chaves que já existem no destino.
     const chaves = [perfil.foto_chave, ...produtos.map((p) => p.imagem_chave)].filter((c): c is string => typeof c === "string" && c.length > 0);
     let enviadas = 0;
-    for (const chave of chaves) if ((await transferirImagem(chave)) === "enviada") enviadas++;
+    for (const chave of chaves) if ((await transferirImagem(chave)) !== "existente") enviadas++;
+    if (simular) {
+      console.log(`@${nomeUsuario} (simulação): ${resultado.tipo === "criada" ? "SERIA CRIADA" : "existente"}; ${produtos.length} produtos, ${categorias.length} categorias, ${periodos.length} horários, ${chaves.length} imagens (${enviadas} a enviar).`);
+      continue;
+    }
+    const destinoTemLayout = await colunaLayoutNoDestino();
 
     await alvo.banco.transaction(async (tx) => {
       await tx.execute(sql`
@@ -132,6 +243,9 @@ try {
           horario_funcionamento_ativo = ${perfil.horario_funcionamento_ativo}, tipo_empresa_id = ${perfil.tipo_empresa_id},
           tipo_descricao = ${perfil.tipo_descricao}, atualizado_em = now()
         where id = ${empresaId}`);
+      if (destinoTemLayout && (perfil.layout_compra_rapida === "lista" || perfil.layout_compra_rapida === "grade")) {
+        await tx.execute(sql`update empresas set layout_compra_rapida = ${perfil.layout_compra_rapida}::layout_compra_rapida where id = ${empresaId}`);
+      }
       await tx.execute(sql`
         update identidades set nome_exibicao = ${perfil.nome_exibicao}, foto_chave = ${perfil.foto_chave}, frase_status = ${perfil.frase_status},
           cidade = ${perfil.cidade}, sobre = ${perfil.sobre}, atualizado_em = now()
