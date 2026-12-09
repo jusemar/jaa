@@ -109,6 +109,14 @@ export function registrarRotasCompraRapida(
     }
 
     const empresaDaCompra = await buscarEmpresaPublicaPorIdentidade(banco, entrada.data.empresaIdentidadeId);
+    // Pix do Mercado Pago sem e-mail verdadeiro do comprador: pede ANTES de criar o pedido (nada fica sem como pagar).
+    if (
+      empresaDaCompra &&
+      pixDireto.exigeEmailPagador &&
+      (await pixDireto.exigeEmailPagador({ empresaId: empresaDaCompra.empresaId, usuarioId, provedorPreferido: entrada.data.provedorPagamento, emailPagador: entrada.data.emailPagador }))
+    ) {
+      return responder(resposta, 422, { codigo: "EMAIL_PAGADOR_NECESSARIO", mensagem: "Para pagar pelo Mercado Pago, informe seu e-mail." });
+    }
     if (empresaDaCompra) {
       const limiteIp = await consumirLimiteDeUso(banco, `compra-rapida-ip:${empresaDaCompra.empresaId}:${requisicao.ip}`, LIMITE_POR_IP_E_EMPRESA);
       if (!limiteIp.permitido) {
@@ -138,7 +146,7 @@ export function registrarRotasCompraRapida(
       case "ja-existente": {
         const { pedido } = resultado.registro;
         // O Pix só existe enquanto o pedido aguarda pagamento (a repetição de um já pago não cobra de novo).
-        const cobrancaPix = await cobrancaSeAguardando(pixDireto, resultado.registro, entrada.data.provedorPagamento);
+        const cobrancaPix = await cobrancaSeAguardando(pixDireto, resultado.registro, { provedorPreferido: entrada.data.provedorPagamento, emailPagador: entrada.data.emailPagador });
         const corpo = serializar({ registro: resultado.registro, empresa: resultado.empresa, cobrancaPix });
         return resposta.code(resultado.tipo === "criado" ? 201 : 200).send(corpo);
       }

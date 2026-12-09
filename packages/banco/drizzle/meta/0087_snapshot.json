@@ -14636,6 +14636,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "email_pagador_cifrado": {
+          "name": "email_pagador_cifrado",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expira_em": {
           "name": "expira_em",
           "type": "timestamp with time zone",

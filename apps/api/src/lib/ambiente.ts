@@ -79,8 +79,6 @@ const ambienteSchema = z
     MERCADO_PAGO_AMBIENTE: opcional(z.enum(["teste", "producao"])),
     // "Assinatura secreta" dos webhooks (painel → Webhooks). Sem ela, todo webhook é recusado (401).
     MERCADO_PAGO_WEBHOOK_SECRET: opcional(z.string().min(16)),
-    // E-mail enviado como `payer.email` nas orders Pix (exigido pela Orders API). Sem ele, nenhuma cobrança.
-    MERCADO_PAGO_EMAIL_PAGADOR: opcional(z.email()),
     /*
      * LIBERAÇÃO CONTROLADA: ids das empresas que podem ver, conectar e cobrar pelo Mercado Pago. VAZIA =
      * NENHUMA (o oposto do Pix direto: aqui não existe liberação geral por omissão).

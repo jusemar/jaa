@@ -19,6 +19,7 @@ CREATE TABLE "cobrancas_provedor_pagamento" (
 	"status_externo" text,
 	"detalhe_externo" text,
 	"copia_e_cola" text,
+	"email_pagador_cifrado" text,
 	"expira_em" timestamp with time zone,
 	"paga_em" timestamp with time zone,
 	"pagamento_excedente" boolean DEFAULT false NOT NULL,

@@ -10,8 +10,8 @@ import type { ClienteOrdersMercadoPago } from "./cliente-orders-mercado-pago.js"
  * - `empresasLiberadas`: liberação controlada — fora da lista, o Mercado Pago é invisível e recusado,
  *   inclusive por chamada direta à API. Lista vazia = nenhuma empresa;
  * - `novasCobrancas`: falso = interruptor de emergência (cobranças já criadas continuam acompanhadas);
- * - `segredoWebhook`: sem ele todo webhook é recusado (a conciliação sob demanda continua confirmando);
- * - `emailPagador`: `payer.email` exigido pela Orders API (sem ele, nenhuma cobrança nova).
+ * - `segredoWebhook`: sem ele todo webhook é recusado (a conciliação sob demanda continua confirmando).
+ * O `payer.email` das orders é o do COMPRADOR de cada pedido, nunca um endereço fixo do servidor.
  */
 export interface MercadoPagoNoServidor {
   oauth: ClienteOauthMercadoPago;
@@ -20,5 +20,4 @@ export interface MercadoPagoNoServidor {
   empresasLiberadas: ReadonlySet<string>;
   novasCobrancas: boolean;
   segredoWebhook: string | null;
-  emailPagador: string | null;
 }

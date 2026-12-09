@@ -20,13 +20,23 @@ import type { CobrancaPix, FormaPagamentoCompraRapida, IdProvedorPagamento } fro
  * fronteira passa a juntar os provedores ativos (Pix direto e Mercado Pago, este com confirmação
  * automática): `empresaRecebe` = algum provedor pronto; `cobranca` = o Pix do provedor DESTE pedido
  * (`provedorPreferido` só vale na primeira cobrança: depois o pedido fica preso ao provedor dela);
- * `formasPagamento` = o que o cliente pode escolher agora.
+ * `formasPagamento` = o que o cliente pode escolher agora; `exigeEmailPagador` = a compra vai pelo
+ * Mercado Pago e o comprador ainda não tem e-mail verdadeiro (a Orders API exige `payer.email`; o Pix
+ * direto nunca pede e-mail). `emailPagador` = o informado na compra (só a primeira cobrança usa).
  */
 export interface PixDireto {
   empresaRecebe(empresaId: string): Promise<boolean>;
-  cobranca(pedido: { empresaId: string; pedidoId: string; numero: number; totalCentavos: number; provedorPreferido?: IdProvedorPagamento | undefined }): Promise<CobrancaPix | null>;
+  cobranca(pedido: {
+    empresaId: string;
+    pedidoId: string;
+    numero: number;
+    totalCentavos: number;
+    provedorPreferido?: IdProvedorPagamento | undefined;
+    emailPagador?: string | undefined;
+  }): Promise<CobrancaPix | null>;
   liberadoPara(empresaId: string): boolean;
   formasPagamento?(empresaId: string): Promise<FormaPagamentoCompraRapida[]>;
+  exigeEmailPagador?(compra: { empresaId: string; usuarioId: string; provedorPreferido?: IdProvedorPagamento | undefined; emailPagador?: string | undefined }): Promise<boolean>;
 }
 
 // Padrão (e PRODUÇÃO até a liberação aprovada): Pix direto desligado = Compra Rápida fechada ao público.

@@ -147,6 +147,12 @@ export const cobrancasProvedorPagamento = pgTable(
     statusExterno: text(),
     detalheExterno: text(),
     copiaECola: text(),
+    /*
+     * E-mail do comprador CIFRADO (`payer.email`, exigido pela Orders API): da conta, se verificada, ou
+     * informado na compra. Guardado para repetir a criação com a mesma chave e para o Pix novo de um
+     * pedido cujo código expirou; apagado quando a cobrança é paga. Nunca em log.
+     */
+    emailPagadorCifrado: text(),
     expiraEm: timestamp({ withTimezone: true }),
     pagaEm: timestamp({ withTimezone: true }),
     pagamentoExcedente: boolean().notNull().default(false),

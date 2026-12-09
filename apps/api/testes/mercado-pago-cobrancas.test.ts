@@ -51,7 +51,8 @@ const REFRESH = "TG-refresh-da-empresa-a";
 
 type OrderFalsa = OrderMercadoPago & { chave: string; token: string };
 const orders = new Map<string, OrderFalsa>();
-const criacoes: { chave: string; token: string; valorCentavos: number; referencia: string }[] = [];
+const criacoes: { chave: string; token: string; valorCentavos: number; referencia: string; email: string }[] = [];
+const EMAIL_CLIENTE = "cliente.verdadeiro@exemplo.test";
 let recusarCriacao = false;
 let recusarTokenUmaVez: string | null = null;
 let valorAdulterado: string | null = null;
@@ -63,13 +64,13 @@ function definirOrder(id: string, status: string, detalhe: string) {
   order.statusDetalhe = detalhe;
 }
 const ordersFalsas: ClienteOrdersMercadoPago = {
-  async criarOrderPix(token, { chaveIdempotencia, referenciaExterna, valorCentavos }) {
+  async criarOrderPix(token, { chaveIdempotencia, referenciaExterna, valorCentavos, emailPagador }) {
     if (recusarTokenUmaVez === token) {
       recusarTokenUmaVez = null;
       throw new ErroApiMercadoPago(401);
     }
     if (recusarCriacao) throw new ErroApiMercadoPago(400);
-    criacoes.push({ chave: chaveIdempotencia, token, valorCentavos, referencia: referenciaExterna });
+    criacoes.push({ chave: chaveIdempotencia, token, valorCentavos, referencia: referenciaExterna, email: emailPagador });
     // Idempotência como a do provedor: a mesma chave devolve a mesma order.
     const existente = [...orders.values()].find((order) => order.chave === chaveIdempotencia);
     if (existente) return { ...existente };
@@ -126,7 +127,6 @@ const mercadoPago: MercadoPagoNoServidor = {
   empresasLiberadas,
   novasCobrancas: true,
   segredoWebhook: SEGREDO,
-  emailPagador: "pagador@exemplo.test",
 };
 
 let pixLigado = false;
@@ -160,8 +160,9 @@ async function criarVisitante(empresa: Empresa): Promise<Pessoa> {
   return { cookie: `${cookie.name}=${cookie.value}`, identidadeId: visitante.identidadeId, nomeExibicao: visitante.nomeExibicao, ip: semSessao.ip };
 }
 
+// O visitante não tem e-mail na conta: informa o dele na compra (a regra do e-mail tem testes próprios abaixo).
 const comprar = (quem: Pessoa, extra: Record<string, unknown> = {}, empresa = liberada, produto = produtoId) =>
-  ctx.api(quem, "POST", "/pedidos/compra-rapida", { idCliente: randomUUID(), empresaIdentidadeId: empresa.identidadeId, itens: [{ produtoId: produto, quantidade: 1 }], ...extra });
+  ctx.api(quem, "POST", "/pedidos/compra-rapida", { idCliente: randomUUID(), empresaIdentidadeId: empresa.identidadeId, itens: [{ produtoId: produto, quantidade: 1 }], emailPagador: EMAIL_CLIENTE, ...extra });
 
 async function conectar(empresa: Empresa, opcoes: { expiraEm?: Date; conta?: string; token?: string } = {}) {
   const valores = {
@@ -340,7 +341,7 @@ describe("cobrança pelo Mercado Pago e confirmação automática", () => {
     assert.equal(cobranca.situacao, "pendente");
     assert.equal(cobranca.contaExternaId, CONTA);
     const criacao = criacoes.at(-1);
-    assert.deepEqual(criacao, { chave: cobranca.id, token: TOKEN, valorCentavos: 1500, referencia: cobranca.id });
+    assert.deepEqual(criacao, { chave: cobranca.id, token: TOKEN, valorCentavos: 1500, referencia: cobranca.id, email: EMAIL_CLIENTE });
   });
 
   it("ler o pedido de novo não cria outra order; a empresa vê 'confirmação automática' e NÃO pode confirmar à mão", async () => {
@@ -442,6 +443,8 @@ describe("expiração, cancelamento, recusa e pagamento tardio", () => {
     );
     assert.notEqual(todas[1]?.id, primeira.id);
     assert.equal(visto.cobrancaPix?.copiaECola, `MP-PIX-${todas[1]?.idExterno}`);
+    // O Pix novo vai para o MESMO comprador sem perguntar de novo (e-mail guardado cifrado na anterior).
+    assert.equal(criacoes.at(-1)?.email, EMAIL_CLIENTE);
   });
 
   it("pago DEPOIS de o pedido ser cancelado: registrado como excedente, o pedido continua cancelado", async () => {
@@ -542,6 +545,70 @@ describe("interruptor de cobranças novas", () => {
       await aguardarAte(async () => (await pedidoNoBanco(pedido.id))?.pagamentoConfirmadoEm != null);
     } finally {
       mercadoPago.novasCobrancas = true;
+    }
+  });
+});
+
+describe("e-mail do comprador (payer.email exigido pela Orders API)", () => {
+  const pedidosDe = async (quem: Pessoa) => ctx.banco.select({ id: pedidos.id }).from(pedidos).where(eq(pedidos.clienteIdentidadeId, quem.identidadeId));
+  const usuarioDe = async (quem: Pessoa) => (await ctx.banco.select({ usuarioId: identidades.usuarioId }).from(identidades).where(eq(identidades.id, quem.identidadeId)))[0]?.usuarioId ?? "";
+
+  it("sem e-mail verdadeiro e só o Mercado Pago: pede o e-mail (422) ANTES de criar o pedido", async () => {
+    pixLigado = false;
+    const cliente = await criarVisitante(liberada);
+    const resposta = await comprar(cliente, { emailPagador: undefined });
+    assert.equal(resposta.statusCode, 422, resposta.body);
+    assert.equal(resposta.json().codigo, "EMAIL_PAGADOR_NECESSARIO");
+    assert.equal((await pedidosDe(cliente)).length, 0);
+    assert.equal((await comprar(cliente, { emailPagador: "nao-e-email" })).statusCode, 400);
+  });
+
+  it("e-mail informado: vai como payer.email, guardado só cifrado e apagado quando a cobrança é paga", async () => {
+    pixLigado = false;
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente, { emailPagador: "  Comprador.Real@Exemplo.test " })).json());
+    assert.equal(criacoes.at(-1)?.email, "comprador.real@exemplo.test");
+    const [cobranca] = await cobrancaDoPedido(pedido.id);
+    assert.ok(cobranca?.emailPagadorCifrado && !cobranca.emailPagadorCifrado.includes("exemplo"));
+    assert.equal(cifragem.decifrar(cobranca.emailPagadorCifrado), "comprador.real@exemplo.test");
+    assert.ok(cobranca.idExterno);
+    definirOrder(cobranca.idExterno, "processed", "accredited");
+    assert.equal((await webhookOrder(cobranca.idExterno)).statusCode, 200);
+    await aguardarAte(async () => (await cobrancaDoPedido(pedido.id))[0]?.situacao === "paga");
+    assert.equal((await cobrancaDoPedido(pedido.id))[0]?.emailPagadorCifrado, null);
+  });
+
+  it("conta com e-mail VERIFICADO: reaproveitado sem perguntar (e prevalece sobre o informado); não verificado não vale", async () => {
+    pixLigado = false;
+    const cliente = await criarVisitante(liberada);
+    const usuarioId = await usuarioDe(cliente);
+    await ctx.banco.update(users).set({ email: `conta.${PREFIXO}@exemplo.test`, emailVerified: false }).where(eq(users.id, usuarioId));
+    assert.equal((await comprar(cliente, { emailPagador: undefined })).statusCode, 422);
+    await ctx.banco.update(users).set({ emailVerified: true }).where(eq(users.id, usuarioId));
+    const criado = await comprar(cliente, { emailPagador: undefined });
+    assert.equal(criado.statusCode, 201, criado.body);
+    assert.equal(criacoes.at(-1)?.email, `conta.${PREFIXO}@exemplo.test`);
+    await comprar(cliente, { emailPagador: "outro@exemplo.test" });
+    assert.equal(criacoes.at(-1)?.email, `conta.${PREFIXO}@exemplo.test`);
+    // O cadastro da conta não foi alterado pela compra.
+    assert.equal((await ctx.banco.select({ email: users.email }).from(users).where(eq(users.id, usuarioId)))[0]?.email, `conta.${PREFIXO}@exemplo.test`);
+  });
+
+  it("os dois provedores: sem e-mail e sem escolha vai pelo Pix direto (nada pedido); escolher o Mercado Pago pede o e-mail", async () => {
+    pixLigado = true;
+    try {
+      const cliente = await criarVisitante(liberada);
+      const semEscolha = await comprar(cliente, { emailPagador: undefined });
+      assert.equal(semEscolha.statusCode, 201, semEscolha.body);
+      const pedido = pedidoCompraRapidaSchema.parse(semEscolha.json());
+      assert.match(pedido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
+      assert.equal((await cobrancaDoPedido(pedido.id)).length, 0);
+      const escolheuMp = await comprar(cliente, { emailPagador: undefined, provedorPagamento: "mercado_pago" });
+      assert.equal(escolheuMp.statusCode, 422, escolheuMp.body);
+      // Pix direto escolhido: nunca pede e-mail.
+      assert.equal((await comprar(cliente, { emailPagador: undefined, provedorPagamento: "pix_direto" })).statusCode, 201);
+    } finally {
+      pixLigado = false;
     }
   });
 });

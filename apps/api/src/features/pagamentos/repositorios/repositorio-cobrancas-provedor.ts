@@ -1,7 +1,8 @@
 import type { Banco } from "@jaa/banco";
-import { cobrancasProvedorPagamento, conexoesProvedorPagamento, eventosProvedorPagamento, notificacoesProvedorPagamento, pedidos } from "@jaa/banco/schema";
+import { cobrancasProvedorPagamento, conexoesProvedorPagamento, eventosProvedorPagamento, identidades, notificacoesProvedorPagamento, pedidos, users } from "@jaa/banco/schema";
 import type { IdProvedorPagamento } from "@jaa/contratos";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, min, or, sql } from "drizzle-orm";
+import { emailVerdadeiroDaConta } from "../../autenticacao/lib/email.js";
 import type { SituacaoCobranca } from "../lib/situacao-order-mercado-pago.js";
 
 export type CobrancaProvedorRegistro = typeof cobrancasProvedorPagamento.$inferSelect;
@@ -29,13 +30,33 @@ export async function buscarCobrancaPorIdExterno(banco: Banco, provedor: IdProve
   return linha ?? null;
 }
 
+/* ---------- E-mail do comprador (payer.email do Mercado Pago) ---------- */
+
+// E-mail verdadeiro (verificado, não técnico) da conta dona da identidade pessoal. Não altera o cadastro.
+export async function emailVerdadeiroDoUsuario(banco: Banco, usuarioId: string): Promise<string | null> {
+  const [conta] = await banco.select({ email: users.email, emailVerified: users.emailVerified }).from(users).where(eq(users.id, usuarioId)).limit(1);
+  return conta ? emailVerdadeiroDaConta(conta) : null;
+}
+
+// O mesmo, a partir do pedido (o cliente é a identidade pessoal de uma conta, ou de um visitante).
+export async function emailVerdadeiroDoClienteDoPedido(banco: Banco, pedidoId: string): Promise<string | null> {
+  const [conta] = await banco
+    .select({ email: users.email, emailVerified: users.emailVerified })
+    .from(pedidos)
+    .innerJoin(identidades, eq(identidades.id, pedidos.clienteIdentidadeId))
+    .innerJoin(users, eq(users.id, identidades.usuarioId))
+    .where(eq(pedidos.id, pedidoId))
+    .limit(1);
+  return conta ? emailVerdadeiroDaConta(conta) : null;
+}
+
 /*
  * Reserva a cobrança ANTES de chamar o provedor (o id vira a chave de idempotência). Já existe uma em
  * aberto para o pedido (outra requisição ao mesmo tempo): o índice único recusa e a existente volta.
  */
 export async function reservarCobranca(
   banco: Banco,
-  dados: { empresaId: string; pedidoId: string; provedor: IdProvedorPagamento; contaExternaId: string; modoTeste: boolean; valorCentavos: number },
+  dados: { empresaId: string; pedidoId: string; provedor: IdProvedorPagamento; contaExternaId: string; modoTeste: boolean; valorCentavos: number; emailPagadorCifrado: string },
 ): Promise<CobrancaProvedorRegistro | null> {
   const [criada] = await banco.insert(cobrancasProvedorPagamento).values(dados).onConflictDoNothing().returning();
   if (criada) return criada;
@@ -64,7 +85,7 @@ export async function registrarCobrancaCriada(
 export async function marcarCobrancaRecusada(banco: Banco, id: string): Promise<void> {
   await banco
     .update(cobrancasProvedorPagamento)
-    .set({ situacao: "falhou", detalheExterno: "recusada_na_criacao", atualizadoEm: sql`now()` })
+    .set({ situacao: "falhou", detalheExterno: "recusada_na_criacao", emailPagadorCifrado: null, atualizadoEm: sql`now()` })
     .where(and(eq(cobrancasProvedorPagamento.id, id), eq(cobrancasProvedorPagamento.situacao, "criando")));
 }
 
@@ -93,6 +114,8 @@ export async function aplicarSituacaoCobranca(
       detalheExterno: para.detalheExterno,
       idExterno: para.idExterno,
       ...(para.situacao === "paga" ? { pagaEm: sql`now()` } : {}),
+      // Pago ou estornado: não haverá outro Pix desta cobrança — o e-mail do comprador não fica guardado.
+      ...(para.situacao === "paga" || para.situacao === "estornada" ? { emailPagadorCifrado: null } : {}),
       ...(para.pagamentoExcedente ? { pagamentoExcedente: true } : {}),
       consultadaEm: sql`now()`,
       atualizadoEm: sql`now()`,

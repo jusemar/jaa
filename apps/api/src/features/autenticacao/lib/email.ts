@@ -23,6 +23,16 @@ export function normalizarEmail(entrada: string): string | null {
   return email;
 }
 
+/**
+ * E-mail VERDADEIRO da conta para contato/pagamento: verificado, válido e de um domínio real. O técnico
+ * do cadastro por telefone e o do visitante (domínios `.invalid`, RFC 2606) nunca são de alguém.
+ */
+export function emailVerdadeiroDaConta(conta: { email: string; emailVerified: boolean }): string | null {
+  if (!conta.emailVerified) return null;
+  const email = normalizarEmail(conta.email);
+  return email && !email.endsWith(".invalid") ? email : null;
+}
+
 // E-mail é dado privado: em log/terminal aparecem só a primeira letra e o domínio.
 export function mascararEmail(email: string): string {
   const arroba = email.lastIndexOf("@");

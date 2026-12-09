@@ -1,8 +1,9 @@
 "use client";
 
 import { ROTULO_SITUACAO_COMPRA_RAPIDA, formatarNumeroCompraRapida, situacaoCompraRapida, type CompraRapidaPublica, type DiaSemana, type FormaPagamentoCompraRapida, type IdProvedorPagamento, type PedidoCompraRapida, type ProdutoCompraRapida } from "@jaa/contratos";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
+import { CampoTexto } from "@/components/ui/primitivos";
 import {
   IconeCalendario,
   IconeImagem,
@@ -122,6 +123,11 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
   const formas = dados.formasPagamento ?? [];
   const [formaEscolhida, setFormaEscolhida] = useState<IdProvedorPagamento | null>(null);
   const forma = formas.find((item) => item.provedor === formaEscolhida)?.provedor ?? formas[0]?.provedor ?? null;
+  // E-mail do comprador: só quando a API pedir (Pix do Mercado Pago e a conta sem e-mail verificado).
+  // Fica só nesta tela: não altera o cadastro e some depois do pedido (o próximo cliente do tablet não o vê).
+  const [pedeEmail, setPedeEmail] = useState(false);
+  const [emailPagador, setEmailPagador] = useState("");
+  const mostrarEmail = pedeEmail && forma === "mercado_pago";
   const [meusPedidos, setMeusPedidos] = useState<PedidoCompraRapida[]>([]);
   // Mesma seleção = mesma tentativa: reenviar depois de uma falha de rede nunca cria dois pedidos.
   const tentativa = useRef<{ assinatura: string; idCliente: string } | null>(null);
@@ -237,8 +243,14 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
         empresaIdentidadeId: empresa.identidadeId,
         itens,
         ...(formas.length > 1 && forma ? { provedorPagamento: forma } : {}),
+        ...(mostrarEmail && emailPagador.trim() ? { emailPagador: emailPagador.trim() } : {}),
       });
       if (!resultado.ok) {
+        if (resultado.codigo === "EMAIL_PAGADOR_NECESSARIO") {
+          setPedeEmail(true);
+          setErro(mostrarEmail ? "Confira o e-mail para continuar." : resultado.mensagem);
+          return;
+        }
         setErro(resultado.mensagem);
         // Algo mudou (preço, disponibilidade, horário): relê a oferta e tira da seleção o que saiu.
         if (resultado.codigo === "ITENS_INVALIDOS" || resultado.codigo === "EMPRESA_FECHADA") {
@@ -252,6 +264,8 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
       }
       tentativa.current = null;
       setQuantidades({});
+      setPedeEmail(false);
+      setEmailPagador("");
       if (!autoatendimento) setMeusPedidos((atuais) => [resultado.dados, ...atuais.filter((pedido) => pedido.id !== resultado.dados.id)]);
       abrirPedido(resultado.dados.id);
     } finally {
@@ -259,7 +273,7 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
     }
   }
 
-  const resumo = { produtos, quantidades, total, itens: itens.length, aberta, aviso: funcionamento.estado.aviso, erro, enviando, aoPagar: () => void pagarComPix(), formas, forma, aoEscolherForma: setFormaEscolhida };
+  const resumo = { produtos, quantidades, total, itens: itens.length, aberta, aviso: funcionamento.estado.aviso, erro, enviando, aoPagar: () => void pagarComPix(), formas, forma, aoEscolherForma: setFormaEscolhida, mostrarEmail, emailPagador, aoMudarEmail: setEmailPagador };
 
   return (
     // Tablet deitado / desktop escolhendo: a tela tem a altura da janela, só a grade rola e o painel
@@ -755,6 +769,9 @@ interface Resumo {
   formas: FormaPagamentoCompraRapida[];
   forma: IdProvedorPagamento | null;
   aoEscolherForma: (forma: IdProvedorPagamento) => void;
+  mostrarEmail: boolean;
+  emailPagador: string;
+  aoMudarEmail: (email: string) => void;
 }
 
 /*
@@ -786,10 +803,34 @@ function EscolhaFormaPagamento({ formas, forma, aoEscolherForma }: Pick<Resumo, 
   );
 }
 
-function Avisos({ erro, aberta, aviso, formas, forma, aoEscolherForma }: Pick<Resumo, "erro" | "aberta" | "aviso" | "formas" | "forma" | "aoEscolherForma">) {
+/*
+ * E-mail do comprador: o Mercado Pago exige no Pix dele. Só aparece quando a API pediu (a conta não tem
+ * e-mail verificado) e com o Mercado Pago escolhido; o Pix direto nunca pede.
+ */
+function CampoEmailPagador({ emailPagador, aoMudarEmail }: Pick<Resumo, "emailPagador" | "aoMudarEmail">) {
+  const id = useId();
+  return (
+    <div data-email-pagador>
+      <CampoTexto
+        id={id}
+        rotulo="Seu e-mail"
+        dica="O Mercado Pago pede para gerar o Pix."
+        type="email"
+        inputMode="email"
+        autoComplete="email"
+        maxLength={254}
+        value={emailPagador}
+        onChange={(evento) => aoMudarEmail(evento.target.value)}
+      />
+    </div>
+  );
+}
+
+function Avisos({ erro, aberta, aviso, formas, forma, aoEscolherForma, mostrarEmail, emailPagador, aoMudarEmail }: Pick<Resumo, "erro" | "aberta" | "aviso" | "formas" | "forma" | "aoEscolherForma" | "mostrarEmail" | "emailPagador" | "aoMudarEmail">) {
   return (
     <>
       <EscolhaFormaPagamento formas={formas} forma={forma} aoEscolherForma={aoEscolherForma} />
+      {mostrarEmail && <CampoEmailPagador emailPagador={emailPagador} aoMudarEmail={aoMudarEmail} />}
       {erro && (
         <p role="alert" className="text-sm text-perigo">
           {erro}

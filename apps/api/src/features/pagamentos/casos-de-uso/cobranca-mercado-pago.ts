@@ -46,11 +46,12 @@ export function mercadoPagoLiberadoPara(mercadoPago: MercadoPagoNoServidor, empr
 }
 
 /**
- * PRONTO PARA COBRAR AGORA: liberado para a empresa, cobranças novas ligadas, e-mail de pagador
- * configurado, Compra Rápida na empresa, provedor ATIVO na Central e conexão válida deste ambiente.
+ * PRONTO PARA COBRAR AGORA: liberado para a empresa, cobranças novas ligadas, Compra Rápida na
+ * empresa, provedor ATIVO na Central e conexão válida deste ambiente. (O e-mail do comprador é de
+ * cada pedido: conta verificada ou informado na compra.)
  */
 export async function mercadoPagoProntoPara({ banco, mercadoPago }: { banco: Banco; mercadoPago: MercadoPagoNoServidor }, empresaId: string): Promise<boolean> {
-  if (!mercadoPagoLiberadoPara(mercadoPago, empresaId) || !mercadoPago.novasCobrancas || !mercadoPago.emailPagador) return false;
+  if (!mercadoPagoLiberadoPara(mercadoPago, empresaId) || !mercadoPago.novasCobrancas) return false;
   if (!(await empresaTemCapacidade(banco, empresaId, "compra_rapida"))) return false;
   if (!(await provedorEstaAtivo(banco, empresaId, "mercado_pago"))) return false;
   const conexao = await buscarConexaoProvedor(banco, empresaId, "mercado_pago");
@@ -75,38 +76,46 @@ export function cobrancaPixDaLinha(cobranca: CobrancaProvedorRegistro): Cobranca
   return { copiaECola: cobranca.copiaECola, confirmacaoAutomatica: true, expiraEm: cobranca.expiraEm?.toISOString() ?? null };
 }
 
-export type ResultadoCriacaoMercadoPago = { tipo: "cobranca"; cobranca: CobrancaProvedorRegistro } | { tipo: "recusada" } | { tipo: "indisponivel" };
+export type ResultadoCriacaoMercadoPago = { tipo: "cobranca"; cobranca: CobrancaProvedorRegistro } | { tipo: "recusada" } | { tipo: "sem-email" } | { tipo: "indisponivel" };
 
 /**
  * Cria (ou retoma, com a mesma chave) a cobrança do pedido. `existente` = reserva `criando` de uma
  * tentativa anterior que não terminou. Quem chama já decidiu que o pedido é cobrado pelo Mercado Pago.
+ * `emailPagador` = e-mail VERDADEIRO do comprador (`payer.email`, obrigatório na Orders API): sem ele,
+ * nenhuma cobrança nova (`sem-email`); nunca um endereço genérico no lugar. Vai cifrado na reserva.
  */
 export async function criarCobrancaMercadoPago(
   dependencias: DependenciasCobrancaMercadoPago,
-  pedido: { empresaId: string; pedidoId: string; totalCentavos: number },
+  pedido: { empresaId: string; pedidoId: string; totalCentavos: number; emailPagador: string | null },
   existente: CobrancaProvedorRegistro | null = null,
 ): Promise<ResultadoCriacaoMercadoPago> {
-  const { banco, mercadoPago } = dependencias;
-  if (!mercadoPago.novasCobrancas || !mercadoPago.emailPagador || !mercadoPagoLiberadoPara(mercadoPago, pedido.empresaId)) return { tipo: "indisponivel" };
+  const { banco, mercadoPago, cifragem } = dependencias;
+  if (!mercadoPago.novasCobrancas || !mercadoPagoLiberadoPara(mercadoPago, pedido.empresaId)) return { tipo: "indisponivel" };
+  const emailNovo = pedido.emailPagador;
+  if (!existente && !emailNovo) return { tipo: "sem-email" };
   const acesso = await obterAcessoMercadoPago(dependencias, pedido.empresaId);
   if (!acesso) return { tipo: "indisponivel" };
   // Retomada: a conta conectada mudou desde a reserva → não cria nada na conta nova com a chave antiga.
   if (existente && (existente.contaExternaId !== acesso.contaExternaId || existente.modoTeste !== acesso.modoTeste)) return { tipo: "indisponivel" };
 
-  const reserva =
-    existente ??
-    (await reservarCobranca(banco, {
+  let reserva = existente;
+  if (!reserva && emailNovo) {
+    reserva = await reservarCobranca(banco, {
       empresaId: pedido.empresaId,
       pedidoId: pedido.pedidoId,
       provedor: "mercado_pago",
       contaExternaId: acesso.contaExternaId,
       modoTeste: acesso.modoTeste,
       valorCentavos: pedido.totalCentavos,
-    }));
+      emailPagadorCifrado: cifragem.cifrar(emailNovo),
+    });
+  }
   if (!reserva) return { tipo: "indisponivel" };
   if (reserva.situacao !== "criando") return { tipo: "cobranca", cobranca: reserva };
 
-  const emailPagador = mercadoPago.emailPagador;
+  // Retomada usa o e-mail guardado na reserva (o mesmo da primeira tentativa, com a mesma chave).
+  const emailPagador = reserva.emailPagadorCifrado ? cifragem.decifrar(reserva.emailPagadorCifrado) : null;
+  if (!emailPagador) return { tipo: "indisponivel" };
   let order: OrderMercadoPago;
   try {
     order = await comAcesso(dependencias, pedido.empresaId, acesso, (token) =>
@@ -144,7 +153,7 @@ export async function criarCobrancaMercadoPago(
 export async function conciliarCobrancaMercadoPago(dependencias: DependenciasCobrancaMercadoPago, cobranca: CobrancaProvedorRegistro): Promise<CobrancaProvedorRegistro> {
   const { banco } = dependencias;
   if (cobranca.situacao === "criando") {
-    const resultado = await criarCobrancaMercadoPago(dependencias, { empresaId: cobranca.empresaId, pedidoId: cobranca.pedidoId, totalCentavos: cobranca.valorCentavos }, cobranca);
+    const resultado = await criarCobrancaMercadoPago(dependencias, { empresaId: cobranca.empresaId, pedidoId: cobranca.pedidoId, totalCentavos: cobranca.valorCentavos, emailPagador: null }, cobranca);
     return resultado.tipo === "cobranca" ? resultado.cobranca : cobranca;
   }
   if (!cobranca.idExterno) return cobranca;

@@ -22,7 +22,7 @@ export function criarProvedorMercadoPago({ banco, mercadoPago }: { banco: Banco;
     capacidades: ["pix", "qr_code", "copia_e_cola", "confirmacao_automatica"],
     tipoConexao: "oauth",
     disponivelPara: async (recebedor) => mercadoPago.empresasLiberadas.has(recebedor.empresaId) && (await empresaTemCapacidade(banco, recebedor.empresaId, "compra_rapida")),
-    liberadoParaUso: () => mercadoPago.novasCobrancas && mercadoPago.emailPagador !== null,
+    liberadoParaUso: () => mercadoPago.novasCobrancas,
     async conexao(recebedor) {
       const conexao = await buscarConexaoProvedor(banco, recebedor.empresaId, "mercado_pago");
       if (!conexao) return { situacao: "nao_configurada", atualizadaEm: null, modoTeste: null };

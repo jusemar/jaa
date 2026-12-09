@@ -61,7 +61,6 @@ const mercadoPagoFalso: MercadoPagoNoServidor = {
   // Cobranças novas desligadas: conectar não muda nenhuma venda.
   novasCobrancas: false,
   segredoWebhook: null,
-  emailPagador: null,
 };
 
 const ctx = criarAmbienteIntegracao({

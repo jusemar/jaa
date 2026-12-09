@@ -140,3 +140,14 @@ describe("clientes HTTP do Mercado Pago (fetch falso)", () => {
     assert.equal(new ErroApiMercadoPago(503).definitivo, false);
   });
 });
+
+describe("e-mail verdadeiro da conta (payer.email)", () => {
+  it("só verificado, válido e de domínio real: técnico do telefone e do visitante nunca valem", async () => {
+    const { emailVerdadeiroDaConta } = await import("../src/features/autenticacao/lib/email.js");
+    assert.equal(emailVerdadeiroDaConta({ email: " Pessoa@Exemplo.com ", emailVerified: true }), "pessoa@exemplo.com");
+    assert.equal(emailVerdadeiroDaConta({ email: "pessoa@exemplo.com", emailVerified: false }), null);
+    assert.equal(emailVerdadeiroDaConta({ email: "a1b2@email-tecnico.jaa.invalid", emailVerified: true }), null);
+    assert.equal(emailVerdadeiroDaConta({ email: "x@visitante.jaa.invalid", emailVerified: true }), null);
+    assert.equal(emailVerdadeiroDaConta({ email: "não é e-mail", emailVerified: true }), null);
+  });
+});

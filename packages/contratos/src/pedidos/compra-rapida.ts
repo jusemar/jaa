@@ -117,6 +117,12 @@ export const criarCompraRapidaEntradaSchema = z
       .refine((itens) => new Set(itens.map((item) => item.produtoId)).size === itens.length, "Cada produto aparece uma vez só."),
     // Escolha do cliente entre as `formasPagamento` oferecidas. Opcional: ausente ou não oferecida = o servidor escolhe.
     provedorPagamento: idProvedorPagamentoSchema.optional(),
+    /*
+     * E-mail do comprador, só para o Pix do Mercado Pago (a Orders API exige `payer.email`) e só quando a
+     * conta não tem e-mail verificado: a API responde EMAIL_PAGADOR_NECESSARIO e a tela pede. Nunca para o
+     * Pix direto. Não altera o cadastro da conta.
+     */
+    emailPagador: z.string().trim().toLowerCase().max(254).pipe(z.email("E-mail inválido.")).optional(),
   })
   .strict();
 

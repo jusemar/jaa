@@ -78,7 +78,6 @@ const mercadoPago: MercadoPagoNoServidor | null =
         empresasLiberadas: new Set(ambiente.MERCADO_PAGO_EMPRESAS),
         novasCobrancas: ambiente.MERCADO_PAGO_NOVAS_COBRANCAS === "ativas",
         segredoWebhook: ambiente.MERCADO_PAGO_WEBHOOK_SECRET ?? null,
-        emailPagador: ambiente.MERCADO_PAGO_EMAIL_PAGADOR ?? null,
       }
     : null;
 
@@ -108,7 +107,7 @@ if (!mercadoPago && variaveisMercadoPago.some(Boolean)) {
 if (mercadoPago) {
   // Só a situação (quantas empresas, interruptores), nunca ids nem segredos.
   servidor.log.info(
-    { ambiente: mercadoPago.modoTeste ? "teste" : "producao", empresasLiberadas: mercadoPago.empresasLiberadas.size, novasCobrancas: mercadoPago.novasCobrancas, webhook: mercadoPago.segredoWebhook !== null, emailPagador: mercadoPago.emailPagador !== null },
+    { ambiente: mercadoPago.modoTeste ? "teste" : "producao", empresasLiberadas: mercadoPago.empresasLiberadas.size, novasCobrancas: mercadoPago.novasCobrancas, webhook: mercadoPago.segredoWebhook !== null },
     "Mercado Pago montado",
   );
 }

@@ -91,6 +91,8 @@ export const codigoErroApiSchema = z.enum([
   "COMPRA_RAPIDA_INDISPONIVEL",
   "PRODUTO_COM_MONTAGEM",
   "LIMITE_DE_PEDIDOS_ATINGIDO",
+  // Central de Pagamentos: o Pix do Mercado Pago precisa do e-mail do comprador (a conta não tem um verificado).
+  "EMAIL_PAGADOR_NECESSARIO",
   "CONVERSA_CONSIGO_MESMO",
   "CONVERSA_NAO_ENCONTRADA",
   "ID_CLIENTE_REUTILIZADO",
