@@ -255,6 +255,11 @@ export function ListaPedidosEmpresa({
                 </span>
               )}
             </button>
+              {pedido.pagamentosExcedentes && pedido.pagamentosExcedentes.length > 0 ? (
+                <span data-pagamento-excedente-na-lista className="mt-1 self-start rounded-jaa-compacto border border-perigo/60 bg-perigo/5 px-1.5 py-0.5 text-[11px] font-bold text-perigo">
+                  ⚠ Devolver {formatarPrecoCentavos(pedido.pagamentosExcedentes.reduce((soma, excedente) => soma + excedente.valorCentavos, 0))} ao cliente: {pedido.status === "cancelado" ? "pago depois do cancelamento" : "pagamento a mais"}
+                </span>
+              ) : null}
               {compraRapida ? (
                 <span data-origem-pedido="compra_rapida" className="mt-1 self-start rounded-jaa-compacto bg-ouro/25 px-1.5 py-0.5 text-[11px] font-semibold text-conteudo">
                   ⚡ Compra rápida · {ROTULO_MODALIDADE_PEDIDO.retirada}

@@ -21,6 +21,7 @@ import {
 } from "../casos-de-uso/gerir-pedidos-empresa.js";
 import type { CanalEventosEntregas } from "../../entregas/lib/eventos-entregas.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
+import type { PixDireto } from "../lib/pix-direto.js";
 import { serializarPedido, serializarPedidoDaEmpresa } from "../lib/serializar-pedido.js";
 
 const parametrosEmpresaSchema = z.object({ empresaId: z.uuid() });
@@ -44,6 +45,8 @@ export function registrarRotasPedidosEmpresa(
     autenticacao: Autenticacao;
     eventosPedidos: CanalEventosPedidos;
     eventosEntregas: CanalEventosEntregas;
+    // Recebimento da Compra Rápida: encerra a cobrança externa antes de a empresa cancelar um pedido não pago.
+    pixDireto?: PixDireto;
   },
 ) {
   const preHandler = exigirIdentidadeAutenticada(dependencias);
@@ -77,7 +80,7 @@ export function registrarRotasPedidosEmpresa(
     const resultado = await obterPedidoDaEmpresaAutorizado(banco, usuarioId, parametros.data.empresaId, parametros.data.pedidoId);
     if (resultado.tipo === "empresa-nao-encontrada") return responder(resposta, 404, NAO_ENCONTRADA);
     if (resultado.tipo === "pedido-nao-encontrado") return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
-    return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa));
+    return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa), { paraEmpresa: true });
   });
 
   async function alterar(requisicao: FastifyRequest, resposta: FastifyReply, intencaoDe: (corpo: unknown) => IntencaoStatus | null) {
@@ -109,8 +112,18 @@ export function registrarRotasPedidosEmpresa(
           codigo: "TRANSICAO_PEDIDO_INVALIDA",
           mensagem: "Este pedido não está mais nesse estado. Recarregue para ver a situação atual.",
         });
+      case "pagamento-confirmado":
+        return responder(resposta, 409, {
+          codigo: "PAGAMENTO_JA_CONFIRMADO",
+          mensagem: `O Pix do pedido #${String(resultado.pedido.pedido.numero).padStart(4, "0")} já tinha sido pago: o pagamento foi confirmado e o pedido NÃO foi cancelado.`,
+        });
+      case "cobranca-indefinida":
+        return responder(resposta, 503, {
+          codigo: "CANCELAMENTO_INDISPONIVEL",
+          mensagem: "Não foi possível confirmar a situação do Pix no provedor agora. O pedido não foi cancelado: tente de novo em instantes.",
+        });
       case "alterado":
-        return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa));
+        return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa), { paraEmpresa: true });
     }
   }
 

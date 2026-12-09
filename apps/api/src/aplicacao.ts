@@ -259,7 +259,7 @@ export async function criarAplicacao({
     eventosEntregas,
     urlPublica: (chave) => armazenamento.urlPublica(chave),
   });
-  registrarRotasPedidosEmpresa(servidor, { banco, autenticacao, eventosPedidos, eventosEntregas });
+  registrarRotasPedidosEmpresa(servidor, { banco, autenticacao, eventosPedidos, eventosEntregas, pixDireto: recebimentoCompraRapida });
   registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto: recebimentoCompraRapida, armazenamento });
   registrarRotasRecebimentoPix(servidor, { banco, autenticacao, pixDireto });
   // Central de Pagamentos: só os provedores implementados — o Pix direto (mesma fronteira `PixDireto`) e,

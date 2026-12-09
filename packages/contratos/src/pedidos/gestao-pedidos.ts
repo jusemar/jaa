@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { participanteConversaSchema } from "../conversas/conversa.ts";
-import { formaPagamentoEntregaSchema, origemPedidoSchema } from "./pedido.ts";
+import { formaPagamentoEntregaSchema, origemPedidoSchema, pagamentoExcedenteSchema } from "./pedido.ts";
 import { entregadorAtribuidoSchema, eventoAtribuicaoSchema } from "../entregas/entregador.ts";
 import { dataLocalSchema, periodoPedidosSchema, problemaDoPeriodoPersonalizado } from "./periodo-pedidos.ts";
 import type { SaidaEntrega } from "../entregas/saida.ts";
@@ -123,6 +123,8 @@ export const pedidoDaEmpresaSchema = z.object({
   confirmacaoAutomatica: z.literal(true).optional(),
   // Compra Rápida: o provedor que COBROU o pedido (Central de Pagamentos). Ausente = ainda sem cobrança.
   provedorPagamento: idProvedorPagamentoSchema.optional(),
+  // Pagamentos a DEVOLVER (recebidos com o pedido cancelado ou já pago). Ausente = nenhum.
+  pagamentosExcedentes: z.array(pagamentoExcedenteSchema).optional(),
   criadoEm: z.iso.datetime(),
 });
 

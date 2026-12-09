@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Banco } from "@jaa/banco";
 import { cobrancasPix, cobrancasProvedorPagamento, destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
-import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IdProvedorPagamento, IntervaloDePedidos, ModalidadePedido, ItemPedido, OrigemPedido, StatusPedido, Uf } from "@jaa/contratos";
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IdProvedorPagamento, PagamentoExcedente, IntervaloDePedidos, ModalidadePedido, ItemPedido, OrigemPedido, StatusPedido, Uf } from "@jaa/contratos";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 
 export type PedidoRegistro = typeof pedidos.$inferSelect;
 
@@ -21,6 +21,8 @@ export interface PedidoComItensRegistro {
   // Cobrado por provedor com confirmação automática (Central de Pagamentos): o balcão não confirma à mão.
   confirmacaoAutomatica: boolean;
   provedorPagamento: IdProvedorPagamento | null;
+  // Pagamentos a DEVOLVER (`pagamento_excedente`), só da Compra Rápida; vazio = nenhum.
+  pagamentosExcedentes: PagamentoExcedente[];
 }
 
 /*
@@ -39,6 +41,12 @@ export const temCobrancaAutomaticaViva = sql<boolean>`exists (select 1 from ${co
  */
 const pedidoId = sql`${sql.identifier("pedidos")}.${sql.identifier("id")}`;
 export const provedorQueCobrou = sql<IdProvedorPagamento | null>`case when exists (select 1 from ${cobrancasPix} where ${cobrancasPix.pedidoId} = ${pedidoId}) then 'pix_direto' else (select ${cobrancasProvedorPagamento.provedor}::text from ${cobrancasProvedorPagamento} where ${cobrancasProvedorPagamento.pedidoId} = ${pedidoId} and not (${cobrancasProvedorPagamento.situacao} = 'falhou' and ${cobrancasProvedorPagamento.detalheExterno} is not distinct from 'recusada_na_criacao') order by ${cobrancasProvedorPagamento.criadoEm} desc, ${cobrancasProvedorPagamento.id} desc limit 1) end`;
+
+/*
+ * Cobranças marcadas como EXCEDENTE (o pedido já não esperava o dinheiro: cancelado ou pago por outra).
+ * Só a Compra Rápida tem cobrança de provedor; nos outros pedidos nem consulta. Data em ISO UTC ("Z").
+ */
+export const pagamentosExcedentesDoPedido = sql<PagamentoExcedente[]>`case when ${sql.identifier("pedidos")}.${sql.identifier("origem")} = 'compra_rapida' then coalesce((select json_agg(json_build_object('provedor', ${cobrancasProvedorPagamento.provedor}::text, 'valorCentavos', ${cobrancasProvedorPagamento.valorCentavos}, 'recebidoEm', to_char(${cobrancasProvedorPagamento.pagaEm} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by ${cobrancasProvedorPagamento.criadoEm}, ${cobrancasProvedorPagamento.id}) from ${cobrancasProvedorPagamento} where ${cobrancasProvedorPagamento.pedidoId} = ${pedidoId} and ${cobrancasProvedorPagamento.pagamentoExcedente}), '[]'::json) else '[]'::json end`;
 
 /** Escolha a gravar em SNAPSHOT (nome do grupo, nome da opção e acréscimo do momento da compra). */
 export interface EscolhaParaGravar {
@@ -282,10 +290,11 @@ async function montarPedido(banco: Banco, pedido: PedidoRegistro | undefined): P
   if (!cliente) throw new Error("Pedido sem identidade de cliente.");
   const [destino] = await banco.select().from(destinosPedido).where(eq(destinosPedido.pedidoId, pedido.id)).limit(1);
   const [automatica] =
-    pedido.origem === "compra_rapida" ? await banco.select({ viva: temCobrancaAutomaticaViva, provedor: provedorQueCobrou }).from(pedidos).where(eq(pedidos.id, pedido.id)).limit(1) : [];
+    pedido.origem === "compra_rapida" ? await banco.select({ viva: temCobrancaAutomaticaViva, provedor: provedorQueCobrou, excedentes: pagamentosExcedentesDoPedido }).from(pedidos).where(eq(pedidos.id, pedido.id)).limit(1) : [];
   return {
     confirmacaoAutomatica: automatica?.viva === true,
     provedorPagamento: automatica?.provedor ?? null,
+    pagamentosExcedentes: automatica?.excedentes ?? [],
     pedido,
     itens,
     cliente,
@@ -326,6 +335,7 @@ export interface PedidoDaEmpresaRegistro {
   simulado: boolean;
   confirmacaoAutomatica: boolean;
   provedorPagamento: IdProvedorPagamento | null;
+  pagamentosExcedentes: PagamentoExcedente[];
   id: string;
   numero: number;
   status: StatusPedido;
@@ -365,6 +375,7 @@ export async function listarPedidosDaEmpresa(
       simulado: pedidos.simulado,
       confirmacaoAutomatica: temCobrancaAutomaticaViva,
       provedorPagamento: provedorQueCobrou,
+      pagamentosExcedentes: pagamentosExcedentesDoPedido,
       conversaId: pedidos.conversaId,
       subtotalCentavos: pedidos.subtotalCentavos,
       freteFinalCentavos: pedidos.freteFinalCentavos,
@@ -440,6 +451,12 @@ export async function alterarStatusPedido(
     operadorUsuarioId: string;
     // Compra Rápida entregue: só com o pagamento JÁ confirmado no banco (sem janela entre conferir e gravar).
     exigirPagamentoConfirmado?: boolean;
+    /*
+     * Cancelar pedido da Compra Rápida AINDA NÃO PAGO: só sem pagamento confirmado e sem cobrança de provedor
+     * viva (criando/pendente/paga) no momento do UPDATE — a mesma guarda do cancelamento pelo cliente. Uma
+     * cobrança criada ou paga entre o encerramento no provedor e esta gravação impede o cancelamento.
+     */
+    exigirSemPagamentoNemCobrancaViva?: boolean;
   },
 ): Promise<ResultadoAlteracaoStatus> {
   return banco.transaction(async (transacao) => {
@@ -452,6 +469,7 @@ export async function alterarStatusPedido(
           eq(pedidos.empresaId, dados.empresaId),
           eq(pedidos.status, dados.statusEsperado),
           ...(dados.exigirPagamentoConfirmado ? [isNotNull(pedidos.pagamentoConfirmadoEm)] : []),
+          ...(dados.exigirSemPagamentoNemCobrancaViva ? [isNull(pedidos.pagamentoConfirmadoEm), sql`not ${temCobrancaAutomaticaViva}`] : []),
         ),
       )
       .returning();

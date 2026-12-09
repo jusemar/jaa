@@ -190,6 +190,26 @@ export const destinoPedidoSchema = z.object({
 
 export type DestinoPedido = z.infer<typeof destinoPedidoSchema>;
 
+/*
+ * PAGAMENTO EXCEDENTE (só para quem administra): dinheiro que chegou por um provedor com confirmação
+ * automática quando o pedido já não o esperava (cancelado antes, ou pago por outra cobrança). Nunca é o
+ * pagamento do pedido: não confirma, não reativa e não conta como venda. A devolução é feita pela
+ * empresa, fora do Jaaa; o Jaaa não registra devolução, então nunca a mostra como feita.
+ */
+export const pagamentoExcedenteSchema = z.object({
+  provedor: idProvedorPagamentoSchema,
+  valorCentavos: z.number().int().nonnegative(),
+  recebidoEm: z.iso.datetime().nullable(),
+});
+export type PagamentoExcedente = z.infer<typeof pagamentoExcedenteSchema>;
+
+/** Orientação de devolução de um pagamento excedente, pelo provedor que recebeu. */
+export function orientacaoDevolucaoExcedente(provedor: IdProvedorPagamento): string {
+  return provedor === "pix_direto"
+    ? "Devolva o valor ao cliente pelo seu banco (Pix de devolução) e guarde o comprovante."
+    : `Devolva o valor ao cliente pelo ${NOME_PROVEDOR_PAGAMENTO[provedor]}, na própria venda recebida (opção de devolver o dinheiro).`;
+}
+
 export const pedidoSchema = z.object({
   id: z.uuid(),
   numero: z.number().int().positive(),
@@ -230,6 +250,8 @@ export const pedidoSchema = z.object({
   confirmacaoAutomatica: z.literal(true).optional(),
   // Compra Rápida: o provedor que COBROU o pedido (Central de Pagamentos). Ausente = ainda sem cobrança.
   provedorPagamento: idProvedorPagamentoSchema.optional(),
+  // Só nas rotas da EMPRESA e só quando houver: pagamentos a DEVOLVER (ver `pagamentoExcedenteSchema`).
+  pagamentosExcedentes: z.array(pagamentoExcedenteSchema).optional(),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });

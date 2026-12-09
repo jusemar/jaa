@@ -254,7 +254,7 @@ export function registrarRotasCompraRapida(
       case "nao-confirmavel":
         return responder(resposta, 409, { codigo: "TRANSICAO_PEDIDO_INVALIDA", mensagem: "Este pedido não aceita confirmação de pagamento. Recarregue para ver a situação atual." });
       case "confirmado":
-        return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa));
+        return serializarPedido(resultado.pedido, serializarEmpresaPublica(resultado.empresa), { paraEmpresa: true });
     }
   });
 }

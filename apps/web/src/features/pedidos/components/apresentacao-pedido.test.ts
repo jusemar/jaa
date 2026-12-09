@@ -177,3 +177,42 @@ describe("conversa sem sobras do pedido", () => {
     assert.equal(conversa.includes("avisoPedido"), false);
   });
 });
+
+describe("pagamento EXCEDENTE no detalhe da empresa", () => {
+  const cancelado: Pedido = {
+    ...pedido,
+    origem: "compra_rapida",
+    modalidade: "retirada",
+    formaPagamentoNaEntrega: "pix",
+    trocoParaCentavos: null,
+    status: "cancelado",
+    motivoCancelamento: "Produto acabou",
+    pagamentoConfirmadoEm: null,
+    provedorPagamento: "mercado_pago",
+    pagamentosExcedentes: [{ provedor: "mercado_pago", valorCentavos: 2600, recebidoEm: "2026-12-09T18:00:00.000Z" }],
+  };
+
+  it("alerta destacado com valor, provedor e a devolução pendente pelo Mercado Pago; o pedido continua cancelado e não pago", () => {
+    const html = renderToStaticMarkup(createElement(DetalhePedido, { pedido: cancelado }));
+    const conteudo = texto(html);
+    assert.match(html, /data-pagamento-excedente/);
+    assert.match(html, /role="alert"/);
+    assert.match(conteudo, /Pagamento recebido depois do cancelamento: devolução pendente/);
+    assert.match(conteudo, /R\$\s?26,00 recebidos pelo Mercado Pago/);
+    assert.match(conteudo, /Devolva o valor ao cliente pelo Mercado Pago/);
+    assert.match(conteudo, /O Jaaa não faz nem registra a devolução/);
+    assert.match(conteudo, /— não pago/);
+    assert.doesNotMatch(conteudo, /devolvido|devolução feita|reembolsado/i);
+    assert.doesNotMatch(html, /data-pagamento-confirmado/);
+  });
+
+  it("Pix direto: orienta a devolução manual pelo banco", () => {
+    const html = renderToStaticMarkup(createElement(DetalhePedido, { pedido: { ...cancelado, pagamentosExcedentes: [{ provedor: "pix_direto", valorCentavos: 1000, recebidoEm: null }] } }));
+    assert.match(texto(html), /pelo seu banco \(Pix de devolução\)/);
+  });
+
+  it("nunca na visão do cliente, e nada sem excedente", () => {
+    assert.doesNotMatch(renderToStaticMarkup(createElement(DetalhePedido, { pedido: cancelado, visaoCliente: true })), /data-pagamento-excedente/);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(DetalhePedido, { pedido: { ...cancelado, pagamentosExcedentes: undefined } })), /data-pagamento-excedente/);
+  });
+});

@@ -1,5 +1,7 @@
 import {
+  NOME_PROVEDOR_PAGAMENTO,
   ROTULO_MODALIDADE_PEDIDO,
+  orientacaoDevolucaoExcedente,
   rotuloPagamento,
   formatarCep,
   formatarEnderecoResumido,
@@ -12,6 +14,7 @@ import {
   type DestinoPedido,
   type ModalidadePedido,
   type OrigemPedido,
+  type PagamentoExcedente,
   type Pedido,
   type ResumoPedido,
   type StatusPedido,
@@ -23,7 +26,7 @@ import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 // Interface TÉCNICA do Pedido Jaa: card na conversa e detalhe. O Jaa não processa pagamento; só mostra
 // como o cliente pretende pagar NA ENTREGA. Troco aparece SOMENTE no dinheiro com troco.
 
-function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade" | "pagamentoConfirmadoEm" | "provedorPagamento"> }) {
+function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade" | "pagamentoConfirmadoEm" | "provedorPagamento" | "status"> }) {
   const troco = trocoEsperadoCentavos(pedido);
   return (
     <>
@@ -36,6 +39,9 @@ function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntr
         {pedido.formaPagamentoNaEntrega === "pix" &&
           (pedido.pagamentoConfirmadoEm ? (
             <span data-pagamento-confirmado className="font-semibold text-marca"> — pago às {formatarHorarioMensagem(pedido.pagamentoConfirmadoEm)}</span>
+          ) : pedido.status === "cancelado" ? (
+            // Cancelado sem pagamento: nada mais a esperar (dinheiro que chegue depois é EXCEDENTE, à parte).
+            <span data-pagamento-nao-pago className="text-conteudo-suave"> — não pago</span>
           ) : (
             <span data-pagamento-aguardando className="font-semibold text-aviso">
               {pedido.provedorPagamento && pedido.provedorPagamento !== "pix_direto" ? " — aguardando pagamento (confirma sozinho)" : " — aguardando confirmação no extrato"}
@@ -49,6 +55,33 @@ function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntr
         </p>
       )}
     </>
+  );
+}
+
+/*
+ * PAGAMENTO EXCEDENTE (só a empresa recebe isso da API): dinheiro que chegou quando o pedido já não o
+ * esperava. Separado do pagamento do pedido, que continua como está (cancelado segue cancelado). O Jaaa
+ * não faz nem registra a devolução: a mensagem nunca diz que foi devolvido.
+ */
+export function tituloPagamentoExcedente(status: StatusPedido): string {
+  return status === "cancelado" ? "Pagamento recebido depois do cancelamento" : "Pagamento a mais neste pedido";
+}
+
+export function AvisoPagamentoExcedente({ excedentes, status }: { excedentes: readonly PagamentoExcedente[]; status: StatusPedido }) {
+  if (excedentes.length === 0) return null;
+  return (
+    <div data-pagamento-excedente role="alert" className="my-1 flex flex-col gap-1 rounded-jaa border-2 border-perigo/60 bg-perigo/5 px-3 py-2 text-sm text-conteudo">
+      <p className="font-bold text-perigo">⚠ {tituloPagamentoExcedente(status)}: devolução pendente</p>
+      <ul className="flex flex-col gap-1">
+        {excedentes.map((excedente, indice) => (
+          <li key={indice} data-excedente-provedor={excedente.provedor} className="text-xs">
+            <span className="font-semibold">{formatarPrecoCentavos(excedente.valorCentavos)}</span> recebidos pelo {NOME_PROVEDOR_PAGAMENTO[excedente.provedor]}
+            {excedente.recebidoEm ? ` às ${formatarHorarioMensagem(excedente.recebidoEm)}` : ""}. {orientacaoDevolucaoExcedente(excedente.provedor)}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-conteudo-suave">Este valor não é o pagamento do pedido e precisa voltar ao cliente. O Jaaa não faz nem registra a devolução.</p>
+    </div>
   );
 }
 
@@ -278,6 +311,7 @@ export function DetalhePedido({
         <EnderecoDoPedido destino={pedido.destino} aoVerNoMapa={aoVerPontoNoMapa} />
       )}
       <LinhaPagamento pedido={pedido} />
+      {!visaoCliente && pedido.pagamentosExcedentes ? <AvisoPagamentoExcedente excedentes={pedido.pagamentosExcedentes} status={pedido.status} /> : null}
       <p data-status-pedido={pedido.status}>Status: {rotuloStatus}</p>
       {pedido.motivoCancelamento && (
         <p data-motivo-cancelamento className="text-xs text-perigo">

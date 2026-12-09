@@ -142,6 +142,11 @@ Ficam para a E4, com o primeiro uso: cobranças (no máximo uma ativa por pedido
 
 O cliente cancela sozinho só o pedido que AGUARDA pagamento. A fronteira `PixDireto` ganhou `encerrarCobranca` (`recebimento-compra-rapida.ts` → `encerrarCobrancaMercadoPago`): consulta a order (paga → confirma o pedido e o cancelamento é recusado), cancela a pendente com `POST /v1/orders/{id}/cancel` (chave de idempotência `cancelar-<cobrança>`; o Mercado Pago só cancela `action_required`) e aplica a resposta pela mesma conciliação. Reserva `criando`, conta trocada ou falha = `aguarde` (nada é cancelado). O pedido só é cancelado com nenhuma cobrança `criando/pendente/paga` (UPDATE condicional). Pagamento que chegue depois disso continua sendo EXCEDENTE registrado. Pedido PAGO não tem cancelamento pelo cliente: estorno exige fluxo próprio (pendência, ver abaixo).
 
+## Cancelamento pela empresa e pagamento excedente (2026-12-09)
+
+- **Empresa cancela Compra Rápida ainda NÃO paga**: o mesmo caminho seguro do cliente, dentro de `executarAlteracaoStatusPedido` (o único caminho de transição). `encerrarCobranca` consulta o estado real e encerra a order no provedor ANTES; paga nesse meio tempo → o pedido é CONFIRMADO, não cancelado, e a empresa recebe 409 `PAGAMENTO_JA_CONFIRMADO` com o aviso; falha ou dúvida → 503 `CANCELAMENTO_INDISPONIVEL`, nada muda. O UPDATE (`alterarStatusPedido`, `exigirSemPagamentoNemCobrancaViva`) confere de novo no banco: sem pagamento confirmado e sem cobrança `criando/pendente/paga`. Pedido JÁ pago continua cancelável pela empresa como antes (devolução manual). APK antigo recebe o código novo como erro genérico; nada é cancelado.
+- **Pagamento excedente visível à gestão**: `pagamentosExcedentes` (provedor, valor, `recebidoEm`), só no detalhe, na lista e nas respostas das rotas da EMPRESA (`serializarPedido(..., { paraEmpresa: true })`); o cliente nunca recebe. Web: alerta destacado no detalhe ("Pagamento recebido depois do cancelamento: devolução pendente", com valor, provedor e `orientacaoDevolucaoExcedente`) e selo "Devolver R$ X" na lista. O pedido continua cancelado e "não pago"; o Jaaa não faz nem registra devolução e nunca a mostra como feita. Pix direto: sem registro confiável de recebimento num pedido cancelado (a confirmação é manual e recusada no cancelado), então não gera excedente; a orientação de devolução manual existe para quando houver. O app mobile não lista Compra Rápida, então não mostra.
+
 ## Liberação (E6; liberação geral disponível por configuração desde 2026-12-09, ainda não ligada)
 
 | Variável | Papel |
@@ -200,8 +205,6 @@ Confirmado nas páginas `mercadopago.com.br/developers/pt/...` (Orders: integra�
 
 ## Pendências
 
-- **Pagamento excedente invisível para a gestão**: o pagamento que chega com o pedido já cancelado é registrado (`cobrancas_provedor_pagamento.pagamento_excedente` + aviso no log), mas nenhuma tela mostra isso ao gestor. Proposta: indicar no pedido da empresa ("Pagamento recebido após o cancelamento: devolva pelo Mercado Pago") e na lista; devolução continua manual.
-- **Cancelamento PELA EMPRESA não encerra a order do Mercado Pago**: só o do cliente chama `encerrarCobranca`. Cancelado pela empresa enquanto aguardava pagamento, o Pix segue pagável até expirar (1 h) e um pagamento vira excedente. Proposta: o cancelamento da empresa também encerrar a cobrança (pago nesse meio tempo = confirma e avisa).
 - **Cancelamento de pedido PAGO** (proposta para aprovação): "Pedir cancelamento" pelo cliente vira uma SOLICITAÇÃO para o balcão (sem tocar no dinheiro); o gestor aprova e, no Mercado Pago, o estorno total sai por `POST /v1/orders/{id}/refund` com idempotência, conciliado pelo mesmo webhook (`estornada`); no Pix direto o estorno é manual e só registrado. Exige estado novo de solicitação (migration) e decisão de produto: prazo, quem aprova, pedido já preparado.
 
 - **Validação real (bloqueia a liberação)**: itens (a)–(e) acima, no teste controlado de R$ 1,00. Se a Orders API não aceitar o token de vendedor, a E4 precisa de outro caminho (decisão a tomar; nada implementado "para o caso").

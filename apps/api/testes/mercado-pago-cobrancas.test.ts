@@ -19,7 +19,9 @@ import {
   centralPagamentosSchema,
   compraRapidaPublicaSchema,
   empresaSchema,
+  listaPedidosEmpresaSchema,
   pedidoCompraRapidaSchema,
+  pedidoSchema,
   type Empresa,
   type EventoPedidoStatusAtualizado,
   type VisitanteAtual,
@@ -531,19 +533,38 @@ describe("expiração, cancelamento, recusa e pagamento tardio", () => {
     assert.equal(criacoes.at(-1)?.email, EMAIL_CLIENTE);
   });
 
-  it("pago DEPOIS de o pedido ser cancelado: registrado como excedente, o pedido continua cancelado", async () => {
+  it("pago DEPOIS de o pedido ser cancelado: registrado como excedente, o pedido continua cancelado e o GESTOR vê o valor a devolver", async () => {
     const cliente = await criarVisitante(liberada);
     const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
     const [cobranca] = await cobrancaDoPedido(pedido.id);
     assert.ok(cobranca?.idExterno);
     const cancelado = await ctx.api(dona, "POST", `/empresas/${liberada.id}/pedidos/${pedido.id}/cancelar`, { statusAtual: "recebido", motivo: "Cliente desistiu" });
     assert.equal(cancelado.statusCode, 200, cancelado.body);
+    assert.equal(pedidoSchema.parse(cancelado.json()).pagamentosExcedentes, undefined);
+    // O dinheiro chega mesmo assim (a order já cancelada no provedor): nunca ignorado.
     definirOrder(cobranca.idExterno, "processed", "accredited");
     await webhookOrder(cobranca.idExterno);
     await aguardarAte(async () => (await cobrancaDoPedido(pedido.id))[0]?.pagamentoExcedente === true);
     const linha = await pedidoNoBanco(pedido.id);
     assert.equal(linha?.status, "cancelado");
     assert.equal(linha?.pagamentoConfirmadoEm, null);
+
+    // Detalhe e lista da EMPRESA: o excedente aparece separado do pagamento do pedido (que continua sem confirmação).
+    const detalhe = pedidoSchema.parse((await ctx.api(dona, "GET", `/empresas/${liberada.id}/pedidos/${pedido.id}`)).json());
+    assert.equal(detalhe.status, "cancelado");
+    assert.equal(detalhe.pagamentoConfirmadoEm, null);
+    assert.equal(detalhe.pagamentosExcedentes?.length, 1);
+    assert.equal(detalhe.pagamentosExcedentes?.[0]?.provedor, "mercado_pago");
+    assert.equal(detalhe.pagamentosExcedentes?.[0]?.valorCentavos, pedido.totalCentavos);
+    assert.ok(detalhe.pagamentosExcedentes?.[0]?.recebidoEm);
+    const lista = listaPedidosEmpresaSchema.parse((await ctx.api(dona, "GET", `/empresas/${liberada.id}/pedidos?compraRapida=sim&filtro=todos`)).json());
+    const naLista = lista.pedidos.find((item) => item.id === pedido.id);
+    assert.equal(naLista?.pagamentosExcedentes?.[0]?.valorCentavos, pedido.totalCentavos);
+    // Pedido normal na mesma lista: nenhum excedente.
+    assert.ok(lista.pedidos.filter((item) => item.id !== pedido.id).every((item) => item.pagamentosExcedentes === undefined || item.pagamentosExcedentes.length > 0));
+    // O CLIENTE nunca vê o excedente.
+    const doCliente = (await ctx.api(cliente, "GET", `/pedidos/compra-rapida/${pedido.id}`)).json();
+    assert.ok(!JSON.stringify(doCliente).includes("pagamentosExcedentes"));
   });
 
   it("recusa definitiva na criação: nada existe no provedor, a reserva é encerrada e cai no Pix direto se pronto", async () => {
@@ -616,6 +637,102 @@ describe("cancelamento pelo CLIENTE com cobrança do Mercado Pago", () => {
     }
     assert.equal((await pedidoNoBanco(pedido.id))?.status, "recebido");
     assert.equal((await cobrancaDoPedido(pedido.id))[0]?.situacao, "pendente");
+  });
+});
+
+describe("cancelamento pela EMPRESA com cobrança do Mercado Pago", () => {
+  const cancelarPelaEmpresa = (pedidoId: string, quem = dona, empresa = liberada) =>
+    ctx.api(quem, "POST", `/empresas/${empresa.id}/pedidos/${pedidoId}/cancelar`, { statusAtual: "recebido", motivo: "Produto acabou" });
+
+  it("aguardando: a order é encerrada NO PROVEDOR antes de o pedido ser cancelado; repetir não chama o provedor de novo", async () => {
+    pixLigado = false;
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    const [cobranca] = await cobrancaDoPedido(pedido.id);
+    assert.ok(cobranca?.idExterno);
+
+    const resposta = await cancelarPelaEmpresa(pedido.id);
+    assert.equal(resposta.statusCode, 200, resposta.body);
+    assert.equal(pedidoSchema.parse(resposta.json()).status, "cancelado");
+    assert.deepEqual(cancelamentos.at(-1), { id: cobranca.idExterno, chave: `cancelar-${cobranca.id}` });
+    assert.equal((await cobrancaDoPedido(pedido.id))[0]?.situacao, "cancelada");
+
+    // Toque duplo / outro operador: o pedido já não está "recebido"; o provedor não é chamado de novo.
+    const antes = cancelamentos.length;
+    assert.equal((await cancelarPelaEmpresa(pedido.id)).statusCode, 409);
+    assert.equal(cancelamentos.length, antes);
+  });
+
+  it("pago no provedor sem o aviso ter chegado: o pedido é CONFIRMADO, não cancelado, e o gestor é avisado (409)", async () => {
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    const [cobranca] = await cobrancaDoPedido(pedido.id);
+    assert.ok(cobranca?.idExterno);
+    definirOrder(cobranca.idExterno, "processed", "accredited");
+    const antes = cancelamentos.length;
+
+    const resposta = await cancelarPelaEmpresa(pedido.id);
+    assert.equal(resposta.statusCode, 409, resposta.body);
+    assert.equal(resposta.json().codigo, "PAGAMENTO_JA_CONFIRMADO");
+    assert.match(resposta.json().mensagem, /NÃO foi cancelado/);
+    assert.equal(cancelamentos.length, antes);
+    const linha = await pedidoNoBanco(pedido.id);
+    assert.equal(linha?.status, "recebido");
+    assert.ok(linha?.pagamentoConfirmadoEm);
+    assert.equal((await cobrancaDoPedido(pedido.id))[0]?.pagamentoExcedente, false);
+  });
+
+  it("provedor fora do ar: o cancelamento é IMPEDIDO (503), o pedido e o Pix continuam como estavam", async () => {
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    falharCancelamento = true;
+    try {
+      const resposta = await cancelarPelaEmpresa(pedido.id);
+      assert.equal(resposta.statusCode, 503, resposta.body);
+      assert.equal(resposta.json().codigo, "CANCELAMENTO_INDISPONIVEL");
+    } finally {
+      falharCancelamento = false;
+    }
+    assert.equal((await pedidoNoBanco(pedido.id))?.status, "recebido");
+    assert.equal((await cobrancaDoPedido(pedido.id))[0]?.situacao, "pendente");
+    // Com o provedor de volta, o mesmo pedido cancela normalmente.
+    assert.equal((await cancelarPelaEmpresa(pedido.id)).statusCode, 200);
+  });
+
+  it("guarda no banco: cobrança viva que a consulta ao provedor não enxerga impede o cancelamento (nunca cancela às cegas)", async () => {
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    // A ÚLTIMA cobrança (a que o encerramento olha) já está encerrada; uma anterior ficou PAGA sem a
+    // confirmação do pedido ter sido gravada. Só a guarda do UPDATE enxerga isso — e recusa.
+    const [cobranca] = await cobrancaDoPedido(pedido.id);
+    assert.ok(cobranca);
+    await ctx.banco.update(cobrancasProvedorPagamento).set({ situacao: "cancelada" }).where(eq(cobrancasProvedorPagamento.id, cobranca.id));
+    const { id: _id, ...resto } = cobranca;
+    await ctx.banco.insert(cobrancasProvedorPagamento).values({
+      ...resto,
+      // Id MENOR que o da cobrança do pedido: a "última" (por id, UUIDv7) continua sendo a encerrada.
+      id: `00000000-0000-7000-8000-${randomBytes(6).toString("hex")}`,
+      situacao: "paga",
+      pagaEm: new Date(),
+      idExterno: null,
+      criadoEm: new Date(cobranca.criadoEm.getTime() - 60_000),
+    });
+    const antes = cancelamentos.length;
+    const resposta = await cancelarPelaEmpresa(pedido.id);
+    assert.equal(resposta.statusCode, 503, resposta.body);
+    assert.equal(cancelamentos.length, antes);
+    assert.equal((await pedidoNoBanco(pedido.id))?.status, "recebido");
+  });
+
+  it("isolamento: quem não opera a empresa não cancela e o provedor nem é consultado", async () => {
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    const antes = cancelamentos.length;
+    // Visitante não opera empresa nenhuma (CONTA_NECESSARIA); a dona, pela empresa errada: 404.
+    assert.equal((await cancelarPelaEmpresa(pedido.id, cliente)).statusCode, 403);
+    assert.equal((await cancelarPelaEmpresa(pedido.id, dona, foraDaLista)).statusCode, 404);
+    assert.equal(cancelamentos.length, antes);
+    assert.equal((await pedidoNoBanco(pedido.id))?.status, "recebido");
   });
 });
 

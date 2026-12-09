@@ -27,6 +27,7 @@ import { buscarAtribuicaoAtual } from "../../entregas/repositorios/repositorio-a
 import { montarResumoPedido } from "../lib/resumo-pedido.js";
 import { confirmarPagamentoCompraRapida } from "../repositorios/repositorio-compra-rapida.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
+import type { PixDireto } from "../lib/pix-direto.js";
 import {
   alterarStatusPedido,
   buscarPedidoDaEmpresa,
@@ -105,7 +106,14 @@ type ResultadoAlterar =
   // "Saiu para entrega" sem entregador atribuído e ativo.
   | { tipo: "entregador-nao-atribuido" }
   // Compra Rápida: entregar antes de a empresa confirmar o pagamento.
-  | { tipo: "pagamento-nao-confirmado" };
+  | { tipo: "pagamento-nao-confirmado" }
+  // Cancelar Compra Rápida não paga: o pagamento entrou no provedor antes — o pedido foi CONFIRMADO, não cancelado.
+  | { tipo: "pagamento-confirmado"; pedido: PedidoComItensRegistro; empresa: EmpresaPublicaRegistro }
+  // Cancelar Compra Rápida não paga: a cobrança do provedor não pôde ser encerrada nem verificada agora. Nada mudou.
+  | { tipo: "cobranca-indefinida" };
+
+// `pixDireto` (a fronteira de recebimento da Compra Rápida) encerra a cobrança externa antes do cancelamento.
+type DependenciasAlteracao = { banco: Banco; eventosPedidos: CanalEventosPedidos; eventosEntregas: CanalEventosEntregas; pixDireto?: PixDireto | undefined };
 
 /**
  * Avança um passo ou cancela, sempre em UMA transação (status atual + histórico). O `statusAtual`
@@ -113,12 +121,13 @@ type ResultadoAlterar =
  * gravado e a operação é recusada, em vez de produzir um histórico impossível.
  */
 export async function alterarStatusPedidoAutorizado(
-  { banco, eventosPedidos, eventosEntregas }: { banco: Banco; eventosPedidos: CanalEventosPedidos; eventosEntregas: CanalEventosEntregas },
+  dependencias: DependenciasAlteracao,
   usuarioId: string,
   empresaId: string,
   pedidoId: string,
   intencao: IntencaoStatus,
 ): Promise<ResultadoAlterar> {
+  const { banco } = dependencias;
   const acesso = await autorizarEmpresa(banco, usuarioId, empresaId, "gerenciar-pedidos");
   if (!acesso) return { tipo: "empresa-nao-encontrada" };
   /*
@@ -130,7 +139,7 @@ export async function alterarStatusPedidoAutorizado(
     const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
     if (pedido?.pedido.modalidade !== "retirada") return { tipo: "transicao-invalida", statusAtual: "pronto" };
   }
-  return executarAlteracaoStatusPedido({ banco, eventosPedidos, eventosEntregas }, usuarioId, empresaId, pedidoId, intencao);
+  return executarAlteracaoStatusPedido(dependencias, usuarioId, empresaId, pedidoId, intencao);
 }
 
 /**
@@ -140,7 +149,7 @@ export async function alterarStatusPedidoAutorizado(
  * saída (ele é o entregador atual dela). Quem chama é sempre um caso de uso que já autorizou.
  */
 export async function executarAlteracaoStatusPedido(
-  { banco, eventosPedidos, eventosEntregas }: { banco: Banco; eventosPedidos: CanalEventosPedidos; eventosEntregas: CanalEventosEntregas },
+  { banco, eventosPedidos, eventosEntregas, pixDireto }: DependenciasAlteracao,
   usuarioId: string,
   empresaId: string,
   pedidoId: string,
@@ -174,6 +183,27 @@ export async function executarAlteracaoStatusPedido(
   const exigirPagamentoConfirmado = atual.pedido.origem === "compra_rapida" && novoStatus === "entregue";
   if (exigirPagamentoConfirmado && !atual.pedido.pagamentoConfirmadoEm) return { tipo: "pagamento-nao-confirmado" };
 
+  /*
+   * CANCELAR COMPRA RÁPIDA AINDA NÃO PAGA: o mesmo caminho seguro do cancelamento pelo cliente. Antes de
+   * tocar no pedido, a cobrança externa é ENCERRADA no provedor (`encerrarCobranca`: consulta o estado real;
+   * paga → o pedido é confirmado e NÃO cancelado; pendente → cancelada lá; falha ou dúvida → nada muda). O
+   * UPDATE confere de novo, no banco, que não há pagamento nem cobrança viva. O Pix direto (estático) não
+   * tem cobrança externa a encerrar. Pedido JÁ PAGO segue o cancelamento de sempre (devolução manual).
+   */
+  const cancelarSemPagamento = intencao.tipo === "cancelar" && atual.pedido.origem === "compra_rapida" && !atual.pedido.pagamentoConfirmadoEm;
+  const desfechoNoProvedor = async (): Promise<ResultadoAlterar> => {
+    const relido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
+    const empresa = await buscarEmpresaPublicaPorId(banco, empresaId);
+    if (!relido || !empresa) return { tipo: "pedido-nao-encontrado" };
+    if (relido.pedido.pagamentoConfirmadoEm) return { tipo: "pagamento-confirmado", pedido: relido, empresa };
+    if (relido.pedido.status !== intencao.statusAtual) return { tipo: "transicao-invalida", statusAtual: relido.pedido.status };
+    return { tipo: "cobranca-indefinida" };
+  };
+  if (cancelarSemPagamento && pixDireto?.encerrarCobranca) {
+    const cobranca = await pixDireto.encerrarCobranca({ empresaId, pedidoId }).catch(() => "aguarde" as const);
+    if (cobranca !== "livre") return desfechoNoProvedor();
+  }
+
   const alteracao = await alterarStatusPedido(banco, {
     pedidoId,
     empresaId,
@@ -182,8 +212,13 @@ export async function executarAlteracaoStatusPedido(
     motivo: intencao.tipo === "cancelar" ? intencao.motivo : null,
     operadorUsuarioId: usuarioId,
     exigirPagamentoConfirmado,
+    exigirSemPagamentoNemCobrancaViva: cancelarSemPagamento,
   });
-  if (alteracao.tipo !== "alterado") return { tipo: "transicao-invalida", statusAtual: alteracao.statusAtual };
+  if (alteracao.tipo !== "alterado") {
+    // Recusado pela guarda do pagamento/cobrança (o status ainda é o esperado): diz o que de fato aconteceu.
+    if (cancelarSemPagamento && alteracao.statusAtual === intencao.statusAtual) return desfechoNoProvedor();
+    return { tipo: "transicao-invalida", statusAtual: alteracao.statusAtual };
+  }
 
   const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
   if (!pedido) throw new Error("Pedido alterado não encontrado.");

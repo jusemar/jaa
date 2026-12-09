@@ -4,7 +4,8 @@ import type { PedidoComItensRegistro, PedidoDaEmpresaRegistro } from "../reposit
 
 // Campos escolhidos um a um: nada de conta, membros, permissões, empresaId interno — e nenhum dado de
 // pagamento além da forma escolhida (o Jaa não processa pagamento).
-export function serializarPedido(registro: PedidoComItensRegistro, empresa: EmpresaPublica): Pedido {
+// `paraEmpresa`: só quem administra vê os pagamentos a devolver (o cliente nunca).
+export function serializarPedido(registro: PedidoComItensRegistro, empresa: EmpresaPublica, { paraEmpresa = false }: { paraEmpresa?: boolean } = {}): Pedido {
   const { pedido, itens, cliente, historico, destino } = registro;
   return {
     id: pedido.id,
@@ -20,6 +21,7 @@ export function serializarPedido(registro: PedidoComItensRegistro, empresa: Empr
     pagamentoConfirmadoEm: pedido.pagamentoConfirmadoEm?.toISOString() ?? null,
     ...(registro.confirmacaoAutomatica ? { confirmacaoAutomatica: true as const } : {}),
     ...(registro.provedorPagamento ? { provedorPagamento: registro.provedorPagamento } : {}),
+    ...(paraEmpresa && registro.pagamentosExcedentes.length > 0 ? { pagamentosExcedentes: registro.pagamentosExcedentes } : {}),
     formaPagamentoNaEntrega: pedido.formaPagamentoNaEntrega,
     trocoParaCentavos: pedido.trocoParaCentavos,
     totalCentavos: pedido.totalCentavos,
@@ -58,6 +60,7 @@ export function serializarPedidoDaEmpresa(registro: PedidoDaEmpresaRegistro): Pe
     ...(registro.simulado ? { simulado: true as const } : {}),
     ...(registro.confirmacaoAutomatica ? { confirmacaoAutomatica: true as const } : {}),
     ...(registro.provedorPagamento ? { provedorPagamento: registro.provedorPagamento } : {}),
+    ...(registro.pagamentosExcedentes.length > 0 ? { pagamentosExcedentes: registro.pagamentosExcedentes } : {}),
     criadoEm: registro.criadoEm.toISOString(),
   };
 }
