@@ -18,6 +18,12 @@ export const IDS_PROVEDOR_PAGAMENTO = ["pix_direto", "mercado_pago"] as const;
 export const idProvedorPagamentoSchema = z.enum(IDS_PROVEDOR_PAGAMENTO);
 export type IdProvedorPagamento = z.infer<typeof idProvedorPagamentoSchema>;
 
+// Nome do provedor para QUEM ADMINISTRA (pedidos, Central). O cliente que paga nunca escolhe provedor.
+export const NOME_PROVEDOR_PAGAMENTO: Readonly<Record<IdProvedorPagamento, string>> = {
+  pix_direto: "Pix direto",
+  mercado_pago: "Mercado Pago",
+};
+
 /*
  * O que um provedor FAZ, declarado explicitamente: nem todo provedor suporta tudo, e quem consome
  * pergunta pela capacidade em vez de comparar o id do provedor.

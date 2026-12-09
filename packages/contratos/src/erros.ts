@@ -93,6 +93,10 @@ export const codigoErroApiSchema = z.enum([
   "LIMITE_DE_PEDIDOS_ATINGIDO",
   // Central de Pagamentos: o Pix do Mercado Pago precisa do e-mail do comprador (a conta não tem um verificado).
   "EMAIL_PAGADOR_NECESSARIO",
+  // Cancelamento pelo CLIENTE (Compra Rápida): o pagamento já foi confirmado (só o balcão cancela) ou a situação
+  // da cobrança não pôde ser verificada agora (nada foi cancelado).
+  "PAGAMENTO_JA_CONFIRMADO",
+  "CANCELAMENTO_INDISPONIVEL",
   "CONVERSA_CONSIGO_MESMO",
   "CONVERSA_NAO_ENCONTRADA",
   "ID_CLIENTE_REUTILIZADO",

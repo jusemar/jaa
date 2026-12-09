@@ -5,6 +5,9 @@ import { tiposEmpresa } from "./tipos-empresa.js";
 // Estados de operação da empresa. Novos estados (ex.: suspensa, encerrada) entram como novos valores.
 export const statusEmpresa = pgEnum("status_empresa", ["ativa"]);
 
+// Como a Compra Rápida mostra os produtos (escolha do gestor). Mantido em sincronia com LAYOUTS_COMPRA_RAPIDA em @jaa/contratos.
+export const layoutCompraRapida = pgEnum("layout_compra_rapida", ["lista", "grade"]);
+
 /**
  * Empresa = unidade de isolamento comercial (tenant lógico) em banco compartilhado.
  * Quem fala nas conversas é a IDENTIDADE EMPRESARIAL dela (identidades.empresa_id); o nome público
@@ -41,6 +44,12 @@ export const empresas = pgTable(
     tipoEmpresaId: uuid().references(() => tiposEmpresa.id, { onDelete: "restrict" }),
     // Descrição curta da atividade quando o tipo é "Outro" (exigida pela API nesse caso).
     tipoDescricao: text(),
+    /*
+     * APRESENTAÇÃO dos produtos na Compra Rápida e no Autoatendimento: "lista" (cartões largos, foto ao
+     * lado) ou "grade" (duas colunas no celular). Só aparência: não muda preço, oferta nem pagamento.
+     * Padrão "lista" — o layout de referência (Sabor da Casa); nunca deduzido do tipo da empresa.
+     */
+    layoutCompraRapida: layoutCompraRapida().notNull().default("lista"),
     criadoEm: timestamp({ withTimezone: true }).notNull().defaultNow(),
     atualizadoEm: timestamp({ withTimezone: true })
       .notNull()

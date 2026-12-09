@@ -4,6 +4,7 @@ import { coordenadasSchema, ufSchema } from "../enderecos/endereco.ts";
 import { participanteConversaSchema } from "../conversas/conversa.ts";
 import { eventoStatusPedidoSchema, statusPedidoSchema } from "./status-pedido.ts";
 import { modalidadePedidoSchema, type ModalidadePedido } from "../empresas/tipos-empresa.ts";
+import { NOME_PROVEDOR_PAGAMENTO, idProvedorPagamentoSchema, type IdProvedorPagamento } from "../pagamentos/central-pagamentos.ts";
 import { MAXIMO_ESCOLHAS_POR_GRUPO, MAXIMO_GRUPOS_POR_PRODUTO } from "../produtos/personalizacao.ts";
 
 /*
@@ -37,9 +38,13 @@ export const ROTULO_PAGAMENTO_ENTREGA: Record<FormaPagamentoEntrega, string> = {
   pix: "Pix direto",
 };
 
-// O pagamento é presencial nas duas modalidades: na entrega, ou no balcão quando o cliente retira.
-export function rotuloPagamento(forma: FormaPagamentoEntrega, modalidade: ModalidadePedido = "entrega"): string {
-  if (forma === "pix") return ROTULO_PAGAMENTO_ENTREGA.pix;
+/*
+ * Dinheiro e cartão: presenciais, na entrega ou no balcão quando o cliente retira. Pix (Compra Rápida):
+ * com o PROVEDOR que de fato cobrou o pedido (`provedorPagamento`, decidido pelo servidor), para quem
+ * administra saber onde conferir. Sem provedor informado (cliente antigo ou pedido ainda sem cobrança): "Pix".
+ */
+export function rotuloPagamento(forma: FormaPagamentoEntrega, modalidade: ModalidadePedido = "entrega", provedor?: IdProvedorPagamento | undefined): string {
+  if (forma === "pix") return provedor === "pix_direto" ? ROTULO_PAGAMENTO_ENTREGA.pix : provedor ? `Pix · ${NOME_PROVEDOR_PAGAMENTO[provedor]}` : "Pix";
   if (modalidade === "retirada") return forma === "dinheiro" ? "Dinheiro na retirada" : "Cartão na retirada";
   return ROTULO_PAGAMENTO_ENTREGA[forma];
 }
@@ -223,6 +228,8 @@ export const pedidoSchema = z.object({
   pagamentoConfirmadoEm: z.iso.datetime().nullable().optional(),
   // Compra Rápida cobrada por provedor com confirmação AUTOMÁTICA (Mercado Pago): ninguém confirma à mão.
   confirmacaoAutomatica: z.literal(true).optional(),
+  // Compra Rápida: o provedor que COBROU o pedido (Central de Pagamentos). Ausente = ainda sem cobrança.
+  provedorPagamento: idProvedorPagamentoSchema.optional(),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });

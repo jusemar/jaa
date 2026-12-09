@@ -6,6 +6,7 @@ import { dataLocalSchema, periodoPedidosSchema, problemaDoPeriodoPersonalizado }
 import type { SaidaEntrega } from "../entregas/saida.ts";
 import { motivoCancelamentoSchema, statusPedidoSchema, type StatusPedido } from "./status-pedido.ts";
 import { modalidadePedidoSchema } from "../empresas/tipos-empresa.ts";
+import { idProvedorPagamentoSchema } from "../pagamentos/central-pagamentos.ts";
 
 /*
  * GESTÃO DO PEDIDO PELA EMPRESA. Mesmo domínio Pedido: a empresa opera, o cliente acompanha.
@@ -120,6 +121,8 @@ export const pedidoDaEmpresaSchema = z.object({
   simulado: z.literal(true).optional(),
   // Compra Rápida cobrada por provedor com confirmação AUTOMÁTICA (Mercado Pago): o balcão não confirma à mão.
   confirmacaoAutomatica: z.literal(true).optional(),
+  // Compra Rápida: o provedor que COBROU o pedido (Central de Pagamentos). Ausente = ainda sem cobrança.
+  provedorPagamento: idProvedorPagamentoSchema.optional(),
   criadoEm: z.iso.datetime(),
 });
 

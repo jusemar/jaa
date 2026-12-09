@@ -8,13 +8,32 @@ import { statusPedidoSchema, type StatusPedido } from "./status-pedido.ts";
  * COMPRA RÁPIDA — RETIRADA NO LOCAL (migration 0082).
  *
  * O cliente abre o link público da empresa (`/@usuario`, direto ou pelo QR Code do balcão), escolhe as
- * quantidades, toca "Pagar com Pix", recebe o NÚMERO do pedido e o Pix direto da empresa, paga e diz o
- * número no balcão. Não há carrinho, endereço, frete, conversa nem cadastro obrigatório.
+ * quantidades, toca "Pagar", recebe o NÚMERO do pedido e o Pix da cobrança, paga e diz o número no
+ * balcão. Quem cobra (Pix direto ou um provedor da Central de Pagamentos) é decisão do SERVIDOR: o
+ * cliente nunca escolhe instituição. Não há carrinho, endereço, frete, conversa nem cadastro obrigatório.
  *
  * É o MESMO domínio Pedido: origem `compra_rapida`, modalidade `retirada`, forma `pix`. O Jaa nunca
- * recebe o dinheiro nem confirma pagamento sozinho: quem confirma é a EMPRESA, depois de conferir o
- * recebimento no banco dela. Pagamento confirmado é situação FINANCEIRA, separada do status operacional.
+ * recebe o dinheiro: no Pix direto quem confirma é a EMPRESA, depois de conferir o banco dela; num
+ * provedor da Central (Mercado Pago), a confirmação vem do provedor. Pagamento confirmado é situação
+ * FINANCEIRA, separada do status operacional (pago não conclui o pedido).
  */
+
+/* ---------- Aparência (escolha do gestor) ---------- */
+
+/*
+ * COMO os produtos aparecem na Compra Rápida e no Autoatendimento, escolhido pela empresa (Perfil →
+ * Recursos): "lista" = cartões largos, foto ao lado do nome (padrão); "grade" = duas colunas no celular,
+ * foto em cima. Só apresentação: a oferta, os preços e o pagamento são os mesmos nos dois.
+ * Mantido em sincronia com o enum `layout_compra_rapida` (migration 0088).
+ */
+export const LAYOUTS_COMPRA_RAPIDA = ["lista", "grade"] as const;
+export const layoutCompraRapidaSchema = z.enum(LAYOUTS_COMPRA_RAPIDA);
+export type LayoutCompraRapida = z.infer<typeof layoutCompraRapidaSchema>;
+export const LAYOUT_COMPRA_RAPIDA_PADRAO: LayoutCompraRapida = "lista";
+
+// Leitura e gravação pelo gestor (`/empresas/:empresaId/compra-rapida/aparencia`).
+export const aparenciaCompraRapidaSchema = z.object({ layout: layoutCompraRapidaSchema }).strict();
+export type AparenciaCompraRapida = z.infer<typeof aparenciaCompraRapidaSchema>;
 
 /* ---------- Página pública ---------- */
 
@@ -49,6 +68,8 @@ export const compraRapidaPublicaSchema = z
       })
       .strict(),
     funcionamento: funcionamentoPublicoSchema,
+    // Escolha do gestor; opcional (ausente = LAYOUT_COMPRA_RAPIDA_PADRAO).
+    layout: layoutCompraRapidaSchema.optional(),
     /*
      * As abas da página: só as categorias que TÊM produto oferecido, na ordem escolhida pela empresa.
      * Produto sem categoria não tem aba própria aqui (a tela o agrupa em "Outros", por último).
@@ -69,26 +90,8 @@ export const compraRapidaPublicaSchema = z
         .strict(),
     ),
     produtos: z.array(produtoCompraRapidaSchema),
-    /*
-     * Formas de pagar oferecidas AGORA (provedores ativos e prontos da Central de Pagamentos, na ordem de
-     * preferência do servidor). Mais de uma = o cliente escolhe; uma = sem pergunta. Opcional: ausente =
-     * só a de sempre (Pix direto).
-     */
-    formasPagamento: z
-      .array(
-        z
-          .object({
-            provedor: idProvedorPagamentoSchema,
-            nome: z.string(),
-            detalhe: z.string(),
-          })
-          .strict(),
-      )
-      .optional(),
   })
   .strict();
-
-export type FormaPagamentoCompraRapida = NonNullable<z.infer<typeof compraRapidaPublicaSchema>["formasPagamento"]>[number];
 
 export type CompraRapidaPublica = z.infer<typeof compraRapidaPublicaSchema>;
 
@@ -115,7 +118,10 @@ export const criarCompraRapidaEntradaSchema = z
       .min(1, "Escolha ao menos um produto.")
       .max(MAXIMO_ITENS_POR_PEDIDO)
       .refine((itens) => new Set(itens.map((item) => item.produtoId)).size === itens.length, "Cada produto aparece uma vez só."),
-    // Escolha do cliente entre as `formasPagamento` oferecidas. Opcional: ausente ou não oferecida = o servidor escolhe.
+    /*
+     * IGNORADO: o provedor é sempre escolhido pelo servidor (Central de Pagamentos). Aceito só para a aba
+     * aberta na versão anterior da página (que o enviava) não receber "dados inválidos".
+     */
     provedorPagamento: idProvedorPagamentoSchema.optional(),
     /*
      * E-mail do comprador, só para o Pix do Mercado Pago (a Orders API exige `payer.email`) e só quando a
@@ -211,13 +217,28 @@ export const ROTULO_SITUACAO_COMPRA_RAPIDA: Readonly<Record<SituacaoCompraRapida
   cancelado: "Pedido cancelado",
 };
 
-// Frase para o CLIENTE: o que fazer agora. Nunca diz "pago" antes de a empresa confirmar.
+// Frase para o CLIENTE: o que fazer agora. Nunca diz "pago" antes da confirmação registrada no servidor.
 export const ORIENTACAO_SITUACAO_COMPRA_RAPIDA: Readonly<Record<SituacaoCompraRapida, string>> = {
   aguardando_pagamento: "Após realizar o pagamento, informe o número do pedido no balcão.",
-  pagamento_confirmado: "Pagamento confirmado pelo estabelecimento. Informe o número do pedido no balcão para retirar.",
+  // Vale para a confirmação manual e para a automática do provedor: não diz QUEM confirmou.
+  // Comprovante bancário nunca é exigido: o balcão vê a confirmação no Jaaa. A tela é só um apoio.
+  pagamento_confirmado: "Informe o número do seu pedido no balcão para retirar. Se necessário, apresente esta tela de confirmação.",
   entregue: "Pedido entregue. Bom proveito!",
-  cancelado: "Este pedido foi cancelado pelo estabelecimento.",
+  // Cancelado pelo estabelecimento ou pelo próprio cliente: o motivo, mostrado junto, diz qual.
+  cancelado: "Este pedido foi cancelado.",
 };
+
+// Motivo gravado quando o PRÓPRIO cliente cancela (o estabelecimento informa o dele).
+export const MOTIVO_CANCELAMENTO_PELO_CLIENTE = "Cancelado pelo cliente";
+
+/**
+ * O cliente pode cancelar SOZINHO? Só enquanto aguarda pagamento (nada foi pago, nada foi preparado). Pago e
+ * ainda não entregue: só o balcão cancela (não há estorno automático). Entregue ou cancelado: nada a fazer.
+ * O servidor confere de novo, com o estado real da cobrança.
+ */
+export function clientePodeCancelar(pedido: { status: StatusPedido; pagamentoConfirmadoEm?: string | null | undefined }): boolean {
+  return pedido.status === "recebido" && !pedido.pagamentoConfirmadoEm;
+}
 
 // Número falado no balcão ("#0042"): quatro dígitos ajudam a ler em voz alta; acima disso, o número todo.
 export function formatarNumeroCompraRapida(numero: number): string {
