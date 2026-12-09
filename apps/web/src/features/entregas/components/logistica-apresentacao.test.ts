@@ -9,11 +9,12 @@ import { AreaSaidasEmpresa, classeStatusSaida, filtrarSaidasDaOperacao, identifi
 const uuid = "11111111-1111-4111-8111-111111111111";
 
 describe("organização da logística", () => {
-  it("abre em Operação, oferece as três abas e mantém mapas fechados", () => {
+  it("abre em Operação, oferece as abas da operação e mantém mapas fechados", () => {
     const html = renderToStaticMarkup(createElement(AreaLogisticaEmpresa, { empresaId: uuid, nomeEmpresa: "Pizzaria" }));
     assert.ok(html.includes("Operação"));
     assert.ok(html.includes("Entregadores"));
-    assert.ok(html.includes("Zonas e automação"));
+    // Zonas, taxas e automação são configuração: Configurações → Entrega.
+    assert.ok(!html.includes("Zonas e automação"));
     assert.ok(html.includes("Em formação"));
     assert.ok(html.includes("Aguardando retirada"));
     assert.ok(html.includes("Em andamento"));

@@ -31,6 +31,11 @@ export function obterPedidoCompraRapida(pedidoId: string): Promise<ResultadoApi<
   return requisitarApi(`/pedidos/compra-rapida/${encodeURIComponent(pedidoId)}`, pedidoCompraRapidaSchema);
 }
 
+/** O cliente cancela o PRÓPRIO pedido aguardando pagamento (o servidor encerra a cobrança antes e confere tudo). */
+export function cancelarPedidoCompraRapida(pedidoId: string): Promise<ResultadoApi<PedidoCompraRapida>> {
+  return requisitarApi(`/pedidos/compra-rapida/${encodeURIComponent(pedidoId)}/cancelar`, pedidoCompraRapidaSchema, { method: "POST" });
+}
+
 export function listarMeusPedidosCompraRapida(empresaIdentidadeId: string): Promise<ResultadoApi<ListaPedidosCompraRapida>> {
   return requisitarApi(`/pedidos/compra-rapida?empresaIdentidadeId=${encodeURIComponent(empresaIdentidadeId)}`, listaPedidosCompraRapidaSchema);
 }
@@ -38,7 +43,7 @@ export function listarMeusPedidosCompraRapida(empresaIdentidadeId: string): Prom
 /**
  * Sessão para COMPRAR: a que já existe (conta ou visitante) é usada; sem nenhuma (401), abre a de
  * visitante PARA ESTA EMPRESA — o servidor aplica o limite da rede do balcão, não o geral do link.
- * Só é chamada no toque em "Pagar com Pix": abrir a página não cria nada no servidor.
+ * Só é chamada no toque em "Pagar": abrir a página não cria nada no servidor.
  */
 let emAndamento: Promise<ResultadoApi<ContaAtual>> | null = null;
 

@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { AreaSaidasEmpresa } from "./area-saidas-empresa";
-import { AreaZonasEmpresa } from "./area-zonas-empresa";
 import { QuadroEntregadores } from "./quadro-entregadores";
 
+/*
+ * LOGÍSTICA = a operação do dia (saídas e entregadores). Zonas, taxas e automação são CONFIGURAÇÃO: ficam em
+ * Configurações → Entrega (mesmo componente, `AreaZonasEmpresa`).
+ */
 const ABAS = [
   { id: "operacao", rotulo: "Operação" },
   { id: "entregadores", rotulo: "Entregadores" },
-  { id: "zonas", rotulo: "Zonas e automação" },
 ] as const;
 
 type AbaLogistica = (typeof ABAS)[number]["id"];
@@ -39,7 +41,6 @@ export function AreaLogisticaEmpresa({ empresaId, nomeEmpresa, aoAbrirConversa }
         {aba === "operacao" && <AreaSaidasEmpresa empresaId={empresaId} nomeEmpresa={nomeEmpresa} {...(aoAbrirConversa ? { aoAbrirConversa } : {})} />}
         {/* A base e a fila são uma opção DENTRO do quadro ("Operação da base"): não ficam mais à vista o tempo todo. */}
         {aba === "entregadores" && <QuadroEntregadores empresaId={empresaId} nomeEmpresa={nomeEmpresa} />}
-        {aba === "zonas" && <AreaZonasEmpresa empresaId={empresaId} nomeEmpresa={nomeEmpresa} />}
       </div>
     </section>
   );

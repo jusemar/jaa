@@ -16,6 +16,7 @@ import {
   type PedidoDaEmpresa,
   type PeriodoPedidos,
   type SaidaEntrega,
+  type SituacaoCompraRapida,
 } from "@jaa/contratos";
 import { IconeCalendario, IconeCheck, IconeSeta, IconeVoltar } from "@/components/ui/icones";
 import { formatarHorarioMensagem } from "@/features/conversas/lib/horarios";
@@ -147,6 +148,37 @@ export function FiltroDePeriodo({
   );
 }
 
+/*
+ * Compra Rápida na lista: duas informações INDEPENDENTES, lado a lado e compactas.
+ * - Financeira: selo verde "Pago" (com o check) ou "Aguardando pagamento". Pago NUNCA conclui o pedido.
+ * - Operacional: "Pedido concluído" (retirado), "Aguardando retirada" (pago e ainda no balcão) ou cancelado.
+ */
+function SituacaoCompraRapidaNaLista({ pedido, situacao }: { pedido: Pick<PedidoDaEmpresa, "pagamentoConfirmadoEm" | "confirmacaoAutomatica" | "status">; situacao: SituacaoCompraRapida }) {
+  const pago = Boolean(pedido.pagamentoConfirmadoEm);
+  return (
+    <span data-situacao-compra-rapida={situacao} className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
+      {pago ? (
+        <span data-pagamento-pago className="inline-flex items-center gap-0.5 rounded-full bg-marca-suave px-1.5 py-px font-semibold text-marca-suave-conteudo ring-1 ring-marca/40">
+          <IconeCheck className="h-3 w-3" />
+          Pago
+        </span>
+      ) : situacao !== "cancelado" ? (
+        <span data-pagamento-aguardando className="font-semibold text-aviso">
+          {ROTULO_SITUACAO_COMPRA_RAPIDA.aguardando_pagamento}
+          {pedido.confirmacaoAutomatica ? <span data-confirmacao-automatica className="font-normal text-conteudo-suave"> · confirma sozinho</span> : null}
+        </span>
+      ) : null}
+      {situacao === "entregue" ? (
+        <span data-status-operacional="concluido" className="font-medium text-conteudo">Pedido concluído</span>
+      ) : situacao === "cancelado" ? (
+        <span data-status-operacional="cancelado" className="text-perigo">{ROTULO_SITUACAO_COMPRA_RAPIDA.cancelado}</span>
+      ) : pago ? (
+        <span data-status-operacional="aguardando_retirada" className="text-conteudo-suave">Aguardando retirada</span>
+      ) : null}
+    </span>
+  );
+}
+
 export type AcaoBalcao = "confirmar" | "concluir";
 
 /*
@@ -213,14 +245,10 @@ export function ListaPedidosEmpresa({
                 {pedido.quantidadeItens}{" "}
                 {pedido.quantidadeItens === 1 ? "item" : "itens"} ·{" "}
                 {formatarPrecoCentavos(pedido.totalCentavos)} ·{" "}
-                {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
+                {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade, pedido.provedorPagamento)}
               </span>
               {situacao ? (
-                <span data-situacao-compra-rapida={situacao} className={`text-xs ${situacao === "aguardando_pagamento" ? "font-semibold text-aviso" : situacao === "cancelado" ? "text-perigo" : ""}`}>
-                  {ROTULO_SITUACAO_COMPRA_RAPIDA[situacao]}
-                  {situacao === "cancelado" && pedido.pagamentoConfirmadoEm ? " · pagamento havia sido confirmado" : ""}
-                  {situacao === "aguardando_pagamento" && pedido.confirmacaoAutomatica ? <span data-confirmacao-automatica className="font-normal text-conteudo-suave"> · confirma sozinho</span> : null}
-                </span>
+                <SituacaoCompraRapidaNaLista pedido={pedido} situacao={situacao} />
               ) : (
                 <span data-status-pedido={pedido.status} className="text-xs">
                   Pedido: {retirada ? rotuloStatusPedido(pedido.status, "retirada") : ROTULO_STATUS_PEDIDO_NA_LISTA[pedido.status]}

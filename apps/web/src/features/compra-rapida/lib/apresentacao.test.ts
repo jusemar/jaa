@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { DiaSemana, FuncionamentoPublico } from "@jaa/contratos";
-import { apresentacaoDaSecao, iconeDaCategoria, nomeSemQuebrarMedida } from "./apresentacao-categorias.ts";
+import { apresentacaoDaSecao, escolhidoForaDoInicio, iconeDaCategoria, nomeSemQuebrarMedida, recolhimentoDaSecao } from "./apresentacao-categorias.ts";
 import { horaCurta, semanaParaExibir, situacaoDoHorario } from "./horario-do-balcao.ts";
 
 const estado = (parcial: Partial<FuncionamentoPublico["estado"]>): FuncionamentoPublico["estado"] => ({
@@ -72,5 +72,23 @@ describe("nome do produto na vitrine", () => {
     assert.equal(nomeSemQuebrarMedida("Açaí 1 l, com granola"), "Açaí 1\u00a0l, com granola");
     assert.equal(nomeSemQuebrarMedida("Pizza 8 lagos"), "Pizza 8 lagos");
     assert.equal(nomeSemQuebrarMedida("Feijoada"), "Feijoada");
+  });
+});
+
+describe("categorias longas (Ver todos)", () => {
+  it("recolhe só quando sobra mais de um produto escondido", () => {
+    assert.equal(recolhimentoDaSecao(1), "nenhum");
+    assert.equal(recolhimentoDaSecao(5), "nenhum");
+    assert.equal(recolhimentoDaSecao(6), "so-celular");
+    assert.equal(recolhimentoDaSecao(7), "so-celular");
+    assert.equal(recolhimentoDaSecao(8), "sempre");
+    assert.equal(recolhimentoDaSecao(30), "sempre");
+  });
+
+  it("abre sozinha quando um produto escondido já foi escolhido", () => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    assert.equal(escolhidoForaDoInicio(ids, { a: 2 }), false);
+    assert.equal(escolhidoForaDoInicio(ids, { e: 1 }), true);
+    assert.equal(escolhidoForaDoInicio(ids, {}), false);
   });
 });

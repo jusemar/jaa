@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type PointerEvent as EventoPonteiro, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconeFechar, IconeVoltar } from "./icones";
 
@@ -14,7 +14,8 @@ import { IconeFechar, IconeVoltar } from "./icones";
  * É desenhada direto no <body> (portal): um ancestral com `transform`, animação ou `overflow` — como a
  * coluna da conversa — deixaria um elemento `fixed` preso e cortado dentro dele.
  *
- * Fecha no X, com Esc e ao clicar fora; a rolagem da página fica travada enquanto aberta. O conteúdo
+ * Fecha no X, com Esc, ao clicar fora e, no celular, ARRASTANDO a alça para baixo; a rolagem da página fica
+ * travada enquanto aberta (e volta ao mesmo ponto ao fechar). O conteúdo
  * respeita as áreas seguras do aparelho (entalhe, barra de gestos). Quem abre decide o que "fechar"
  * faz (`aoFechar`) — por exemplo, perguntar antes quando há alteração não salva.
  *
@@ -32,6 +33,7 @@ export function Folha({
   rotuloVoltar,
   rodape,
   larga = false,
+  tema,
 }: {
   rotulo: string;
   aoFechar: () => void;
@@ -44,7 +46,33 @@ export function Folha({
   rodape?: ReactNode;
   // Painel lateral mais largo (md+), para conteúdo em grade como a semana de horários.
   larga?: boolean;
+  // Classe de TEMA da tela que abriu (ex.: `tema-balcao`): a folha vai para o <body> e perderia a paleta dela.
+  tema?: string | undefined;
 }) {
+  /*
+   * Arraste da alça (celular): a folha acompanha o dedo (transform direto no elemento, sem re-renderizar a
+   * cada movimento); soltar além do limite fecha, antes dele volta ao lugar.
+   */
+  const painel = useRef<HTMLElement>(null);
+  const arraste = useRef<{ inicio: number; distancia: number } | null>(null);
+  const moverPainel = (distancia: number) => {
+    if (painel.current) painel.current.style.transform = distancia > 0 ? `translateY(${distancia}px)` : "";
+  };
+  const aoPressionarAlca = (evento: EventoPonteiro<HTMLDivElement>) => {
+    arraste.current = { inicio: evento.clientY, distancia: 0 };
+    evento.currentTarget.setPointerCapture(evento.pointerId);
+  };
+  const aoMoverAlca = (evento: EventoPonteiro<HTMLDivElement>) => {
+    if (!arraste.current) return;
+    arraste.current.distancia = Math.max(0, evento.clientY - arraste.current.inicio);
+    moverPainel(arraste.current.distancia);
+  };
+  const aoSoltarAlca = () => {
+    const distancia = arraste.current?.distancia ?? 0;
+    arraste.current = null;
+    if (distancia > 90) aoFechar();
+    else moverPainel(0);
+  };
   // O portal só existe no navegador.
   const [montada, setMontada] = useState(false);
   useEffect(() => {
@@ -90,11 +118,23 @@ export function Folha({
         role="dialog"
         aria-modal="true"
         aria-label={rotulo}
+        ref={painel}
         onClick={(evento) => evento.stopPropagation()}
-        className={`painel-entrando relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-superficie shadow-suave md:h-dvh md:max-h-none ${larga ? "md:w-[34rem]" : "md:w-[26rem]"} md:max-w-[90vw] md:rounded-none md:border-l md:border-borda`}
+        // `folha-com-tema`: o tema pinta o fundo da PÁGINA; na folha o fundo é o da superfície (globals.css).
+        className={`painel-entrando ${tema ? `${tema} folha-com-tema` : ""} relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-superficie shadow-suave md:h-dvh md:max-h-none ${larga ? "md:w-[34rem]" : "md:w-[26rem]"} md:max-w-[90vw] md:rounded-none md:border-l md:border-borda`}
       >
-        {/* Alça: sinal visual de folha no celular (o fechar de verdade é o X, o Esc e o fundo). */}
-        <span aria-hidden className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-borda md:hidden" />
+        {/* Alça (celular): arrastar para baixo fecha. Para teclado e leitor de tela, o X, o Esc e o fundo. */}
+        <div
+          aria-hidden
+          data-alca-folha
+          onPointerDown={aoPressionarAlca}
+          onPointerMove={aoMoverAlca}
+          onPointerUp={aoSoltarAlca}
+          onPointerCancel={aoSoltarAlca}
+          className="flex h-6 shrink-0 cursor-grab touch-none justify-center pt-2 md:hidden"
+        >
+          <span className="h-1 w-10 rounded-full bg-borda" />
+        </div>
 
         {titulo ? (
           <header data-cabecalho-folha className="flex shrink-0 items-center gap-1 border-b border-borda py-1 pl-[max(0.25rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] md:pt-[max(0.25rem,env(safe-area-inset-top))]">

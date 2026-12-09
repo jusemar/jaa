@@ -15,11 +15,10 @@ import { avisar } from "@/components/ui/avisos";
 import { Aviso, Botao, Carregando, CampoSelecao, CampoTexto, Cartao, Interruptor, Secao } from "@/components/ui/primitivos";
 import { alterarCapacidadeEmpresa, definirTipoEmpresa, listarTiposEmpresa, obterEmpresa } from "../lib/api-empresas";
 import { erroDaDescricao } from "../lib/criacao-empresa";
-import { QrCodeDoEstabelecimento } from "@/features/compra-rapida/components/qr-code-do-estabelecimento";
-import { CentralDePagamentos } from "@/features/pagamentos/components/central-de-pagamentos";
 
 /*
- * RECURSOS DA EMPRESA (Perfil → Recursos): o TIPO principal e o que a empresa usa. Ligar traz o que o
+ * RECURSOS DA EMPRESA (Configurações → Recursos): o TIPO principal e o que a empresa usa. Só a ATIVAÇÃO: os
+ * parâmetros de cada recurso ficam na seção dele (Central de Pagamentos, Aparência, QR Code, Entrega…). Ligar traz o que o
  * recurso exige; desligar é recusado pelo servidor se outro recurso depende dele ou se ele está em uso
  * (a mensagem dele aparece aqui). Trocar o tipo nunca desliga nada. Cada mudança relê as identidades,
  * para o menu acompanhar.
@@ -77,7 +76,7 @@ export function RecursosDaEmpresa({ empresaId, aoMudar, aoAbrirArea }: { empresa
         {ligado && capacidade === "agenda" && (
           <OndeConfigurar
             itens={[
-              ["Ativar a agenda, regras e bloqueios", "Perfil → aba Agenda (ou menu Agenda)"],
+              ["Ativar a agenda, regras e bloqueios", "Configurações → Agenda (ou menu Agenda)"],
               ["Cadastrar, editar, desativar ou remover serviços (preço e duração)", "Menu Agenda → Serviços"],
               ["Usar os serviços com profissionais", "Menu Equipe → Profissionais: cada vínculo escolhe os serviços e pode ter preço próprio"],
             ]}
@@ -155,15 +154,6 @@ export function RecursosDaEmpresa({ empresaId, aoMudar, aoAbrirArea }: { empresa
         )}
       </Secao>
 
-      {/* Central de Pagamentos: os provedores DISPONÍVEIS para a empresa vêm do servidor (hoje o Pix direto, com
-          a Compra Rápida ligada; sem a chave Pix a compra rápida não abre). Muda com as capacidades: recarrega. */}
-      <CentralDePagamentos key={empresa.capacidades.join(",")} empresaId={empresa.id} />
-      {/* QR Code PERMANENTE do balcão (o link público). O QR Code Pix é outro: um por pedido, gerado no servidor. */}
-      {empresa.capacidades.includes("compra_rapida") && (
-        <Secao titulo="QR Code do balcão" descricao="Abre a compra rápida da sua empresa. Escolha no cadastro de cada produto o que aparece nela.">
-          <QrCodeDoEstabelecimento nome={empresa.nome} nomeUsuario={empresa.nomeUsuario} />
-        </Secao>
-      )}
     </div>
   );
 }

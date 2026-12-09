@@ -48,7 +48,7 @@ import { MeusEnderecos } from "@/features/enderecos/components/meus-enderecos";
  * recusaria com CONTA_NECESSARIA).
  */
 
-type AbaPerfil = "perfil" | "privacidade" | "conta" | "enderecos" | "agenda" | "profissional" | "agendamentos" | "empresas" | "recursos" | "horarios";
+export type AbaPerfil = "perfil" | "privacidade" | "conta" | "enderecos" | "agenda" | "profissional" | "agendamentos" | "empresas" | "recursos" | "horarios";
 
 const ROTULO_DA_ABA: Record<AbaPerfil, string> = {
   perfil: "Perfil",
@@ -87,8 +87,11 @@ export function AreaPerfil({
   visitante = null,
   aoAbrirProfissional,
   aoAbrirAgenda,
+  abaFixa,
 }: {
   ehEmpresa: boolean;
+  // Uma aba SÓ, sem a fileira de abas: as Configurações da empresa usam cada uma como seção própria.
+  abaFixa?: AbaPerfil | undefined;
   // Leva à área Profissional, onde o Perfil Profissional é criado, configurado e administrado.
   aoAbrirProfissional?: (() => void) | undefined;
   // Leva à área Agenda (`recemAtivada`: acabou de ativar aqui, abre pronta para a primeira atividade).
@@ -102,7 +105,8 @@ export function AreaPerfil({
   recursos?: ReactNode;
   comAgenda?: boolean;
 }) {
-  const [aba, setAba] = useState<AbaPerfil>("perfil");
+  const [abaEscolhida, setAba] = useState<AbaPerfil>("perfil");
+  const aba = abaFixa ?? abaEscolhida;
   const { exigirConta } = useCapacidadesSessao();
   const [perfil, setPerfil] = useState<MeuPerfil | null>(() => (visitante ? perfilDoVisitante(visitante) : null));
   const [erro, setErro] = useState<string | null>(null);
@@ -190,6 +194,7 @@ export function AreaPerfil({
 
   return (
     <div className="flex flex-col gap-6">
+      {!abaFixa && (
       <div role="tablist" aria-label="Áreas do perfil" className="flex overflow-x-auto border-b border-borda">
         {abas.map((item) => (
           <button
@@ -206,8 +211,9 @@ export function AreaPerfil({
           </button>
         ))}
       </div>
+      )}
 
-      <div role="tabpanel" id={`painel-perfil-${aba}`} aria-labelledby={`aba-perfil-${aba}`} className="flex flex-col gap-8">
+      <div {...(abaFixa ? {} : { role: "tabpanel", id: `painel-perfil-${aba}`, "aria-labelledby": `aba-perfil-${aba}` })} className="flex flex-col gap-8">
       {aba === "perfil" && (
       <>
       <Secao titulo={ehEmpresa ? "Perfil da empresa" : "Meu perfil"} descricao={ehEmpresa ? "É isto que seus clientes veem na conversa." : "É isto que as outras pessoas veem de você."}>

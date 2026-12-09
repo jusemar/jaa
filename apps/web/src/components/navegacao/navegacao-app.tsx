@@ -53,7 +53,9 @@ function Item({
           ? `${area.rotulo}, ${naoLidas} ${naoLidas === 1 ? "mensagem não lida" : "mensagens não lidas"}`
           : pedidosAguardando > 0
             ? `${area.rotulo}, ${pedidosAguardando} ${pedidosAguardando === 1 ? "pedido aguardando" : "pedidos aguardando"}`
-            : undefined
+            : area.rotuloCurto
+              ? area.rotulo
+              : undefined
       }
       onClick={() => aoAbrir(area.id)}
       title={area.descricao}
@@ -86,7 +88,7 @@ function Item({
           </span>
         )}
       </span>
-      <span className="max-w-full truncate">{area.rotulo}</span>
+      <span className="max-w-full truncate">{area.rotuloCurto ?? area.rotulo}</span>
     </button>
   );
 }

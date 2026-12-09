@@ -21,7 +21,7 @@ import {
 /*
  * CRIAR EMPRESA: segmento → tipo (com "O que você vai usar" e a pergunta híbrida) → nome e @usuario.
  * Rápido de propósito: três toques até os dados de sempre. O tipo só SUGERE os recursos; depois, em
- * Perfil → Recursos, a empresa liga ou desliga cada um.
+ * Configurações → Recursos, a empresa liga ou desliga cada um.
  *
  * ENDEREÇO PÚBLICO = o LINK DO JAA (`<site>/@usuario`), que já abre a conversa com a empresa (e o cardápio,
  * se houver). A rota `/loja/...` não existe — loja pública é etapa futura —, então a tela não pede mais o
@@ -201,7 +201,7 @@ export function FluxoCriarEmpresa({ aoCriada }: { aoCriada: (empresa: Empresa) =
                     <span>{hibrida.pergunta}</span>
                   </label>
                 )}
-                <p className="mt-2 text-xs text-conteudo-suave">Depois você pode ligar ou desligar recursos em Perfil → Recursos.</p>
+                <p className="mt-2 text-xs text-conteudo-suave">Depois você pode ligar ou desligar recursos em Configurações → Recursos.</p>
               </section>
               <Botao data-continuar-criacao disabled={!tipoPronto} onClick={() => setPasso("dados")}>
                 Continuar

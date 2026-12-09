@@ -10,7 +10,7 @@ import { alterarAtivacaoProvedor, desconectarProvedor, iniciarConexaoProvedor, o
 import { estadoDoProvedor } from "../lib/estado-do-provedor";
 
 /*
- * CENTRAL DE PAGAMENTOS (Perfil → Recursos). Mostra SÓ o que o servidor devolve: provedor planejado ou não
+ * CENTRAL DE PAGAMENTOS (Configurações → Central de Pagamentos). Mostra SÓ o que o servidor devolve: provedor planejado ou não
  * liberado nem chega aqui — sem "em breve", sem cartão desabilitado. Lista vazia = a seção não aparece.
  *
  * Cada provedor é um cartão COMPACTO, igual para todos: nome, selo de CONFIGURAÇÃO, o interruptor de

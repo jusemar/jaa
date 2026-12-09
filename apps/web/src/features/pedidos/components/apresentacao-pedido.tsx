@@ -23,18 +23,23 @@ import { formatarPrecoCentavos } from "@/features/produtos/lib/precos";
 // Interface TÉCNICA do Pedido Jaa: card na conversa e detalhe. O Jaa não processa pagamento; só mostra
 // como o cliente pretende pagar NA ENTREGA. Troco aparece SOMENTE no dinheiro com troco.
 
-function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade" | "pagamentoConfirmadoEm"> }) {
+function LinhaPagamento({ pedido }: { pedido: Pick<Pedido, "formaPagamentoNaEntrega" | "trocoParaCentavos" | "totalCentavos" | "modalidade" | "pagamentoConfirmadoEm" | "provedorPagamento"> }) {
   const troco = trocoEsperadoCentavos(pedido);
   return (
     <>
       <p data-pagamento={pedido.formaPagamentoNaEntrega} className="text-xs">
-        Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade)}
-        {/* Pix direto (Compra Rápida): o que vale é a CONFIRMAÇÃO da empresa, nunca o envio do cliente. */}
+        Pagamento: {rotuloPagamento(pedido.formaPagamentoNaEntrega, pedido.modalidade, pedido.provedorPagamento)}
+        {/*
+          Pix (Compra Rápida): o que vale é a CONFIRMAÇÃO registrada no servidor, nunca o envio do cliente.
+          Pix direto: a empresa confere no extrato. Provedor automático: confirma sozinho.
+        */}
         {pedido.formaPagamentoNaEntrega === "pix" &&
           (pedido.pagamentoConfirmadoEm ? (
-            <span data-pagamento-confirmado className="font-semibold text-marca"> — confirmado às {formatarHorarioMensagem(pedido.pagamentoConfirmadoEm)}</span>
+            <span data-pagamento-confirmado className="font-semibold text-marca"> — pago às {formatarHorarioMensagem(pedido.pagamentoConfirmadoEm)}</span>
           ) : (
-            <span data-pagamento-aguardando className="font-semibold text-aviso"> — aguardando confirmação no extrato</span>
+            <span data-pagamento-aguardando className="font-semibold text-aviso">
+              {pedido.provedorPagamento && pedido.provedorPagamento !== "pix_direto" ? " — aguardando pagamento (confirma sozinho)" : " — aguardando confirmação no extrato"}
+            </span>
           ))}
       </p>
       {pedido.trocoParaCentavos !== null && (

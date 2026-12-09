@@ -23,13 +23,18 @@ describe("Perfil Web organizado por áreas", () => {
   });
 
   it("só UMA área aparece por vez (abas acessíveis), em vez de tudo empilhado", () => {
-    assert.ok(perfil.includes('role="tablist"') && perfil.includes('role="tab"') && perfil.includes('role="tabpanel"') && perfil.includes("aria-selected={aba === item}"));
+    assert.ok(perfil.includes('role="tablist"') && perfil.includes('role="tab"') && perfil.includes('role: "tabpanel"') && perfil.includes("aria-selected={aba === item}"));
     for (const condicao of ['{aba === "perfil" && (', '{aba === "privacidade" && (', '{aba === "conta" && !ehEmpresa && <ContaESeguranca />}', '{aba === "profissional" && !ehEmpresa && <EntradaPerfilProfissional', '{aba === "empresas" && !ehEmpresa && empresas}', '{aba === "horarios" && ehEmpresa && horarios}']) {
       assert.ok(perfil.includes(condicao), condicao);
     }
-    // Quem monta as áreas da conta e da empresa é a navegação, que conhece as duas.
+    // Quem monta as áreas da conta e da empresa é a navegação, que conhece as duas. A EMPRESA usa as
+    // Configurações, que mostram cada aba do Perfil (e os Horários) como seção própria.
     const navegacao = ler("../../../components/navegacao/app-jaa.tsx");
-    assert.ok(navegacao.includes("horarios: <HorariosDeFuncionamento") && navegacao.includes("<AreaEmpresas aoEmpresaCriada"));
+    assert.ok(navegacao.includes("<ConfiguracoesDaEmpresa") && navegacao.includes("<AreaEmpresas aoEmpresaCriada"));
+    const configuracoes = ler("../../empresas/components/configuracoes-da-empresa.tsx");
+    for (const parte of ['<AreaPerfil ehEmpresa abaFixa="perfil" />', '<AreaPerfil ehEmpresa abaFixa="privacidade" />', "<HorariosDeFuncionamento", "<RecursosDaEmpresa", "<CentralDePagamentos", "<EscolhaDoLayout", "<QrCodeDoEstabelecimento", "<AreaZonasEmpresa", "<EntradaAgenda"]) {
+      assert.ok(configuracoes.includes(parte), parte);
+    }
   });
 
   it("nenhuma funcionalidade do Perfil saiu: foto, dados, link, status e todos os controles de privacidade", () => {

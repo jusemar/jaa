@@ -701,3 +701,38 @@ describe("balcão da Compra Rápida: Confirmar pagamento / Concluir ao lado de A
     assert.ok(!semAcao.includes("data-acao-balcao") && semAcao.includes("data-botao-abrir"));
   });
 });
+
+describe("Compra Rápida na gestão: provedor real, Pago separado de concluído", () => {
+  const base = { ...linha, origem: "compra_rapida" as const, modalidade: "retirada" as const, status: "recebido" as const, pagamentoConfirmadoEm: null, formaPagamentoNaEntrega: "pix" as const };
+  const PAGO = "2026-12-09T06:23:13.000Z";
+  const lista = (dados: PedidoDaEmpresa) => renderToStaticMarkup(createElement(ListaPedidosEmpresa, { pedidos: [dados], aoAbrir: () => {}, aoConcluirNoBalcao: () => {} }));
+
+  it("pago pelo Mercado Pago: mostra o provedor (nunca 'Pix direto'), selo verde 'Pago' e ainda 'Concluir' — pagar não conclui", () => {
+    const html = lista({ ...base, provedorPagamento: "mercado_pago", pagamentoConfirmadoEm: PAGO });
+    assert.ok(texto(html).includes("Pix · Mercado Pago"), texto(html));
+    assert.ok(!texto(html).includes("Pix direto"));
+    assert.match(html, /data-pagamento-pago[^>]*>.*Pago/);
+    assert.match(html, /data-status-operacional="aguardando_retirada"/);
+    assert.match(html, /data-acao-balcao="concluir"/);
+  });
+
+  it("Pix direto continua 'Pix direto'; aguardando não tem selo 'Pago'; concluído mostra os dois estados", () => {
+    const aguardando = lista({ ...base, provedorPagamento: "pix_direto" });
+    assert.ok(texto(aguardando).includes("Pix direto") && texto(aguardando).includes("Aguardando pagamento"));
+    assert.doesNotMatch(aguardando, /data-pagamento-pago/);
+    const concluido = lista({ ...base, provedorPagamento: "pix_direto", status: "entregue", pagamentoConfirmadoEm: PAGO });
+    assert.match(concluido, /data-pagamento-pago/);
+    assert.ok(texto(concluido).includes("Pedido concluído"));
+    assert.doesNotMatch(concluido, /data-acao-balcao/);
+    // Pedido de uma versão anterior da API (sem o campo): "Pix", sem inventar provedor.
+    assert.ok(texto(lista(base)).includes(" · Pix"));
+  });
+
+  it("detalhe: aguardando no automático não manda conferir extrato", () => {
+    const detalhe = (extra: Partial<Pedido>) =>
+      texto(renderToStaticMarkup(createElement(DetalhePedido, { pedido: { ...pedido("recebido", [evento("recebido", "21")]), origem: "compra_rapida", modalidade: "retirada", formaPagamentoNaEntrega: "pix", trocoParaCentavos: null, pagamentoConfirmadoEm: null, ...extra }, aoFechar: () => {} })));
+    const mp = detalhe({ provedorPagamento: "mercado_pago", confirmacaoAutomatica: true });
+    assert.ok(mp.includes("Pagamento: Pix · Mercado Pago") && mp.includes("confirma sozinho") && !mp.includes("extrato"), mp);
+    assert.ok(detalhe({ provedorPagamento: "pix_direto" }).includes("aguardando confirmação no extrato"));
+  });
+});

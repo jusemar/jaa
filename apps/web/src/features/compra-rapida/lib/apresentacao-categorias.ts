@@ -39,3 +39,26 @@ export function apresentacaoDaSecao({ nome, doDia }: { nome: string; doDia: bool
 export function nomeSemQuebrarMedida(nome: string): string {
   return nome.replace(/(\d)\s+(ml|l|g|kg|cm|un|unid\.?)(?=$|[\s,.)])/giu, "$1\u00a0$2");
 }
+
+/*
+ * CATEGORIAS LONGAS: cada seção começa com poucos produtos (4 no celular, 6 a partir do tablet: duas
+ * ou três fileiras inteiras em qualquer grade) e um "Ver todos" — a próxima categoria nunca fica lá
+ * embaixo. Só recolhe quando sobra MAIS DE UM escondido (esconder um só não economiza nada).
+ *  - "nenhum": cabe tudo;
+ *  - "so-celular": recolhe no celular, mostra tudo do tablet em diante;
+ *  - "sempre": recolhe em qualquer largura.
+ */
+export const PRODUTOS_INICIAIS_CELULAR = 4;
+export const PRODUTOS_INICIAIS_LARGO = 6;
+export type RecolhimentoDaSecao = "nenhum" | "so-celular" | "sempre";
+
+export function recolhimentoDaSecao(total: number): RecolhimentoDaSecao {
+  if (total > PRODUTOS_INICIAIS_LARGO + 1) return "sempre";
+  if (total > PRODUTOS_INICIAIS_CELULAR + 1) return "so-celular";
+  return "nenhum";
+}
+
+// Produto já escolhido entre os escondidos (seleção guardada, volta da conversa): a seção abre sozinha.
+export function escolhidoForaDoInicio(produtoIds: readonly string[], quantidades: Readonly<Record<string, number>>): boolean {
+  return produtoIds.slice(PRODUTOS_INICIAIS_CELULAR).some((id) => (quantidades[id] ?? 0) > 0);
+}

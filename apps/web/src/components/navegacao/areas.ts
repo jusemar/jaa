@@ -4,6 +4,7 @@ import {
   IconeCaixa,
   IconeCalendario,
   IconeConversa,
+  IconeEngrenagem,
   IconeEntrega,
   IconeLoja,
   IconeMaleta,
@@ -29,6 +30,8 @@ import {
 export interface AreaApp {
   id: string;
   rotulo: string;
+  // Nome CURTO para o item da barra/coluna de ícones, quando o rótulo não cabe (o nome completo vai no leitor de tela).
+  rotuloCurto?: string;
   // Componente do conjunto único de ícones do Jaa — nunca emoji, que muda de forma a cada sistema.
   Icone: ComponentType<SVGProps<SVGSVGElement>>;
   descricao: string;
@@ -57,7 +60,8 @@ export const AREAS_EMPRESARIAIS: AreaApp[] = [
   { id: "pedidos", rotulo: "Pedidos", Icone: IconePedidos, descricao: "Pedidos recebidos e a próxima ação de cada um" },
   { id: "produtos", rotulo: "Produtos", Icone: IconeCaixa, descricao: "Catálogo e categorias da empresa" },
   { id: "logistica", rotulo: "Logística", Icone: IconeMapa, descricao: "Entregadores, saídas, base e zonas" },
-  { id: "perfil", rotulo: "Perfil", Icone: IconePerfil, descricao: "Perfil público da empresa e configurações" },
+  // Mesmo id da área "perfil" (o endereço #perfil de sempre continua valendo): para a EMPRESA, são as Configurações.
+  { id: "perfil", rotulo: "Configurações", rotuloCurto: "Config.", Icone: IconeEngrenagem, descricao: "Dados da empresa, recursos, pagamentos, aparência e QR Code" },
 ];
 
 /*

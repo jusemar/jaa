@@ -25,8 +25,7 @@ import { avisar, avisarEmDestaque } from "@/components/ui/avisos";
 import { BotaoAjuda } from "@/features/suporte/components/ajuda";
 import { buscarSuporte, ouvirFalarComSuporte } from "@/features/suporte/lib/suporte";
 import { useNotificacoes } from "@/features/notificacoes/hooks/use-notificacoes";
-import { HorariosDeFuncionamento } from "@/features/empresas/components/horarios-de-funcionamento";
-import { RecursosDaEmpresa } from "@/features/empresas/components/recursos-da-empresa";
+import { ConfiguracoesDaEmpresa } from "@/features/empresas/components/configuracoes-da-empresa";
 import { AreaProdutos } from "@/features/produtos/components/area-produtos";
 import { AvisosDeAcao } from "@/components/ui/avisos";
 import { DialogoConfirmacao } from "@/components/ui/confirmacao";
@@ -498,7 +497,8 @@ export function AppJaa({
              */
             <div data-area-de-trabalho className="min-h-0 flex-1 overflow-y-auto bg-superficie px-4 pb-24 pt-4 md:px-8 md:pb-10">
               {/* Produtos tem tela de duas colunas (formulário + prévia do cliente): precisa de mais largura. */}
-              <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" || areaAtiva === "equipe" ? "max-w-6xl" : areaAtiva === "agenda" ? "max-w-5xl" : "max-w-3xl"}`}>
+              {/* Configurações da empresa: menu interno + seção lado a lado, precisa de mais largura que o Perfil pessoal. */}
+              <div className={`mx-auto flex w-full flex-col gap-6 ${areaAtiva === "produtos" || areaAtiva === "equipe" ? "max-w-6xl" : areaAtiva === "agenda" || (areaAtiva === "perfil" && ehEmpresa) ? "max-w-5xl" : "max-w-3xl"}`}>
                 {areaAtiva === "entregas" && pessoaComConta && <AreaMinhasEntregas aoAbrirConversa={abrirConversaCom} />}
 
                 {areaAtiva === "profissional" && pessoaComConta && (
@@ -537,12 +537,30 @@ export function AppJaa({
                   />
                 )}
 
-                {areaAtiva === "perfil" && (
-                  /* O Perfil é organizado por abas; "Horários" (da empresa) e "Minhas empresas" (da conta) são abas dele. */
+                {areaAtiva === "perfil" && ativa.tipo === "empresarial" && (
+                  /* Empresa: "Configurações" (perfil, recursos, pagamentos, aparência, QR Code…), organizadas por finalidade. */
+                  <ConfiguracoesDaEmpresa
+                    key={ativa.empresa.id}
+                    empresa={{ id: ativa.empresa.id, nome: ativa.nomeExibicao, nomeUsuario: ativa.nomeUsuario }}
+                    capacidades={capacidadesDaEmpresaAtiva}
+                    aoMudarRecursos={() => void identidades.recarregar()}
+                    aoAbrirArea={abrir}
+                    aoAbrirAgenda={(recemAtivada) => {
+                      abrir("agenda");
+                      if (recemAtivada) {
+                        setSecaoAgendaPedida("atividades");
+                        setAgendaRecemAtivada(true);
+                      }
+                    }}
+                  />
+                )}
+
+                {areaAtiva === "perfil" && ativa.tipo !== "empresarial" && (
+                  /* O Perfil da pessoa é organizado por abas; "Minhas empresas" (da conta) é uma delas. */
                   <AreaPerfil
                     // Visitante que acabou de criar a conta mantém a identidade: a chave muda para reler o perfil de verdade.
                     key={`${ativa.identidadeId}:${visitante ? "visitante" : "conta"}`}
-                    ehEmpresa={ehEmpresa}
+                    ehEmpresa={false}
                     aoAbrirProfissional={() => abrir("profissional")}
                     aoAbrirAgenda={(recemAtivada) => {
                       abrir("agenda");
@@ -552,23 +570,14 @@ export function AppJaa({
                       }
                     }}
                     visitante={visitante}
-                    {...(ativa.tipo === "empresarial"
-                      ? {
-                          recursos: <RecursosDaEmpresa key={ativa.empresa.id} empresaId={ativa.empresa.id} aoMudar={() => void identidades.recarregar()} aoAbrirArea={abrir} />,
-                          comAgenda: capacidadesDaEmpresaAtiva.includes("agenda"),
-                          // Horário de funcionamento = quando a empresa RECEBE PEDIDOS: só com Pedidos.
-                          ...(capacidadesDaEmpresaAtiva.includes("pedidos") ? { horarios: <HorariosDeFuncionamento key={ativa.empresa.id} empresaId={ativa.empresa.id} /> } : {}),
-                        }
-                      : {
-                          empresas: (
-                            <Secao
-                              titulo="Minhas empresas"
-                              descricao="Crie uma empresa para vender pelo Jaaa. Para administrá-la, toque no seu nome (no topo) e escolha a empresa."
-                            >
-                              <AreaEmpresas aoEmpresaCriada={() => void identidades.recarregar()} aoAdministrar={(empresa, area) => void administrarEmpresa(empresa.identidadeId, empresa.nome, area)} />
-                            </Secao>
-                          ),
-                        })}
+                    empresas={
+                      <Secao
+                        titulo="Minhas empresas"
+                        descricao="Crie uma empresa para vender pelo Jaaa. Para administrá-la, toque no seu nome (no topo) e escolha a empresa."
+                      >
+                        <AreaEmpresas aoEmpresaCriada={() => void identidades.recarregar()} aoAdministrar={(empresa, area) => void administrarEmpresa(empresa.identidadeId, empresa.nome, area)} />
+                      </Secao>
+                    }
                   />
                 )}
 
