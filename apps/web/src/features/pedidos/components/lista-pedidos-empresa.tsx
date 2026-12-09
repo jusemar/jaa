@@ -153,10 +153,13 @@ export type AcaoBalcao = "confirmar" | "concluir";
  * Atalho do BALCÃO (Compra Rápida com retirada, ainda em Recebidos): aguardando pagamento → "Confirmar
  * pagamento" (confirma e conclui numa operação); já pago e pendente → "Concluir". Pedido simulado (antiga
  * demonstração) não tem atalho: continua só pelo detalhe, com o aviso de que não é venda.
+ * Cobrado com CONFIRMAÇÃO AUTOMÁTICA (Mercado Pago): ninguém confirma à mão — sem atalho até o pagamento
+ * chegar sozinho; depois, "Concluir".
  */
-export function acaoBalcaoDoPedido(pedido: Pick<PedidoDaEmpresa, "origem" | "modalidade" | "status" | "pagamentoConfirmadoEm" | "simulado">): AcaoBalcao | null {
+export function acaoBalcaoDoPedido(pedido: Pick<PedidoDaEmpresa, "origem" | "modalidade" | "status" | "pagamentoConfirmadoEm" | "simulado" | "confirmacaoAutomatica">): AcaoBalcao | null {
   if (pedido.origem !== "compra_rapida" || pedido.modalidade !== "retirada" || pedido.status !== "recebido" || pedido.simulado) return null;
-  return pedido.pagamentoConfirmadoEm ? "concluir" : "confirmar";
+  if (pedido.pagamentoConfirmadoEm) return "concluir";
+  return pedido.confirmacaoAutomatica ? null : "confirmar";
 }
 
 export function ListaPedidosEmpresa({
@@ -216,6 +219,7 @@ export function ListaPedidosEmpresa({
                 <span data-situacao-compra-rapida={situacao} className={`text-xs ${situacao === "aguardando_pagamento" ? "font-semibold text-aviso" : situacao === "cancelado" ? "text-perigo" : ""}`}>
                   {ROTULO_SITUACAO_COMPRA_RAPIDA[situacao]}
                   {situacao === "cancelado" && pedido.pagamentoConfirmadoEm ? " · pagamento havia sido confirmado" : ""}
+                  {situacao === "aguardando_pagamento" && pedido.confirmacaoAutomatica ? <span data-confirmacao-automatica className="font-normal text-conteudo-suave"> · confirma sozinho</span> : null}
                 </span>
               ) : (
                 <span data-status-pedido={pedido.status} className="text-xs">

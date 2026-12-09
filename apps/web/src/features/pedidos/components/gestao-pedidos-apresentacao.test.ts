@@ -686,6 +686,9 @@ describe("balcão da Compra Rápida: Confirmar pagamento / Concluir ao lado de A
     assert.equal(acaoBalcaoDoPedido({ ...balcao, simulado: true as const }), null);
     assert.equal(acaoBalcaoDoPedido({ ...balcao, origem: "conversa" }), null);
     assert.equal(acaoBalcaoDoPedido({ ...balcao, modalidade: "entrega" }), null);
+    // Mercado Pago: confirmação automática — sem "Confirmar" à mão; depois de pago, só "Concluir".
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, confirmacaoAutomatica: true as const }), null);
+    assert.equal(acaoBalcaoDoPedido({ ...balcao, confirmacaoAutomatica: true as const, pagamentoConfirmadoEm: "2026-12-08T12:00:00.000Z" }), "concluir");
   });
 
   it("o botão compacto aparece junto do 'Abrir' (que continua), só quando a área passa a ação", () => {

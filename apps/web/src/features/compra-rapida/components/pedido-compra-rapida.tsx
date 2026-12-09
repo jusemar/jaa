@@ -207,7 +207,11 @@ function PagamentoPix({ pedido, grande }: { pedido: PedidoCompraRapida; grande: 
           <textarea data-pix-codigo readOnly value={copiaECola} rows={3} onFocus={(evento) => evento.currentTarget.select()} className="w-full resize-none rounded-jaa-compacto border border-borda bg-superficie-suave p-2 font-mono text-[11px] text-conteudo [overflow-wrap:anywhere]" />
         </label>
       )}
-      <p className="text-center text-xs text-conteudo-suave">Pagamento direto ao estabelecimento. Não é preciso mostrar o comprovante.</p>
+      <p className="text-center text-xs text-conteudo-suave">
+        {pedido.cobrancaPix?.confirmacaoAutomatica
+          ? "Pix pelo Mercado Pago do estabelecimento. A confirmação aparece aqui sozinha assim que o pagamento entrar."
+          : "Pagamento direto ao estabelecimento. Não é preciso mostrar o comprovante."}
+      </p>
     </div>
   );
 }

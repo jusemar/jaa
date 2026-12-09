@@ -41,6 +41,13 @@ import { registrarRotasPedidosEmpresa } from "./features/pedidos/rotas/rotas-ped
 import { registrarRotasCompraRapida } from "./features/pedidos/rotas/rotas-compra-rapida.js";
 import { pixDiretoIndisponivel, type PixDireto } from "./features/pedidos/lib/pix-direto.js";
 import { registrarRotasRecebimentoPix } from "./features/pix/rotas/rotas-recebimento-pix.js";
+import type { Cifragem } from "./features/pagamentos/lib/cifragem.js";
+import type { MercadoPagoNoServidor } from "./features/pagamentos/provedores/mercado-pago/mercado-pago-no-servidor.js";
+import { criarRecebimentoCompraRapida } from "./features/pagamentos/casos-de-uso/recebimento-compra-rapida.js";
+import type { DependenciasCobrancaMercadoPago } from "./features/pagamentos/casos-de-uso/cobranca-mercado-pago.js";
+import { registrarRotasWebhooksPagamentos } from "./features/pagamentos/rotas/rotas-webhooks-pagamentos.js";
+import { criarProvedorMercadoPago } from "./features/pagamentos/provedores/mercado-pago/provedor-mercado-pago.js";
+import { comAtivacaoDaCentral } from "./features/pagamentos/provedores/pix-direto/ativacao-pix-direto.js";
 import { criarProvedorPixDireto } from "./features/pagamentos/provedores/pix-direto/provedor-pix-direto.js";
 import { criarRegistroProvedoresPagamento } from "./features/pagamentos/registro-provedores.js";
 import { registrarRotasCentralPagamentos } from "./features/pagamentos/rotas/rotas-central-pagamentos.js";
@@ -101,6 +108,10 @@ interface DependenciasAplicacao {
   atividade?: RegistroAtividade;
   // Fronteira com o Pix direto (Compra Rápida). Padrão: indisponível — a Compra Rápida fica fechada.
   pixDireto?: PixDireto;
+  // Central de Pagamentos: cifragem dos tokens e o Mercado Pago montado no servidor (variáveis MERCADO_PAGO_*).
+  // Sem os dois, o Mercado Pago não é registrado e não aparece.
+  cifragemPagamentos?: Cifragem | null;
+  mercadoPago?: MercadoPagoNoServidor | null;
   logger: FastifyServerOptions["logger"];
 }
 
@@ -118,9 +129,13 @@ export async function criarAplicacao({
   armazenamentoPrivado = armazenamentoPrivadoIndisponivel,
   maximoEmpresasCriadasPorConta = MAXIMO_EMPRESAS_CRIADAS_POR_CONTA,
   atividade,
-  pixDireto = pixDiretoIndisponivel,
+  pixDireto: pixDiretoRecebido = pixDiretoIndisponivel,
+  cifragemPagamentos = null,
+  mercadoPago = null,
   logger,
 }: DependenciasAplicacao) {
+  // A ATIVAÇÃO da Central vale em todo lugar que usa o Pix direto (Compra Rápida, página pública, pedidos).
+  const pixDireto = comAtivacaoDaCentral(pixDiretoRecebido, banco);
   // Fotos OFICIAIS do Jaaa (ex.: avatar do Suporte) vêm com o projeto e são servidas por esta API.
   const armazenamento = comArquivosOficiais(armazenamentoRecebido, ambiente.BETTER_AUTH_URL);
   // Atrás do proxy da hospedagem, o IP do cliente vem de X-Forwarded-For — só do trecho confiável.
@@ -198,7 +213,17 @@ export async function criarAplicacao({
   });
   registrarRotaTesteProtegido(servidor, autenticacao);
   registrarRotasUsuarios(servidor, { banco, autenticacao, armazenamento });
-  registrarRotasVisitantes(servidor, { banco, autenticacao, pixDireto });
+  /*
+   * Central de Pagamentos → Compra Rápida: a mesma fronteira `PixDireto`, juntando o Pix direto (com a
+   * ativação) e o Mercado Pago (liberação controlada, confirmação automática). A Compra Rápida abre com
+   * QUALQUER provedor pronto. As rotas do Pix direto (`recebimento-pix`) continuam só com o Pix direto.
+   */
+  const dependenciasMercadoPago: DependenciasCobrancaMercadoPago | null =
+    mercadoPago && cifragemPagamentos
+      ? { banco, cifragem: cifragemPagamentos, mercadoPago, eventosPedidos, aoAvisar: (mensagem, dados) => servidor.log.warn(dados, mensagem) }
+      : null;
+  const recebimentoCompraRapida = criarRecebimentoCompraRapida({ pixDireto, mercadoPago: dependenciasMercadoPago }, banco);
+  registrarRotasVisitantes(servidor, { banco, autenticacao, pixDireto: recebimentoCompraRapida });
   registrarRotasIdentidades(servidor, { banco, autenticacao, armazenamento });
   registrarRotasEmpresas(servidor, { banco, autenticacao, maximoEmpresasCriadasPorConta });
   registrarRotasFuncionamento(servidor, { banco, autenticacao });
@@ -235,11 +260,16 @@ export async function criarAplicacao({
     urlPublica: (chave) => armazenamento.urlPublica(chave),
   });
   registrarRotasPedidosEmpresa(servidor, { banco, autenticacao, eventosPedidos, eventosEntregas });
-  registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto, armazenamento });
+  registrarRotasCompraRapida(servidor, { banco, autenticacao, eventosPedidos, pixDireto: recebimentoCompraRapida, armazenamento });
   registrarRotasRecebimentoPix(servidor, { banco, autenticacao, pixDireto });
-  // Central de Pagamentos: só os provedores implementados — hoje o Pix direto, sobre a mesma fronteira `PixDireto`.
-  const provedoresPagamento = criarRegistroProvedoresPagamento([criarProvedorPixDireto({ banco, pixDireto })]);
-  registrarRotasCentralPagamentos(servidor, { banco, autenticacao, provedoresPagamento });
+  // Central de Pagamentos: só os provedores implementados — o Pix direto (mesma fronteira `PixDireto`) e,
+  // com a aplicação configurada no servidor, o Mercado Pago (visível só às empresas liberadas).
+  const provedoresPagamento = criarRegistroProvedoresPagamento([
+    criarProvedorPixDireto({ banco, pixDireto }),
+    ...(dependenciasMercadoPago ? [criarProvedorMercadoPago({ banco, mercadoPago: dependenciasMercadoPago.mercadoPago })] : []),
+  ]);
+  registrarRotasCentralPagamentos(servidor, { banco, autenticacao, provedoresPagamento, cifragem: cifragemPagamentos });
+  if (dependenciasMercadoPago) registrarRotasWebhooksPagamentos(servidor, { ...dependenciasMercadoPago, autenticacao });
   registrarRotasEntregas(servidor, {
     banco,
     autenticacao,

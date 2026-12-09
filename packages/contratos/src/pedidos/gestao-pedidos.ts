@@ -118,6 +118,8 @@ export const pedidoDaEmpresaSchema = z.object({
   pagamentoConfirmadoEm: z.iso.datetime().nullable().optional(),
   // Pedido SIMULADO do antigo modo demonstração da Compra Rápida: nunca é venda real. Opcional.
   simulado: z.literal(true).optional(),
+  // Compra Rápida cobrada por provedor com confirmação AUTOMÁTICA (Mercado Pago): o balcão não confirma à mão.
+  confirmacaoAutomatica: z.literal(true).optional(),
   criadoEm: z.iso.datetime(),
 });
 

@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { funcionamentoPublicoSchema } from "../empresas/funcionamento.ts";
+import { idProvedorPagamentoSchema } from "../pagamentos/central-pagamentos.ts";
 import { MAXIMO_ITENS_POR_PEDIDO, QUANTIDADE_MAXIMA_POR_ITEM } from "./pedido.ts";
 import { statusPedidoSchema, type StatusPedido } from "./status-pedido.ts";
 
@@ -68,8 +69,26 @@ export const compraRapidaPublicaSchema = z
         .strict(),
     ),
     produtos: z.array(produtoCompraRapidaSchema),
+    /*
+     * Formas de pagar oferecidas AGORA (provedores ativos e prontos da Central de Pagamentos, na ordem de
+     * preferência do servidor). Mais de uma = o cliente escolhe; uma = sem pergunta. Opcional: ausente =
+     * só a de sempre (Pix direto).
+     */
+    formasPagamento: z
+      .array(
+        z
+          .object({
+            provedor: idProvedorPagamentoSchema,
+            nome: z.string(),
+            detalhe: z.string(),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
+
+export type FormaPagamentoCompraRapida = NonNullable<z.infer<typeof compraRapidaPublicaSchema>["formasPagamento"]>[number];
 
 export type CompraRapidaPublica = z.infer<typeof compraRapidaPublicaSchema>;
 
@@ -96,6 +115,8 @@ export const criarCompraRapidaEntradaSchema = z
       .min(1, "Escolha ao menos um produto.")
       .max(MAXIMO_ITENS_POR_PEDIDO)
       .refine((itens) => new Set(itens.map((item) => item.produtoId)).size === itens.length, "Cada produto aparece uma vez só."),
+    // Escolha do cliente entre as `formasPagamento` oferecidas. Opcional: ausente ou não oferecida = o servidor escolhe.
+    provedorPagamento: idProvedorPagamentoSchema.optional(),
   })
   .strict();
 
@@ -104,10 +125,19 @@ export type CriarCompraRapidaEntrada = z.input<typeof criarCompraRapidaEntradaSc
 /* ---------- Pedido visto pelo cliente ---------- */
 
 /*
- * Pix da cobrança deste pedido (QR Code e Copia e Cola com o valor do pedido). Vem do módulo de Pix
- * direto; `null` enquanto esse módulo não estiver integrado — a tela nunca inventa um código.
+ * Pix da cobrança deste pedido (QR Code e Copia e Cola com o valor do pedido), do provedor escolhido pelo
+ * servidor (Pix direto ou Mercado Pago — Central de Pagamentos). `null` = sem cobrança disponível: a tela
+ * nunca inventa um código. Campos novos OPCIONAIS (quem não os conhece continua funcionando):
+ * - `confirmacaoAutomatica`: o pagamento é confirmado sozinho (Mercado Pago), sem o balcão conferir;
+ * - `expiraEm`: depois disso o código não recebe mais (o servidor gera outro se o pedido continuar aberto).
  */
-export const cobrancaPixSchema = z.object({ copiaECola: z.string().min(1) }).strict();
+export const cobrancaPixSchema = z
+  .object({
+    copiaECola: z.string().min(1),
+    confirmacaoAutomatica: z.boolean().optional(),
+    expiraEm: z.iso.datetime().nullable().optional(),
+  })
+  .strict();
 
 export type CobrancaPix = z.infer<typeof cobrancaPixSchema>;
 

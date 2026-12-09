@@ -60,6 +60,39 @@ const ambienteSchema = z
       .default("")
       .transform((valor) => valor.split(",").map((parte) => parte.trim()).filter(Boolean))
       .pipe(z.array(z.uuid())),
+    /*
+     * CENTRAL DE PAGAMENTOS. Chave de cifragem dos tokens de provedores (32 bytes em base64: `openssl rand
+     * -base64 32`). SEGREDO DE SERVIDOR. Sem ela, nenhum provedor OAuth é montado.
+     */
+    PAGAMENTOS_CHAVE_CIFRAGEM: opcional(z.string().min(40)),
+    /*
+     * MERCADO PAGO (docs/pagamentos.md). Aplicação: as três primeiras juntas ou nenhuma; sem elas o Mercado
+     * Pago não existe na Central. `MERCADO_PAGO_REDIRECT_URI` = o endereço de retorno CADASTRADO na
+     * aplicação do Mercado Pago (`<API>/pagamentos/oauth/mercado_pago/retorno`). SEGREDOS DE SERVIDOR:
+     * MERCADO_PAGO_CLIENT_SECRET e MERCADO_PAGO_WEBHOOK_SECRET.
+     */
+    MERCADO_PAGO_CLIENT_ID: opcional(z.string().min(1)),
+    MERCADO_PAGO_CLIENT_SECRET: opcional(z.string().min(1)),
+    MERCADO_PAGO_REDIRECT_URI: opcional(z.url()),
+    // Credenciais de TESTE (sandbox) ou de PRODUÇÃO: obrigatório com o Mercado Pago configurado. Produção
+    // só com NODE_ENV=production, teste só fora dela — nunca misturados.
+    MERCADO_PAGO_AMBIENTE: opcional(z.enum(["teste", "producao"])),
+    // "Assinatura secreta" dos webhooks (painel → Webhooks). Sem ela, todo webhook é recusado (401).
+    MERCADO_PAGO_WEBHOOK_SECRET: opcional(z.string().min(16)),
+    // E-mail enviado como `payer.email` nas orders Pix (exigido pela Orders API). Sem ele, nenhuma cobrança.
+    MERCADO_PAGO_EMAIL_PAGADOR: opcional(z.email()),
+    /*
+     * LIBERAÇÃO CONTROLADA: ids das empresas que podem ver, conectar e cobrar pelo Mercado Pago. VAZIA =
+     * NENHUMA (o oposto do Pix direto: aqui não existe liberação geral por omissão).
+     */
+    MERCADO_PAGO_EMPRESAS: z
+      .string()
+      .default("")
+      .transform((valor) => valor.split(",").map((parte) => parte.trim()).filter(Boolean))
+      .pipe(z.array(z.uuid())),
+    // Interruptor de emergência: "suspensas" para de criar cobranças NOVAS; as já criadas continuam sendo
+    // acompanhadas (webhook e conciliação) até o fim. Padrão suspensas: ligar é decisão explícita.
+    MERCADO_PAGO_NOVAS_COBRANCAS: z.enum(["ativas", "suspensas"]).default("suspensas"),
     // Token de acesso do Expo: só exigido se o projeto ligar "Enhanced Push Security". OPCIONAL; SEGREDO DE SERVIDOR.
     EXPO_ACCESS_TOKEN: opcional(z.string().min(1)),
     // Chave da API da Comtele (Painel Novo). SEGREDO DE SERVIDOR: nunca vai ao Web, ao Mobile nem a log.
@@ -136,6 +169,20 @@ const ambienteSchema = z
             contexto.addIssue({ code: "custom", path: [nome], message: `formato inesperado: a chave S3 do R2 tem ${tamanho} caracteres hexadecimais (confira se ID e segredo não estão trocados).` });
           }
         }
+      }
+    }
+
+    // Mercado Pago: credencial de teste nunca em produção, de produção nunca fora dela.
+    if (ambiente.MERCADO_PAGO_CLIENT_ID || ambiente.MERCADO_PAGO_CLIENT_SECRET || ambiente.MERCADO_PAGO_REDIRECT_URI) {
+      const esperado = ambiente.NODE_ENV === "production" ? "producao" : "teste";
+      if (ambiente.MERCADO_PAGO_AMBIENTE !== esperado) {
+        contexto.addIssue({ code: "custom", path: ["MERCADO_PAGO_AMBIENTE"], message: `Com NODE_ENV=${ambiente.NODE_ENV}, MERCADO_PAGO_AMBIENTE precisa ser "${esperado}".` });
+      }
+      if (ambiente.NODE_ENV === "production" && !(ambiente.MERCADO_PAGO_CLIENT_ID && ambiente.MERCADO_PAGO_CLIENT_SECRET && ambiente.MERCADO_PAGO_REDIRECT_URI && ambiente.PAGAMENTOS_CHAVE_CIFRAGEM)) {
+        contexto.addIssue({ code: "custom", path: ["MERCADO_PAGO_CLIENT_ID"], message: "Mercado Pago em produção exige CLIENT_ID, CLIENT_SECRET, REDIRECT_URI e PAGAMENTOS_CHAVE_CIFRAGEM juntos." });
+      }
+      if (ambiente.NODE_ENV === "production" && ambiente.MERCADO_PAGO_REDIRECT_URI && !ambiente.MERCADO_PAGO_REDIRECT_URI.startsWith("https://")) {
+        contexto.addIssue({ code: "custom", path: ["MERCADO_PAGO_REDIRECT_URI"], message: "Em produção o retorno do OAuth precisa ser HTTPS." });
       }
     }
 

@@ -148,6 +148,10 @@ export const codigoErroApiSchema = z.enum([
   "PEDIDO_CORRECAO_NAO_ENCONTRADO",
   "PEDIDO_CORRECAO_INVALIDO",
   "DEMONSTRATIVO_NAO_ENCONTRADO",
+  // Central de Pagamentos (0086)
+  "PROVEDOR_PAGAMENTO_NAO_ENCONTRADO",
+  "PROVEDOR_PAGAMENTO_NAO_CONFIGURADO",
+  "PROVEDOR_PAGAMENTO_INDISPONIVEL",
 ]);
 
 export type CodigoErroApi = z.infer<typeof codigoErroApiSchema>;

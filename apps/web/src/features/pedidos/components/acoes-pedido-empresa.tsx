@@ -57,7 +57,12 @@ export function AcoesPedidoEmpresa({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
-        {aguardandoPagamento && aoConfirmarPagamento && !confirmandoPagamento && (
+        {aguardandoPagamento && pedido.confirmacaoAutomatica && (
+          <p data-confirmacao-automatica className="w-full text-sm text-conteudo-suave">
+            Pix pelo Mercado Pago: o pagamento é confirmado automaticamente quando entrar.
+          </p>
+        )}
+        {aguardandoPagamento && aoConfirmarPagamento && !pedido.confirmacaoAutomatica && !confirmandoPagamento && (
           <button type="button" data-confirmar-pagamento disabled={ocupado} onClick={() => setConfirmandoPagamento(true)} className="rounded bg-marca-forte px-3 py-1.5 text-sm font-medium text-marca-conteudo disabled:opacity-50">
             Confirmar pagamento
           </button>

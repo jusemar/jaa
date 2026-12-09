@@ -16,6 +16,11 @@ import { iniciarRotinaLembretes } from "./features/agendamentos/lib/rotina-lembr
 import { iniciarRotinaRetencaoNotificacoes } from "./features/notificacoes/lib/rotina-retencao-notificacoes.js";
 import { criarCanalEventosPedidos } from "./features/pedidos/lib/eventos-pedidos.js";
 import { pixDiretoIndisponivel, somenteParaEmpresas } from "./features/pedidos/lib/pix-direto.js";
+import { criarCifragem, lerChaveCifragem } from "./features/pagamentos/lib/cifragem.js";
+import { criarClienteOauthMercadoPago } from "./features/pagamentos/provedores/mercado-pago/cliente-oauth-mercado-pago.js";
+import { criarClienteOrdersMercadoPago } from "./features/pagamentos/provedores/mercado-pago/cliente-orders-mercado-pago.js";
+import type { MercadoPagoNoServidor } from "./features/pagamentos/provedores/mercado-pago/mercado-pago-no-servidor.js";
+import { iniciarRotinaPagamentos } from "./features/pagamentos/lib/rotina-pagamentos.js";
 import { criarPixDireto } from "./features/pix/lib/pix-direto-banco.js";
 import { NOMES_VARIAVEIS_ARMAZENAMENTO, carregarAmbiente, exigirBancoLocalForaDeProducao, situacaoArmazenamentoPrivado, situacaoArmazenamentoPublico } from "./lib/ambiente.js";
 import { criarArmazenamento, criarArmazenamentoPrivado } from "./lib/armazenamento/criar-armazenamento.js";
@@ -55,6 +60,28 @@ const autenticacao = criarAutenticacao({
   sessoesEncerradas,
 });
 
+// Central de Pagamentos. Chave inválida derruba a subida (melhor que gravar token que ninguém decifra).
+const cifragemPagamentos = ambiente.PAGAMENTOS_CHAVE_CIFRAGEM ? criarCifragem(lerChaveCifragem(ambiente.PAGAMENTOS_CHAVE_CIFRAGEM)) : null;
+const variaveisMercadoPago = [ambiente.MERCADO_PAGO_CLIENT_ID, ambiente.MERCADO_PAGO_CLIENT_SECRET, ambiente.MERCADO_PAGO_REDIRECT_URI];
+// O ambiente já garante: teste só fora de produção, produção só em produção (MERCADO_PAGO_AMBIENTE).
+const mercadoPago: MercadoPagoNoServidor | null =
+  ambiente.MERCADO_PAGO_CLIENT_ID && ambiente.MERCADO_PAGO_CLIENT_SECRET && ambiente.MERCADO_PAGO_REDIRECT_URI && ambiente.MERCADO_PAGO_AMBIENTE && cifragemPagamentos
+    ? {
+        oauth: criarClienteOauthMercadoPago({
+          clientId: ambiente.MERCADO_PAGO_CLIENT_ID,
+          clientSecret: ambiente.MERCADO_PAGO_CLIENT_SECRET,
+          redirectUri: ambiente.MERCADO_PAGO_REDIRECT_URI,
+          credenciaisDeTeste: ambiente.MERCADO_PAGO_AMBIENTE === "teste",
+        }),
+        orders: criarClienteOrdersMercadoPago(),
+        modoTeste: ambiente.MERCADO_PAGO_AMBIENTE === "teste",
+        empresasLiberadas: new Set(ambiente.MERCADO_PAGO_EMPRESAS),
+        novasCobrancas: ambiente.MERCADO_PAGO_NOVAS_COBRANCAS === "ativas",
+        segredoWebhook: ambiente.MERCADO_PAGO_WEBHOOK_SECRET ?? null,
+        emailPagador: ambiente.MERCADO_PAGO_EMAIL_PAGADOR ?? null,
+      }
+    : null;
+
 const servidor = await criarAplicacao({
   ambiente,
   banco: conexao.banco,
@@ -69,8 +96,22 @@ const servidor = await criarAplicacao({
   atividade,
   // Compra Rápida só abre com o Pix direto ligado de propósito; o padrão (produção) é fechada.
   pixDireto: ambiente.COMPRA_RAPIDA_PIX === "direto" ? somenteParaEmpresas(criarPixDireto(conexao.banco), ambiente.COMPRA_RAPIDA_PIX_EMPRESAS) : pixDiretoIndisponivel,
+  cifragemPagamentos,
+  mercadoPago,
   logger: true,
 });
+
+// Só NOMES, nunca valores: Mercado Pago configurado pela metade fica fora da Central.
+if (!mercadoPago && variaveisMercadoPago.some(Boolean)) {
+  servidor.log.warn("Mercado Pago configurado pela metade: preencha MERCADO_PAGO_CLIENT_ID, MERCADO_PAGO_CLIENT_SECRET, MERCADO_PAGO_REDIRECT_URI, MERCADO_PAGO_AMBIENTE e PAGAMENTOS_CHAVE_CIFRAGEM. Até lá ele não aparece na Central.");
+}
+if (mercadoPago) {
+  // Só a situação (quantas empresas, interruptores), nunca ids nem segredos.
+  servidor.log.info(
+    { ambiente: mercadoPago.modoTeste ? "teste" : "producao", empresasLiberadas: mercadoPago.empresasLiberadas.size, novasCobrancas: mercadoPago.novasCobrancas, webhook: mercadoPago.segredoWebhook !== null, emailPagador: mercadoPago.emailPagador !== null },
+    "Mercado Pago montado",
+  );
+}
 
 // Só NOMES de variáveis no aviso, nunca valores. (Em produção, configuração parcial nem chega aqui.)
 if (situacaoArmazenamentoPublico(ambiente) === "parcial") {
@@ -139,6 +180,26 @@ const rotinaRetencaoNotificacoes = iniciarRotinaRetencaoNotificacoes({
 void rotinaRetencaoNotificacoes.executarAgora();
 
 /*
+ * PAGAMENTOS POR PROVEDOR (Mercado Pago): retoma os webhooks pendentes (inclusive os gravados antes de uma
+ * queda da API) e concilia as cobranças em aberto. Sob demanda: sem uso, só na próxima notificação a retentar.
+ */
+const rotinaPagamentos =
+  mercadoPago && cifragemPagamentos
+    ? iniciarRotinaPagamentos(
+        {
+          banco: conexao.banco,
+          cifragem: cifragemPagamentos,
+          mercadoPago,
+          eventosPedidos,
+          aoAvisar: (mensagem, dados) => servidor.log.warn(dados, mensagem),
+          aoFalhar: (erro) => servidor.log.error({ erro: descreverErroSeguro(erro) }, "Falha na rotina de pagamentos"),
+        },
+        atividade,
+      )
+    : null;
+void rotinaPagamentos?.executarAgora();
+
+/*
  * PUSH no celular: outro assinante dos avisos que o Jaaa já dá (nova mensagem, agendamento, lembrete).
  * Desligado por padrão (PUSH_ENTREGA=desativado): nenhuma chamada externa até ser configurado.
  */
@@ -158,6 +219,7 @@ servidor.addHook("onClose", async () => {
   rotinaVisitantes.encerrar();
   rotinaLembretes.encerrar();
   rotinaRetencaoNotificacoes.encerrar();
+  rotinaPagamentos?.encerrar();
   await servicoPush?.encerrar();
   await conexao.encerrar();
 });

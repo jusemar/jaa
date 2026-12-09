@@ -7,6 +7,7 @@ import {
   calcularFuncionamento,
   podeVer,
   type CobrancaPix,
+  type IdProvedorPagamento,
   type FuncionamentoPublico,
 } from "@jaa/contratos";
 import { buscarEmpresaPublicaPorId, buscarEmpresaPublicaPorIdentidade, type EmpresaPublicaRegistro } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
@@ -203,9 +204,9 @@ export interface CompraRapidaDoCliente {
  * O Pix só interessa enquanto o pedido aguarda pagamento: confirmado, entregue ou cancelado não cobra.
  * Pedido SIMULADO (antiga demonstração) nunca ganha cobrança, nem depois que a empresa cadastra a chave.
  */
-export async function cobrancaSeAguardando(pixDireto: PixDireto, { pedido }: CompraRapidaRegistro): Promise<CobrancaPix | null> {
+export async function cobrancaSeAguardando(pixDireto: PixDireto, { pedido }: CompraRapidaRegistro, provedorPreferido?: IdProvedorPagamento): Promise<CobrancaPix | null> {
   if (pedido.status !== "recebido" || pedido.pagamentoConfirmadoEm || pedido.simulado) return null;
-  return pixDireto.cobranca({ empresaId: pedido.empresaId, pedidoId: pedido.id, numero: pedido.numero, totalCentavos: pedido.totalCentavos });
+  return pixDireto.cobranca({ empresaId: pedido.empresaId, pedidoId: pedido.id, numero: pedido.numero, totalCentavos: pedido.totalCentavos, provedorPreferido });
 }
 
 export async function obterCompraRapidaDoCliente(
@@ -273,4 +274,33 @@ export async function confirmarPagamentoAutorizado(
     });
   }
   return { tipo: "confirmado", pedido, empresa };
+}
+
+/**
+ * CONFIRMAÇÃO AUTOMÁTICA (Central de Pagamentos): o provedor externo comprovou o pagamento — consultado na
+ * API dele, nunca só pelo conteúdo do webhook. Mesmo caminho da confirmação manual (uma vez só, trigger
+ * imutável), sem conta de operador. Depois do commit, o cliente e a empresa recebem a atualização na hora.
+ * `nao-aberto`: o pedido já não esperava este pagamento (cancelado, concluído ou pago por outro caminho).
+ */
+export async function confirmarPagamentoAutomatico(
+  { banco, eventosPedidos }: { banco: Banco; eventosPedidos: CanalEventosPedidos },
+  empresaId: string,
+  pedidoId: string,
+): Promise<"confirmado" | "ja-confirmado" | "nao-aberto"> {
+  const resultado = await confirmarPagamentoCompraRapida(banco, { empresaId, pedidoId, usuarioId: null });
+  if (resultado.tipo === "nao-confirmavel") return "nao-aberto";
+  if (resultado.tipo === "ja-confirmado") return "ja-confirmado";
+  const pedido = await buscarPedidoDaEmpresa(banco, empresaId, pedidoId);
+  const empresa = await buscarEmpresaPublicaPorId(banco, empresaId);
+  if (pedido && empresa) {
+    eventosPedidos.publicar({
+      tipo: "pedido-status-atualizado",
+      destinatariosIdentidadeIds: [pedido.pedido.clienteIdentidadeId, empresa.identidadeId],
+      conversaId: null,
+      pedido: montarResumoPedido(pedido),
+      motivoCancelamento: null,
+      ocorridoEm: pedido.pedido.atualizadoEm,
+    });
+  }
+  return "confirmado";
 }

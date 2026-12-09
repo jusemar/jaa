@@ -89,3 +89,6 @@ export * from "./tabelas/notificacoes/preferencias-push.js";
 
 // Pix direto (0083): recebimento da empresa e cobrança congelada por pedido.
 export * from "./tabelas/pix/pix.js";
+
+// Central de Pagamentos (0086/0087): ativação, conexão OAuth, rastro, cobranças e notificações de provedores.
+export * from "./tabelas/pagamentos/pagamentos.js";

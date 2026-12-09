@@ -1,4 +1,6 @@
 import "./exigir-banco-de-teste.js";
+import type { Cifragem } from "../../src/features/pagamentos/lib/cifragem.js";
+import type { MercadoPagoNoServidor } from "../../src/features/pagamentos/provedores/mercado-pago/mercado-pago-no-servidor.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -94,7 +96,12 @@ export function criarAmbienteIntegracao({
   atividade,
   // Pix direto FAKE (Compra Rápida): nenhum teste fala com banco ou provedor de Pix.
   pixDireto,
+  // Central de Pagamentos: cifragem de teste e cliente OAuth FALSO do Mercado Pago (nunca o real).
+  cifragemPagamentos,
+  mercadoPago,
 }: {
+  cifragemPagamentos?: Cifragem | undefined;
+  mercadoPago?: MercadoPagoNoServidor | undefined;
   maximoEmpresasCriadasPorConta?: number;
   atividade?: RegistroAtividade | undefined;
   pixDireto?: PixDireto | undefined;
@@ -132,6 +139,8 @@ export function criarAmbienteIntegracao({
     metodo: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     url: string,
     corpo?: unknown,
+    // Cabeçalhos extras (ex.: assinatura de webhook de provedor externo).
+    cabecalhos: Record<string, string> = {},
   ) {
     return app.inject({
       method: metodo,
@@ -144,6 +153,7 @@ export function criarAmbienteIntegracao({
         ...(pessoa?.identidadeAtuanteId
           ? { [CABECALHO_IDENTIDADE_ATUANTE]: pessoa.identidadeAtuanteId }
           : {}),
+        ...cabecalhos,
       },
       ...(corpo !== undefined ? { payload: JSON.stringify(corpo) } : {}),
     });
@@ -375,6 +385,8 @@ export function criarAmbienteIntegracao({
         maximoEmpresasCriadasPorConta,
         ...(atividade ? { atividade } : {}),
         ...(pixDireto ? { pixDireto } : {}),
+        ...(cifragemPagamentos ? { cifragemPagamentos } : {}),
+        ...(mercadoPago ? { mercadoPago } : {}),
         logger: false,
       });
       configurarRealtime(app, {

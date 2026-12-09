@@ -1,7 +1,8 @@
 import type { Banco } from "@jaa/banco";
 import type { CentralPagamentos, ProvedorPagamentoDisponivel } from "@jaa/contratos";
 import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
-import type { RecebedorPagamento } from "../provedores/provedor.js";
+import type { EstadoNoRecebedor, RecebedorPagamento } from "../provedores/provedor.js";
+import { provedorEstaAtivo } from "../repositorios/repositorio-pagamentos.js";
 import type { RegistroProvedoresPagamento } from "../registro-provedores.js";
 
 /*
@@ -19,15 +20,18 @@ export async function consultarCentralPagamentos(
   const itens = await Promise.all(
     provedoresPagamento.listar().map(async (provedor): Promise<ProvedorPagamentoDisponivel | null> => {
       if (!(await provedor.disponivelPara(recebedor))) return null;
-      const conexao = await provedor.conexao(recebedor);
+      const [conexao, ativo] = await Promise.all([provedor.conexao(recebedor), provedorEstaAtivo(banco, empresaId, provedor.id)]);
+      const estado: EstadoNoRecebedor = { liberadoParaUso: provedor.liberadoParaUso(recebedor), ativo, conexao };
       return {
         id: provedor.id,
         nome: provedor.nome,
         descricao: provedor.descricao,
         capacidades: [...provedor.capacidades],
         tipoConexao: provedor.tipoConexao,
-        liberadoParaUso: provedor.liberadoParaUso(recebedor),
-        conexao: { situacao: conexao.situacao, atualizadaEm: conexao.atualizadaEm?.toISOString() ?? null },
+        liberadoParaUso: estado.liberadoParaUso,
+        ativo,
+        aviso: provedor.aviso(estado),
+        conexao: { situacao: conexao.situacao, atualizadaEm: conexao.atualizadaEm?.toISOString() ?? null, modoTeste: conexao.modoTeste },
       };
     }),
   );

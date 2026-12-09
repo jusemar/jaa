@@ -603,6 +603,20 @@
       "when": 1796693977404,
       "tag": "0085_pedidos_simulados_e_historico_pix",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796729415453,
+      "tag": "0086_central_de_pagamentos",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796760621062,
+      "tag": "0087_cobrancas_e_notificacoes_de_provedores",
+      "breakpoints": true
     }
   ]
 }

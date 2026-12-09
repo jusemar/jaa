@@ -44,8 +44,10 @@ export type PermissaoEmpresa =
   | "ver-recebimento-pix"
   | "gerenciar-recebimento-pix"
   // Central de Pagamentos (docs/pagamentos.md): ver os provedores disponíveis e a situação de cada um. Sem
-  // capacidade associada: quem decide se um provedor existe para a empresa é o adaptador dele.
-  | "ver-pagamentos";
+  // capacidade associada: quem decide se um provedor existe para a empresa é o adaptador dele. Gerenciar é
+  // ativar/desativar provedores e conectar contas externas (para onde vai o dinheiro): só o proprietário.
+  | "ver-pagamentos"
+  | "gerenciar-pagamentos";
 
 const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpresa>> = {
   proprietario: new Set([
@@ -67,6 +69,7 @@ const PERMISSOES_POR_PAPEL: Record<PapelMembroEmpresa, ReadonlySet<PermissaoEmpr
     "ver-recebimento-pix",
     "gerenciar-recebimento-pix",
     "ver-pagamentos",
+    "gerenciar-pagamentos",
   ]),
 };
 

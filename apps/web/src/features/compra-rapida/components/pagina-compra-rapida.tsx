@@ -1,6 +1,6 @@
 "use client";
 
-import { ROTULO_SITUACAO_COMPRA_RAPIDA, formatarNumeroCompraRapida, situacaoCompraRapida, type CompraRapidaPublica, type DiaSemana, type PedidoCompraRapida, type ProdutoCompraRapida } from "@jaa/contratos";
+import { ROTULO_SITUACAO_COMPRA_RAPIDA, formatarNumeroCompraRapida, situacaoCompraRapida, type CompraRapidaPublica, type DiaSemana, type FormaPagamentoCompraRapida, type IdProvedorPagamento, type PedidoCompraRapida, type ProdutoCompraRapida } from "@jaa/contratos";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AvatarIdentidade } from "@/components/avatar-identidade";
 import {
@@ -118,6 +118,10 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
   const [pedidoAberto, setPedidoAberto] = useState<string | null>(() => (autoatendimento ? null : chaveDoPedido ? lerTextoGuardado(chaveDoPedido) : lerPedidoDaUrl()));
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // Mais de uma forma de pagar oferecida (Central de Pagamentos): o cliente escolhe; a 1ª é a sugerida.
+  const formas = dados.formasPagamento ?? [];
+  const [formaEscolhida, setFormaEscolhida] = useState<IdProvedorPagamento | null>(null);
+  const forma = formas.find((item) => item.provedor === formaEscolhida)?.provedor ?? formas[0]?.provedor ?? null;
   const [meusPedidos, setMeusPedidos] = useState<PedidoCompraRapida[]>([]);
   // Mesma seleção = mesma tentativa: reenviar depois de uma falha de rede nunca cria dois pedidos.
   const tentativa = useRef<{ assinatura: string; idCliente: string } | null>(null);
@@ -228,7 +232,12 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
       }
       const assinatura = assinaturaDaSelecao(quantidades);
       if (tentativa.current?.assinatura !== assinatura) tentativa.current = { assinatura, idCliente: crypto.randomUUID() };
-      const resultado = await criarPedidoCompraRapida({ idCliente: tentativa.current.idCliente, empresaIdentidadeId: empresa.identidadeId, itens });
+      const resultado = await criarPedidoCompraRapida({
+        idCliente: tentativa.current.idCliente,
+        empresaIdentidadeId: empresa.identidadeId,
+        itens,
+        ...(formas.length > 1 && forma ? { provedorPagamento: forma } : {}),
+      });
       if (!resultado.ok) {
         setErro(resultado.mensagem);
         // Algo mudou (preço, disponibilidade, horário): relê a oferta e tira da seleção o que saiu.
@@ -250,7 +259,7 @@ export function PaginaCompraRapida({ inicial, autoatendimento = false, integrado
     }
   }
 
-  const resumo = { produtos, quantidades, total, itens: itens.length, aberta, aviso: funcionamento.estado.aviso, erro, enviando, aoPagar: () => void pagarComPix() };
+  const resumo = { produtos, quantidades, total, itens: itens.length, aberta, aviso: funcionamento.estado.aviso, erro, enviando, aoPagar: () => void pagarComPix(), formas, forma, aoEscolherForma: setFormaEscolhida };
 
   return (
     // Tablet deitado / desktop escolhendo: a tela tem a altura da janela, só a grade rola e o painel
@@ -743,11 +752,44 @@ interface Resumo {
   erro: string | null;
   enviando: boolean;
   aoPagar: () => void;
+  formas: FormaPagamentoCompraRapida[];
+  forma: IdProvedorPagamento | null;
+  aoEscolherForma: (forma: IdProvedorPagamento) => void;
 }
 
-function Avisos({ erro, aberta, aviso }: Pick<Resumo, "erro" | "aberta" | "aviso">) {
+/*
+ * Escolha da forma de pagar: só aparece com MAIS DE UMA oferecida pelo servidor (uma = sem pergunta). Dois
+ * botões curtos, um ativo; a escolha vai no pedido e o servidor confere se ainda vale.
+ */
+function EscolhaFormaPagamento({ formas, forma, aoEscolherForma }: Pick<Resumo, "formas" | "forma" | "aoEscolherForma">) {
+  if (formas.length < 2) return null;
+  return (
+    <div role="radiogroup" aria-label="Forma de pagamento" data-formas-pagamento className="grid grid-cols-2 gap-2">
+      {formas.map((item) => {
+        const escolhida = item.provedor === forma;
+        return (
+          <button
+            key={item.provedor}
+            type="button"
+            role="radio"
+            aria-checked={escolhida}
+            data-forma-pagamento={item.provedor}
+            onClick={() => aoEscolherForma(item.provedor)}
+            className={`flex min-h-11 flex-col items-start justify-center rounded-jaa border px-2.5 py-1.5 text-left ${escolhida ? "border-marca bg-marca-suave text-marca-suave-conteudo" : "border-borda bg-superficie text-conteudo"}`}
+          >
+            <span className="text-sm font-semibold leading-tight">{item.nome}</span>
+            <span className="text-[11px] leading-tight text-conteudo-suave">{item.detalhe}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Avisos({ erro, aberta, aviso, formas, forma, aoEscolherForma }: Pick<Resumo, "erro" | "aberta" | "aviso" | "formas" | "forma" | "aoEscolherForma">) {
   return (
     <>
+      <EscolhaFormaPagamento formas={formas} forma={forma} aoEscolherForma={aoEscolherForma} />
       {erro && (
         <p role="alert" className="text-sm text-perigo">
           {erro}

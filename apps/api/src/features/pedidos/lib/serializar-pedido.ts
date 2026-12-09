@@ -18,6 +18,7 @@ export function serializarPedido(registro: PedidoComItensRegistro, empresa: Empr
     motivoCancelamento: pedido.motivoCancelamento,
     historico,
     pagamentoConfirmadoEm: pedido.pagamentoConfirmadoEm?.toISOString() ?? null,
+    ...(registro.confirmacaoAutomatica ? { confirmacaoAutomatica: true as const } : {}),
     formaPagamentoNaEntrega: pedido.formaPagamentoNaEntrega,
     trocoParaCentavos: pedido.trocoParaCentavos,
     totalCentavos: pedido.totalCentavos,
@@ -54,6 +55,7 @@ export function serializarPedidoDaEmpresa(registro: PedidoDaEmpresaRegistro): Pe
     pagamentoConfirmadoEm: registro.pagamentoConfirmadoEm?.toISOString() ?? null,
     // Pedido do antigo modo demonstração: nunca é venda real.
     ...(registro.simulado ? { simulado: true as const } : {}),
+    ...(registro.confirmacaoAutomatica ? { confirmacaoAutomatica: true as const } : {}),
     criadoEm: registro.criadoEm.toISOString(),
   };
 }

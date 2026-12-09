@@ -87,6 +87,7 @@ export function registrarRotasCompraRapida(
         imagemUrl: produto.imagemChave ? urlPublica(produto.imagemChave) : null,
         categoriaId: produto.categoria?.id ?? null,
       })),
+      ...(pixDireto.formasPagamento ? { formasPagamento: await pixDireto.formasPagamento(resultado.empresa.empresaId) } : {}),
     };
     return publica;
   });
@@ -137,7 +138,7 @@ export function registrarRotasCompraRapida(
       case "ja-existente": {
         const { pedido } = resultado.registro;
         // O Pix só existe enquanto o pedido aguarda pagamento (a repetição de um já pago não cobra de novo).
-        const cobrancaPix = await cobrancaSeAguardando(pixDireto, resultado.registro);
+        const cobrancaPix = await cobrancaSeAguardando(pixDireto, resultado.registro, entrada.data.provedorPagamento);
         const corpo = serializar({ registro: resultado.registro, empresa: resultado.empresa, cobrancaPix });
         return resposta.code(resultado.tipo === "criado" ? 201 : 200).send(corpo);
       }

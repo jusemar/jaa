@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Banco } from "@jaa/banco";
-import { destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
+import { cobrancasProvedorPagamento, destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
 import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IntervaloDePedidos, ModalidadePedido, ItemPedido, OrigemPedido, StatusPedido, Uf } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
@@ -18,7 +18,17 @@ export interface PedidoComItensRegistro {
   destino: DestinoPedido | null;
   // Append-only, em ordem cronológica (o primeiro evento é sempre "recebido").
   historico: EventoStatusPedido[];
+  // Cobrado por provedor com confirmação automática (Central de Pagamentos): o balcão não confirma à mão.
+  confirmacaoAutomatica: boolean;
 }
+
+/*
+ * O pedido tem cobrança VIVA num provedor externo (Mercado Pago): o pagamento só é confirmado por ele.
+ * Mesma condição usada para recusar a confirmação manual (`repositorio-compra-rapida.ts`).
+ */
+// `"pedidos"."id"` qualificado à mão: num select de tabela única o Drizzle escreve só `"id"`, que dentro do
+// subselect seria o id da COBRANÇA.
+export const temCobrancaAutomaticaViva = sql<boolean>`exists (select 1 from ${cobrancasProvedorPagamento} where ${cobrancasProvedorPagamento.pedidoId} = ${sql.identifier("pedidos")}.${sql.identifier("id")} and ${cobrancasProvedorPagamento.situacao} in ('criando', 'pendente', 'paga'))`;
 
 /** Escolha a gravar em SNAPSHOT (nome do grupo, nome da opção e acréscimo do momento da compra). */
 export interface EscolhaParaGravar {
@@ -261,7 +271,10 @@ async function montarPedido(banco: Banco, pedido: PedidoRegistro | undefined): P
     .limit(1);
   if (!cliente) throw new Error("Pedido sem identidade de cliente.");
   const [destino] = await banco.select().from(destinosPedido).where(eq(destinosPedido.pedidoId, pedido.id)).limit(1);
+  const [automatica] =
+    pedido.origem === "compra_rapida" ? await banco.select({ viva: temCobrancaAutomaticaViva }).from(pedidos).where(eq(pedidos.id, pedido.id)).limit(1) : [];
   return {
+    confirmacaoAutomatica: automatica?.viva === true,
     pedido,
     itens,
     cliente,
@@ -300,6 +313,7 @@ export interface PedidoDaEmpresaRegistro {
   origem: OrigemPedido;
   pagamentoConfirmadoEm: Date | null;
   simulado: boolean;
+  confirmacaoAutomatica: boolean;
   id: string;
   numero: number;
   status: StatusPedido;
@@ -337,6 +351,7 @@ export async function listarPedidosDaEmpresa(
       origem: pedidos.origem,
       pagamentoConfirmadoEm: pedidos.pagamentoConfirmadoEm,
       simulado: pedidos.simulado,
+      confirmacaoAutomatica: temCobrancaAutomaticaViva,
       conversaId: pedidos.conversaId,
       subtotalCentavos: pedidos.subtotalCentavos,
       freteFinalCentavos: pedidos.freteFinalCentavos,

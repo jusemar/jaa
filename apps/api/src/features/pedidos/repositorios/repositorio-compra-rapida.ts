@@ -1,6 +1,6 @@
 import type { Banco } from "@jaa/banco";
-import { itensPedido, pedidos } from "@jaa/banco/schema";
-import { and, asc, count, desc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { cobrancasProvedorPagamento, itensPedido, pedidos } from "@jaa/banco/schema";
+import { and, asc, count, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { PedidoRegistro } from "./repositorio-pedidos.js";
 
 /*
@@ -98,23 +98,37 @@ export type ResultadoConfirmacaoPagamento =
  * CONFIRMA O PAGAMENTO: grava quando e QUEM (auditoria) numa instrução só, que só se aplica a pedido da
  * Compra Rápida desta empresa, ainda em aberto e ainda não confirmado. Dois operadores ao mesmo tempo:
  * um grava, o outro recebe "já confirmado". O trigger do banco impede desfazer ou trocar a confirmação.
+ *
+ * `usuarioId` null = confirmação AUTOMÁTICA (provedor externo comprovou o pagamento consultando a API dele).
+ * A MANUAL é recusada no próprio UPDATE quando o pedido tem cobrança viva num provedor externo: ali só o
+ * provedor confirma (o balcão não "confirma" um Pix que ainda não chegou).
  */
 export async function confirmarPagamentoCompraRapida(
   banco: Banco,
-  dados: { empresaId: string; pedidoId: string; usuarioId: string },
+  dados: { empresaId: string; pedidoId: string; usuarioId: string | null },
 ): Promise<ResultadoConfirmacaoPagamento> {
+  const filtros = [
+    eq(pedidos.id, dados.pedidoId),
+    eq(pedidos.empresaId, dados.empresaId),
+    eq(pedidos.origem, "compra_rapida"),
+    eq(pedidos.status, "recebido"),
+    isNull(pedidos.pagamentoConfirmadoEm),
+  ];
+  if (dados.usuarioId !== null) {
+    filtros.push(
+      notExists(
+        banco
+          .select({ um: sql`1` })
+          .from(cobrancasProvedorPagamento)
+          // `"pedidos"."id"` qualificado à mão: no UPDATE o Drizzle escreve só `"id"` (seria o da cobrança).
+          .where(and(sql`${cobrancasProvedorPagamento.pedidoId} = ${sql.identifier("pedidos")}.${sql.identifier("id")}`, inArray(cobrancasProvedorPagamento.situacao, ["criando", "pendente", "paga"]))),
+      ),
+    );
+  }
   const [confirmado] = await banco
     .update(pedidos)
     .set({ pagamentoConfirmadoEm: sql`now()`, pagamentoConfirmadoPorUsuarioId: dados.usuarioId })
-    .where(
-      and(
-        eq(pedidos.id, dados.pedidoId),
-        eq(pedidos.empresaId, dados.empresaId),
-        eq(pedidos.origem, "compra_rapida"),
-        eq(pedidos.status, "recebido"),
-        isNull(pedidos.pagamentoConfirmadoEm),
-      ),
-    )
+    .where(and(...filtros))
     .returning();
   if (confirmado) return { tipo: "confirmado", pedido: confirmado };
 

@@ -34,14 +34,18 @@ Empresas (e, no futuro, outros recebedores) escolhem **por quais instituições 
         ▼
  API ─ features/pagamentos ── registro de provedores (montado no servidor)
         │                      ├─ provedores/pix-direto ─► features/pix (intacto)
-        │                      └─ provedores/<externo>   ─► API do provedor (E3+)
+        │                      └─ provedores/mercado-pago ─► OAuth do Mercado Pago (E3)
         └─ features/pedidos consome SÓ contratos/interfaces injetadas em aplicacao.ts (E5)
 ```
 
 - **Registro de provedores** (`features/pagamentos/registro-provedores.ts`): a lista do que EXISTE vem do servidor. Provedor sem adaptador não está no registro e fica invisível. A liberação de cada provedor (global e por recebedor) é decidida pelo próprio adaptador, no servidor.
-- **Disponibilidade global × ativação individual**: o provedor estar no registro e disponível para o recebedor é uma pergunta; a empresa ter conectado ou configurado é outra (`situacao` da conexão). Um provedor disponível e ainda não configurado aparece com a ação de configurar.
+- **Três perguntas separadas** (E3):
+  1. **disponível no sistema**: o provedor está no registro e disponível para o recebedor (decidido pelo adaptador);
+  2. **configurado**: a empresa ligou a conta dela (`conexao.situacao`: `nao_configurada` | `configurada` | `expirada`);
+  3. **ativo**: a empresa quer usá-lo agora (`ativo`, tabela `ativacoes_provedor_pagamento`; sem linha = ativo).
+  Além disso, `liberadoParaUso` continua sendo a liberação gradual do Jaaa. Um provedor disponível e ainda não configurado aparece com a ação de configurar ou conectar.
 - **Interface do adaptador** (`features/pagamentos/provedores/provedor.ts`): identidade (id, nome, descrição), **capacidades explícitas**, tipo de conexão, disponibilidade e situação da conexão para um recebedor. Operações de cobrança, consulta, webhook, cancelamento e estorno entram na interface **quando a etapa que as usa for autorizada** (E3+), declaradas por capacidade; nem todo provedor suporta todas.
-- **Tipos de conexão** (contrato): hoje só `chave_pix`. A Web conhece TIPOS de conexão, não provedores: um provedor novo com tipo já conhecido entra sem mudar a interface da Central. Um tipo novo (ex.: OAuth na E3) traz o seu componente de configuração.
+- **Tipos de conexão** (contrato): `chave_pix` e `oauth` (E3). A Web conhece TIPOS de conexão, não provedores: um provedor novo com tipo já conhecido entra sem mudar a interface da Central. Um tipo novo traz o seu painel de detalhes.
 - **Pedidos não conhece provedores**. Na E5, pedidos pede "uma cobrança para este pedido" e recebe "pagamento confirmado" por interfaces injetadas no ponto de montagem (`aplicacao.ts`), sem import direto entre os domínios.
 - **Infraestrutura**: nenhuma nova (sem fila, sem Redis). Notificações ficam registradas no PostgreSQL; a conciliação segue as rotinas sob demanda (`api-realtime-banco.md`, "Rotinas periódicas e o banco dormindo") para não manter o Neon acordado, sem abrir mão da confiabilidade.
 
@@ -51,17 +55,20 @@ Empresas (e, no futuro, outros recebedores) escolhem **por quais instituições 
 packages/contratos/src/pagamentos/   contratos públicos (Zod) do módulo
 apps/api/src/features/pagamentos/
   provedores/provedor.ts             interface do adaptador
-  provedores/pix-direto/             adaptador fino sobre features/pix (que não muda)
+  provedores/pix-direto/             adaptador fino sobre features/pix (que não muda) + ativação
+  provedores/mercado-pago/           cliente OAuth (HTTP) e adaptador (E3)
+  lib/cifragem.ts  lib/oauth.ts      AES-256-GCM dos tokens; state/PKCE
   registro-provedores.ts             o que existe
   casos-de-uso/  repositorios/  rotas/
 apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HTTP
 ```
 
-**Persistência**: na E1 o módulo **não cria tabelas**. O Pix direto continua com as dele (`recebimentos_pix_empresa`, `alteracoes_recebimento_pix`, `cobrancas_pix`), e a lista de provedores vem do servidor. As tabelas do módulo nascem com o primeiro uso (E3/E4), com o formato decidido depois de escolher a API do provedor e com a numeração da migration verificada na hora (decisão de 2026-12-08: nada de tabela "para o futuro"). Previstas, sujeitas à revisão nessa etapa:
-- conexões por recebedor e provedor, com credenciais cifradas;
-- autorizações OAuth pendentes, com `state` e PKCE;
-- cobranças, com no máximo uma ativa por pedido e id externo único por provedor;
-- notificações recebidas, gravadas antes do processamento, com id do evento único.
+**Persistência**: o Pix direto continua com as tabelas dele (`recebimentos_pix_empresa`, `alteracoes_recebimento_pix`, `cobrancas_pix`). A migration **0086_central_de_pagamentos** (E3, só acrescenta) cria as do módulo, todas usadas já nesta etapa:
+- `ativacoes_provedor_pagamento` (empresa, provedor) → `ativo`. Sem linha = ativo, então nada muda para quem nunca mexeu;
+- `conexoes_provedor_pagamento` (empresa, provedor): conta externa, tokens **cifrados**, escopo, `modo_teste`, `expira_em`;
+- `autorizacoes_oauth_pagamento`: hash do `state`, `code_verifier` cifrado, empresa, provedor, conta, `expira_em` (10 min), `usado_em` (uso único);
+- `eventos_provedor_pagamento`: rastro de ativado, desativado, conectado, reconectado e desconectado (quem e quando, sem segredo).
+Ficam para a E4, com o primeiro uso: cobranças (no máximo uma ativa por pedido, id externo único por provedor) e notificações recebidas (gravadas antes do processamento, com id do evento único).
 
 ## Contratos e rotas (E1)
 
@@ -70,7 +77,12 @@ apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HT
   - capacidades;
   - tipo de conexão;
   - `liberadoParaUso`: se já pode ser usado nas vendas;
-  - `conexao`: situação (`nao_configurada` | `configurada`) e quando foi atualizada.
+  - `ativo` e `aviso` (uma frase curta decidida no servidor, ou null);
+  - `conexao`: situação (`nao_configurada` | `configurada` | `expirada`), quando foi atualizada e `modoTeste` (credencial de teste do provedor; null quando não se aplica).
+- `PUT …/pagamentos/provedores/:provedor/ativacao {ativo}` → `{provedor, ativo}`. Ativar exige o provedor configurado (409 `PROVEDOR_PAGAMENTO_NAO_CONFIGURADO`); desativar sempre pode. Nunca apaga configuração.
+- `POST …/pagamentos/provedores/:provedor/conexao` → `{urlAutorizacao}` (só provedor `oauth` disponível) e `DELETE …/conexao` (apaga os tokens).
+- `GET /pagamentos/oauth/:provedor/retorno?code&state` (o `redirect_uri`): sem sessão, autorizado pelo `state`. Responde uma página simples (`no-store`, `no-referrer`).
+- Permissão `gerenciar-pagamentos` (só do proprietário) para ativar, conectar e desconectar. Limite de 30 alterações por hora por conta e empresa. Provedor desconhecido responde 404.
 - Permissão `ver-pagamentos`, só do proprietário, sem capacidade associada: a disponibilidade de cada provedor é decidida pelo adaptador. Sem acesso responde 404 (`autorizarEmpresa`).
 - Configurar, trocar ou remover a chave do Pix direto continua nas rotas que já existiam (`/empresas/:empresaId/recebimento-pix`, permissões `ver-`/`gerenciar-recebimento-pix`, limite de 10/h). A Central não duplica essas regras.
 
@@ -81,14 +93,62 @@ apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HT
 - **Liberado para uso**: `PixDireto.liberadoPara`, a liberação gradual por `COMPRA_RAPIDA_PIX`/`COMPRA_RAPIDA_PIX_EMPRESAS`, inalterada.
 - Capacidades declaradas: `pix`, `qr_code`, `copia_e_cola`, `confirmacao_manual`.
 - `features/pix`, a interface `PixDireto`, o BR Code, o TxId, a cobrança congelada e a confirmação manual **não mudam**.
+- **Desativar** (E3): `comAtivacaoDaCentral` envolve a fronteira `PixDireto` em `aplicacao.ts`, e `empresaRecebe` passa a ser falso com o Pix direto desativado. A Compra Rápida fecha ao público e recusa pedido novo, como sem chave. A chave continua salva, e reativar volta tudo. `cobranca` não muda: pedido já feito mantém o Pix congelado.
 
-## Interface Web (E2)
+## Interface Web (E2, refinada na E3/E5)
 
-- `features/pagamentos/components/central-de-pagamentos.tsx`, em Perfil → Recursos, no lugar da antiga seção "Recebimento via Pix" (o QR Code do balcão continua logo abaixo).
-- Lê `GET …/pagamentos/provedores`. Enquanto carrega e quando a lista vem vazia, não mostra nada: sem provedor disponível, a seção não existe. Remonta quando as capacidades da empresa mudam.
-- Cada provedor vira um cartão com: nome, selo da situação ("Configurado"/"Não configurado"), "Aguardando liberação" quando `liberadoParaUso` é falso, descrição, os recursos (rótulos de `ROTULO_CAPACIDADE_PROVEDOR_PAGAMENTO`) e o componente de configuração do **tipo de conexão**.
-- `CONFIGURACAO_POR_TIPO`: um `Record` exaustivo sobre `TipoConexaoPagamento`. Hoje `chave_pix` → `RecebimentoPixDaEmpresa` (o mesmo formulário do Pix direto, que ganhou só o callback opcional `aoMudar` para a Central reler a situação depois de salvar ou remover).
-- Mobile: sem mudança (a Web é a referência da administração).
+- `features/pagamentos/components/central-de-pagamentos.tsx`, em Perfil → Recursos (o QR Code do balcão continua logo abaixo). Lê `GET …/pagamentos/provedores`; lista vazia = a seção não existe. Relê quando a aba volta a ficar visível (a conexão OAuth termina noutra aba).
+- **Cartão compacto, igual para todos os provedores** (`lib/estado-do-provedor.ts`, testada). Três coisas distintas:
+  - **configuração**: selo "Configurado"/"Não configurado", "Conectado"/"Não conectado", "Expirado", "Autorização desfeita" (+ "Teste");
+  - **ativação**: só o interruptor (sem selo "Ativo" repetindo o que ele mostra), e só com o provedor configurado; desativar pede confirmação;
+  - **disponibilidade**: decidida no servidor (provedor não disponível nem chega à tela; nada de "Em breve").
+  Uma linha só: o `aviso` do servidor quando há algo a fazer ou saber, senão a descrição curta. Ação principal ("Configurar", "Conectar", "Reconectar") e **"Gerenciar"**.
+- **"Gerenciar" (recolhido por padrão)**: a lista de recursos e o painel do tipo de conexão (`PAINEL_POR_TIPO`, `Record` exaustivo sobre `TipoConexaoPagamento`): `chave_pix` → `RecebimentoPixDaEmpresa`; `oauth` → dados da conexão, Reconectar e Desconectar.
+- Pedidos (balcão): pedido com `confirmacaoAutomatica` não tem "Confirmar pagamento" (nem na lista nem no detalhe); mostra "confirma sozinho" e, depois de pago, só "Concluir".
+- Compra Rápida (cliente): com mais de uma `formasPagamento`, dois botões curtos para escolher (a 1ª sugerida); com uma, nenhuma pergunta. A tela do Pix diz que a confirmação do Mercado Pago aparece sozinha.
+- Mobile: sem mudança (a Web é a referência da administração; o app não abre a Compra Rápida pública).
+
+## Mercado Pago — conexão OAuth (E3)
+
+- Fluxo (inalterado): `state` e `code_verifier` de 32 bytes; hash do state + verifier cifrado por 10 min; URL com `client_id`, `response_type=code`, `platform_id=mp`, `state`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`; retorno consome o state numa instrução (uso único, prazo, mesmo provedor), confere de novo permissão e disponibilidade; troca em `POST /oauth/token` com `code_verifier` e `test_token` (= `MERCADO_PAGO_AMBIENTE=teste`); tokens gravados cifrados com `user_id` e vencimento. Reconectar limpa `revogada_em`.
+- **Renovação** (`casos-de-uso/acesso-mercado-pago.ts`): 7 dias antes de vencer, ou quando a API recusa o token (401). Feita com a linha da conexão **travada (`for update`)** e relida depois da trava: chamadas simultâneas renovam UMA vez e nunca gastam o mesmo refresh token duas vezes. **Rotação**: o refresh token novo substitui o antigo. A renovação nunca troca a conta (`user_id` diferente = descartada). Falha transitória: segue com o token atual enquanto vale.
+- **Revogação**: `invalid_grant` na renovação, ou o webhook `mp-connect` com `application.deauthorized` (revoga todas as conexões daquela conta) → `revogada_em`; a Central mostra "Autorização desfeita" e "Reconectar"; nada mais é cobrado por ela. Não há endpoint de revogação: desconectar apaga só os tokens do Jaaa.
+- Conexão de um ambiente (teste × produção) nunca é usada no outro: aparece "Expirado" e não cobra.
+
+## Mercado Pago — cobrança Pix, webhook e conciliação (E4)
+
+- **Orders API** (`/v1/orders`, a Payments API está em descontinuação). Cliente: `provedores/mercado-pago/cliente-orders-mercado-pago.ts`. Sempre com o **access token da empresa** (OAuth); nunca credencial da conta principal.
+- **Criar** (`casos-de-uso/cobranca-mercado-pago.ts`): reserva a linha em `cobrancas_provedor_pagamento` (`criando`) → o **id da linha é ao mesmo tempo `X-Idempotency-Key` e `external_reference`** → `POST /v1/orders` com `type: "online"`, `processing_mode: "automatic"`, `total_amount` e `amount` em texto ("15.00"), `payer.email` = `MERCADO_PAGO_EMAIL_PAGADOR`, pagamento `{ id: "pix", type: "bank_transfer" }`, `expiration_time: "PT1H"` → guarda id da order, Copia e Cola (`transactions.payments[0].payment_method.qr_code`) e prazo. Repetição (rede, duas abas) usa a MESMA chave: nunca duas orders. 4xx definitivo = nada existe lá → reserva `falhou` (`recusada_na_criacao`). Rede/5xx/429 → fica `criando` e a próxima leitura repete com a mesma chave.
+- **No máximo uma cobrança EM ABERTO por pedido** (índice único parcial em `criando`/`pendente`).
+- **Confirmar**: SÓ consultando `GET /v1/orders/{id}` com o token da empresa (nunca pelo conteúdo do webhook nem pelo retorno do navegador). Antes de aceitar, confere: id, `external_reference` = a cobrança, valor = o do pedido, moeda `BRL` (se vier), conta recebedora (se vier) e a conexão atual ser a MESMA conta e ambiente da cobrança. Divergência nunca confirma (fica `divergencia_*` e log).
+- **Estados reais da Orders API** (`lib/situacao-order-mercado-pago.ts`): `processed/accredited` = paga (único "pago"); `created`, `processing`, `action_required/*` = pendente; `canceled|failed / expired` = expirada; `canceled` = cancelada; `failed` = falhou; `refunded`, `charged_back`, `processed/refunded` = estornada. Combinação desconhecida = pendente + log (nunca vira pago). **Transições só avançam** (atualização condicional `where situacao = lida`); pago tardio de cobrança encerrada é aceito.
+- **Pagamento excedente**: pago com o pedido cancelado, concluído ou já pago por outra cobrança → `paga` + `pagamento_excedente` + log, para a empresa devolver. Nunca ignorado, nunca estornado sozinho.
+- **Webhook** `POST /pagamentos/webhooks/mercado_pago` (`casos-de-uso/notificacoes-mercado-pago.ts`): sem sessão; assinatura `x-signature` (`ts`, `v1`) + `x-request-id`, manifesto `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`, HMAC-SHA256 hex com `MERCADO_PAGO_WEBHOOK_SECRET`, comparação em tempo constante, `ts` com tolerância de 1 h; `data.id` aceito como veio e em minúsculas (a caixa não está documentada). Sem segredo ou assinatura inválida = 401 e nada gravado. Aviso do outro ambiente (`live_mode`) = 200 e ignorado. Válido: grava só identificadores em `notificacoes_provedor_pagamento` (chave `tipo:acao:recurso`; repetição reabre a linha — reprocessar é inofensivo) → 200 → processa logo depois da resposta. Falha: nova tentativa em 1, 2, 4… min (teto 6 h, até 12 tentativas).
+- **Conciliação sob demanda** (`lib/rotina-pagamentos.ts`, padrão `rotina-sob-demanda`, 20 s, só com atividade HTTP ou notificação a retentar — o Neon continua dormindo): notificações pendentes (inclusive as gravadas antes de uma queda: retomadas na subida), cobranças em aberto criadas há < 2 h consultadas no máximo a cada 20 s (rede de segurança se o webhook não vier) e recuperação de cobrança `paga` cujo pedido não registrou a confirmação. Também: `POST /empresas/:empresaId/pagamentos/conciliar` (permissão `gerenciar-pedidos`, empresa liberada, 6/min) e a leitura do pedido pelo cliente, que concilia a cobrança vencida antes de decidir.
+
+## Compra Rápida e Autoatendimento com a Central (E5)
+
+- `casos-de-uso/recebimento-compra-rapida.ts` implementa a MESMA fronteira `PixDireto` (sem mudar o domínio de pedidos): as rotas da Compra Rápida e dos visitantes recebem a composição; as do Pix direto (`recebimento-pix`) continuam só com o Pix direto.
+- **Aberta com QUALQUER provedor pronto**: Pix direto (chave, liberação gradual, ativo) OU Mercado Pago (liberado, conectado neste ambiente, ativo, cobranças novas ligadas, e-mail de pagador). Desativar um não fecha a Compra Rápida se o outro estiver pronto. Nenhum pronto: fechada (nenhum pedido sem como pagar).
+- **Um provedor por pedido**: a primeira cobrança decide (escolha do cliente `provedorPagamento`, se oferecida; senão o Mercado Pago, que confirma sozinho). Pix direto emitido (`cobrancas_pix`) nunca vira Mercado Pago; cobrança do Mercado Pago em aberto nunca vira Pix direto. Troca só com a anterior comprovadamente encerrada (expirada/cancelada no provedor, ou recusada na criação).
+- **Confirmação automática**: `confirmarPagamentoAutomatico` (pedidos) usa o mesmo UPDATE da manual, sem operador (`pagamento_confirmado_por_usuario_id` nulo), e publica `pedido-status-atualizado` ao cliente e à identidade da empresa logo após o commit (realtime existente).
+- **Confirmação manual recusada** (409) quando o pedido tem cobrança viva do Mercado Pago — no próprio UPDATE (`not exists`). Pix direto continua manual.
+- Contratos (campos novos opcionais): `compraRapidaPublica.formasPagamento`, `criarCompraRapidaEntrada.provedorPagamento`, `cobrancaPix.confirmacaoAutomatica`/`expiraEm`, `pedido.confirmacaoAutomatica`, `pedidoDaEmpresa.confirmacaoAutomatica`, capacidade `confirmacao_automatica`, situação `revogada`.
+
+## Liberação controlada (preparação da E6)
+
+| Variável | Papel |
+|---|---|
+| `MERCADO_PAGO_CLIENT_ID`, `MERCADO_PAGO_CLIENT_SECRET`, `MERCADO_PAGO_REDIRECT_URI` | Aplicação. Sem elas (+ `PAGAMENTOS_CHAVE_CIFRAGEM` + `MERCADO_PAGO_AMBIENTE`) o Mercado Pago não existe |
+| `MERCADO_PAGO_AMBIENTE` | `teste` só fora de produção; `producao` só com `NODE_ENV=production` (a API não sobe misturando) |
+| `MERCADO_PAGO_WEBHOOK_SECRET` | Assinatura secreta; sem ela todo webhook = 401 (a conciliação ainda confirma) |
+| `MERCADO_PAGO_EMAIL_PAGADOR` | `payer.email` das orders; sem ele nenhuma cobrança nova |
+| `MERCADO_PAGO_EMPRESAS` | Ids liberados. **Vazio = nenhuma**. Fora da lista: invisível na Central e recusado (conectar, ativar, conciliar, cobrar), também por chamada direta |
+| `MERCADO_PAGO_NOVAS_COBRANCAS` | `suspensas` (padrão) ou `ativas`. Suspensas: nenhuma cobrança nova; as já criadas seguem acompanhadas (webhook e conciliação) |
+
+Em produção também exige `REDIRECT_URI` HTTPS. O log da subida diz só a situação (ambiente, quantas empresas, interruptores), nunca ids nem segredos.
+
+**Rollback** (do mais leve ao mais forte): (1) `MERCADO_PAGO_NOVAS_COBRANCAS=suspensas` → as lojas voltam a depender só do Pix direto, pagamentos em curso continuam confirmando; (2) tirar a empresa de `MERCADO_PAGO_EMPRESAS` → some da Central; cobranças em aberto dela ainda são processadas por webhook/rotina; (3) apagar as variáveis da aplicação → o Mercado Pago deixa de existir (webhooks param de ser aceitos: só depois de não haver cobrança em aberto); (4) voltar o código ao commit anterior: a migration 0087 só acrescenta (tabelas novas, valores de enum, coluna nula) e pode ficar no banco.
 
 ## Segurança (regras do módulo)
 
@@ -113,47 +173,26 @@ apps/web/src/features/pagamentos/    Central (componentes isolados) + cliente HT
 | E0 | Documentação e registro das decisões | Concluída (2026-12-08) |
 | E1 | Fundação: contratos, registro de provedores, adaptador do Pix direto, permissão e rota da Central | Concluída (2026-12-08), sem migration |
 | E2 | Central na Web, só com o Pix direto | Concluída (2026-12-08) |
-| E3 | Conexão OAuth com o Mercado Pago (ambiente de teste) | Aguarda autorização |
-| E4 | Cobrança Pix do Mercado Pago, webhook durável e conciliação (teste) | Aguarda autorização |
-| E5 | Compra Rápida e Autoatendimento escolhendo o provedor; confirmação automática | Aguarda autorização |
-| E6 | Produção (comercial resolvido, credenciais, liberação gradual) | Aguarda autorização |
+| E3 | Conexão OAuth (renovação com trava e rotação, revogação) + Central compacta e ativar/desativar | Implementada localmente (2026-12-08), migration 0086 (+ `revogada_em` na 0087); sem teste com o Mercado Pago real |
+| E4 | Cobrança Pix pela Orders API, webhook durável com assinatura, conciliação sob demanda | Implementada localmente (2026-12-08), migration 0087; só testes simulados |
+| E5 | Compra Rápida/Autoatendimento com qualquer provedor pronto, escolha do cliente, confirmação automática | Implementada localmente (2026-12-08) |
+| E6 | Produção controlada (credenciais de produção, empresa escolhida pelo proprietário, teste de R$ 1,00) | Preparada (liberação controlada, interruptor, rollback); aguarda autorização |
 
 ## Mercado Pago — fatos da documentação oficial (lida em 2026-12-08)
 
-Confirmado nas páginas `mercadopago.com.br/developers/pt/...`. Validar de novo na E3/E4, porque a doc muda.
+Confirmado nas páginas `mercadopago.com.br/developers/pt/...` (Orders: integração Pix, notificações, notificações opcionais, status da order, criar/cancelar/estornar order; OAuth: renovação).
 
-- **OAuth**:
-  - autorização em `auth.mercadopago.com/authorization` (`client_id`, `response_type=code`, `platform_id`, `state`, `redirect_uri` fixo);
-  - PKCE suportado, e pode ser exigido pela aplicação;
-  - código válido por 10 minutos, de uso único;
-  - `access_token` válido por 180 dias;
-  - renovação com `refresh_token` exige o escopo `offline_access`, e o refresh_token é trocado a cada renovação (há uma página contraditória).
-- **Desvinculação**: revogar apaga os tokens; o tópico de webhook `mp-connect` avisa vinculação e desvinculação.
-- **Pix pela Payments API** (`/v1/payments`, marcada como *legacy*):
-  - `payment_method_id=pix`;
-  - `X-Idempotency-Key` obrigatório;
-  - validade de 30 minutos a 30 dias (padrão 24 h);
-  - resposta com `qr_code`, `qr_code_base64` e `ticket_url`;
-  - o vendedor precisa ter **chave Pix cadastrada no Mercado Pago**.
-- **Orders API** (`/v1/orders`): recomendada para integrações novas. Pix em `transactions.payments[]`, com `external_reference` obrigatório. **Uso com token OAuth de vendedor: NÃO confirmado na doc** (o guia de marketplace só descreve `/v1/payments`).
-- **Webhooks**:
-  - configurados por aplicação (URLs de teste e de produção) ou por pagamento (`notification_url`);
-  - resposta 200/201 em até 22 segundos, com nova tentativa a cada 15 minutos;
-  - assinatura em `x-signature` (`ts`, `v1`) + `x-request-id`. Manifesto e algoritmo exatos **a confirmar** na implementação;
-  - **NÃO confirmado**: se pagamentos feitos com o token de um vendedor notificam o webhook da aplicação.
-- **Status**:
-  - `approved`, `pending`, `in_process`, `rejected`, `cancelled`;
-  - Pix vencido fica `cancelled`/`expired`;
-  - estorno concluído fica `refunded`.
-- **Estorno**: `POST /v1/payments/{id}/refunds` (total ou parcial, idempotente), até 180 dias depois da aprovação. Cancelamento só com o pagamento `pending`/`in_process`.
-- **Testes**: credenciais e contas de teste existem; a aprovação de Pix em teste só está documentada na Orders API.
-- **Produção**: credenciais de produção, HTTPS, chave Pix do vendedor e "medição de qualidade" com pagamento real. Requisitos de **plataforma/parceiro** (`platform_id`, homologação): **NÃO confirmados**, porque a página de parceiros respondeu 403.
+- **OAuth**: autorização em `auth.mercadopago.com/authorization`; PKCE suportado (exigido quando habilitado na aplicação); código de uso único (10 min); `access_token` de 180 dias; renovação `grant_type=refresh_token` exige `offline_access` e **troca o refresh token** a cada renovação; erros `invalid_grant` (revogado/vencido), `invalid_client`.
+- **`mp-connect`** ("Vinculação de aplicações"): ações `application.authorized` / `application.deauthorized`, com `user_id`.
+- **Orders/Pix**: `POST /v1/orders` (201), `X-Idempotency-Key` obrigatório (1–128), `type: "online"`, valores em texto, `total_amount` = soma dos pagamentos, `external_reference` até 64, `payment_method {id: "pix", type: "bank_transfer"}`, `expiration_time` ISO 8601 de 30 min a 30 dias (padrão 24 h; o exemplo da doc contradiz o limite). Copia e Cola em `transactions.payments[0].payment_method.qr_code` (também `qr_code_base64`, `ticket_url`). `GET /v1/orders/{id}`; cancelar `POST /v1/orders/{id}/cancel` (só `created`/`action_required`); estornar `POST /v1/orders/{id}/refund`.
+- **Status da order**: `processed/accredited` = creditado; `action_required/waiting_payment|waiting_transfer` = aguardando; `canceled/expired` e `failed/expired`; `refunded`; `charged_back`. Qual dos "expired" o Pix usa não está dito.
+- **Webhook**: painel → aplicação → Webhooks → Teste/Produção, URL HTTPS, evento **"Order (Mercado Pago)"**; resposta 200/201 em até 22 s, novo envio a cada 15 min; payload `type: "order"`, `action` (`order.processed`…), `data.id`, `user_id`, `live_mode`. Assinatura: "Assinatura secreta" (não expira; "Redefinir"), manifesto acima, HMAC-SHA256 hex; tolerância do `ts` não documentada.
+- **Teste**: em sandbox, `payer.first_name: "APRO"` faz a order Pix ser aprovada sozinha.
+- **NÃO documentado** (validar no teste real controlado): (a) Orders API com **token OAuth de vendedor**; (b) se os webhooks de orders criadas com o token do vendedor chegam ao webhook da aplicação; (c) a caixa de `data.id` no manifesto; (d) a regra exata de `payer.email`; (e) se a resposta da order traz moeda e conta recebedora (o código confere só quando vêm); (f) requisitos de plataforma/parceiro (`platform_id`, homologação).
 
 ## Pendências
 
-- **Comercial**: requisitos de plataforma do Mercado Pago e condições de uso em produção. Resolver antes da E6.
-- **Técnica (E3/E4)**:
-  - Orders × Payments com OAuth de vendedor;
-  - recebimento de webhook de vendedores conectados;
-  - manifesto exato da assinatura;
-  - simulação de Pix aprovado no ambiente de teste.
+- **Validação real (bloqueia a liberação)**: itens (a)–(e) acima, no teste controlado de R$ 1,00. Se a Orders API não aceitar o token de vendedor, a E4 precisa de outro caminho (decisão a tomar; nada implementado "para o caso").
+- **OAuth local impossível**: o Mercado Pago recusa `http://localhost` como retorno e não há túnel; a conexão real só acontece com a API de produção (`https://api.jaaa.com.br`), com `MERCADO_PAGO_AMBIENTE=producao`. O sandbox (credenciais de teste) exige um retorno HTTPS público.
+- **Comercial**: condições de uso do Mercado Pago como plataforma; tarifa por Pix cobrada da empresa (definida pelo Mercado Pago na conta dela).
+- **Ainda não feito**: cancelar a order no Mercado Pago quando o pedido é cancelado (a cobrança expira em 1 h; pago depois vira excedente); estorno pela Central; tela que liste pagamentos excedentes à empresa (hoje: banco + log).

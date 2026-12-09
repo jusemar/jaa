@@ -221,6 +221,8 @@ export const pedidoSchema = z.object({
    * financeira, separada do status. Opcional: campo novo, ignorado por clientes antigos.
    */
   pagamentoConfirmadoEm: z.iso.datetime().nullable().optional(),
+  // Compra Rápida cobrada por provedor com confirmação AUTOMÁTICA (Mercado Pago): ninguém confirma à mão.
+  confirmacaoAutomatica: z.literal(true).optional(),
   criadoEm: z.iso.datetime(),
   atualizadoEm: z.iso.datetime(),
 });

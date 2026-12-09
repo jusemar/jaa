@@ -17,8 +17,9 @@ import { obterRecebimentoPix, removerRecebimentoPix, salvarRecebimentoPix } from
 import { exibirChavePix, finalDaChavePix, mascararChavePix } from "../lib/mascara-chave-pix";
 
 /*
- * RECEBIMENTO VIA PIX (Perfil → Recursos, junto da Compra Rápida): a chave Pix da PRÓPRIA empresa. Sem ela
- * a Compra Rápida não abre ao público. Trocar a chave é trocar para onde vai o dinheiro: pede confirmação
+ * RECEBIMENTO VIA PIX (Central de Pagamentos → Pix direto → Detalhes): a chave Pix da PRÓPRIA empresa. Sem
+ * ela a Compra Rápida não abre ao público. A situação (liberação, falta de chave, desativado) é o aviso
+ * curto do cartão na Central; aqui fica só a chave e o formulário. Trocar a chave é trocar para onde vai o dinheiro: pede confirmação
  * mostrando só o final da chave nova (o servidor limita as trocas e guarda o histórico). O formulário confere o formato antes de enviar (o servidor confere
  * de novo); o Jaaa NÃO confirma que a chave existe nem que é da empresa — isso só o banco do pagador vê.
  */
@@ -79,14 +80,6 @@ export function RecebimentoPixDaEmpresa({ empresaId, aoMudar }: { empresaId: str
 
   return (
     <div data-recebimento-pix className="flex flex-col gap-3">
-      {situacao.liberado === false ? (
-        <Aviso>
-          O recebimento via Pix desta empresa ainda não foi liberado pelo Jaaa. Você já pode cadastrar a chave: a compra rápida e o autoatendimento abrem ao público assim que a liberação
-          acontecer.
-        </Aviso>
-      ) : situacao.recebimento === null ? (
-        <Aviso tom="atencao">Cadastre a chave Pix para abrir a compra rápida e o autoatendimento ao público. Sem ela, os clientes não conseguem fazer pedidos.</Aviso>
-      ) : null}
       {situacao.recebimento && !editando ? (
         <ResumoRecebimento recebimento={situacao.recebimento} aoAlterar={() => setEditando(true)} empresaId={empresaId} aoRemover={() => atualizar(null)} />
       ) : (
@@ -98,10 +91,6 @@ export function RecebimentoPixDaEmpresa({ empresaId, aoMudar }: { empresaId: str
           aoCancelar={situacao.recebimento ? () => setEditando(false) : null}
         />
       )}
-      <Aviso>
-        O Jaaa confere só o formato da chave: não consulta o seu banco. Depois de salvar, faça um Pix de teste de poucos centavos e confira se o nome mostrado pelo banco é o da sua empresa. O
-        dinheiro cai direto na sua conta, sem taxa do Jaaa, e quem confirma cada pagamento é você.
-      </Aviso>
     </div>
   );
 }
@@ -122,7 +111,7 @@ function ResumoRecebimento({ recebimento, empresaId, aoAlterar, aoRemover }: { r
   }
 
   return (
-    <div className="rounded-jaa border border-borda bg-superficie p-4">
+    <div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
         <dt className="text-conteudo-suave">{ROTULO_TIPO_CHAVE_PIX[recebimento.tipoChave]}</dt>
         <dd data-chave-pix className="min-w-0 font-medium [overflow-wrap:anywhere]">
@@ -138,7 +127,7 @@ function ResumoRecebimento({ recebimento, empresaId, aoAlterar, aoRemover }: { r
           Alterar chave
         </Botao>
         <Botao aparencia="discreto" onClick={() => setConfirmando(true)}>
-          Remover
+          Remover chave
         </Botao>
       </div>
       {confirmando && (
@@ -202,7 +191,7 @@ function FormularioRecebimento({
   }
 
   return (
-    <form data-formulario-recebimento-pix onSubmit={enviar} className="flex flex-col gap-3 rounded-jaa border border-borda bg-superficie p-4">
+    <form data-formulario-recebimento-pix onSubmit={enviar} className="flex flex-col gap-3">
       <CampoSelecao id="pix-tipo-chave" rotulo="Tipo de chave" value={formulario.tipoChave} onChange={(evento) => mudarTipo(evento.target.value as TipoChavePix)}>
         {TIPOS_CHAVE_PIX.map((tipo) => (
           <option key={tipo} value={tipo}>
@@ -242,6 +231,7 @@ function FormularioRecebimento({
         required
       />
       {existente && <p className="text-xs text-conteudo-suave">Pedidos já feitos continuam com o Pix que receberam; a chave nova vale para os próximos.</p>}
+      <p className="text-xs text-conteudo-suave">O Jaaa confere só o formato. Depois de salvar, faça um Pix de teste de poucos centavos e confira o nome mostrado pelo banco.</p>
       <div className="flex flex-wrap gap-2">
         <Botao type="submit" carregando={salvando}>
           {existente ? "Salvar nova chave" : "Cadastrar chave Pix"}

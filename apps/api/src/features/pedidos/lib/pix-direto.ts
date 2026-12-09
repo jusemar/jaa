@@ -1,4 +1,4 @@
-import type { CobrancaPix } from "@jaa/contratos";
+import type { CobrancaPix, FormaPagamentoCompraRapida, IdProvedorPagamento } from "@jaa/contratos";
 
 /*
  * FRONTEIRA COM O PIX DIRETO (implementação: `features/pix/lib/pix-direto-banco.ts`).
@@ -14,12 +14,19 @@ import type { CobrancaPix } from "@jaa/contratos";
  * - `liberadoPara`: o Pix direto está LIBERADO para esta empresa (mesmo antes de ela cadastrar a chave)?
  *   Só serve para a área de configuração orientar quem administra.
  *
- * Confirmar o recebimento continua sendo da EMPRESA, à mão: nada aqui confirma pagamento.
+ * Confirmar o recebimento do Pix direto continua sendo da EMPRESA, à mão.
+ *
+ * Com a Central de Pagamentos (`features/pagamentos/casos-de-uso/recebimento-compra-rapida.ts`) a MESMA
+ * fronteira passa a juntar os provedores ativos (Pix direto e Mercado Pago, este com confirmação
+ * automática): `empresaRecebe` = algum provedor pronto; `cobranca` = o Pix do provedor DESTE pedido
+ * (`provedorPreferido` só vale na primeira cobrança: depois o pedido fica preso ao provedor dela);
+ * `formasPagamento` = o que o cliente pode escolher agora.
  */
 export interface PixDireto {
   empresaRecebe(empresaId: string): Promise<boolean>;
-  cobranca(pedido: { empresaId: string; pedidoId: string; numero: number; totalCentavos: number }): Promise<CobrancaPix | null>;
+  cobranca(pedido: { empresaId: string; pedidoId: string; numero: number; totalCentavos: number; provedorPreferido?: IdProvedorPagamento | undefined }): Promise<CobrancaPix | null>;
   liberadoPara(empresaId: string): boolean;
+  formasPagamento?(empresaId: string): Promise<FormaPagamentoCompraRapida[]>;
 }
 
 // Padrão (e PRODUÇÃO até a liberação aprovada): Pix direto desligado = Compra Rápida fechada ao público.
