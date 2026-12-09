@@ -1,9 +1,9 @@
 import type { Banco } from "@jaa/banco";
-import type { CobrancaPix, FormaPagamentoCompraRapida, IdProvedorPagamento } from "@jaa/contratos";
+import type { CobrancaPix, IdProvedorPagamento } from "@jaa/contratos";
 import type { PixDireto } from "../../pedidos/lib/pix-direto.js";
 import { buscarCobrancaPix } from "../../pix/repositorios/repositorio-pix.js";
 import { emailVerdadeiroDoClienteDoPedido, emailVerdadeiroDoUsuario, ultimaCobrancaDoPedido } from "../repositorios/repositorio-cobrancas-provedor.js";
-import { cobrancaPixDaLinha, conciliarCobrancaMercadoPago, criarCobrancaMercadoPago, mercadoPagoProntoPara, type DependenciasCobrancaMercadoPago } from "./cobranca-mercado-pago.js";
+import { cobrancaPixDaLinha, conciliarCobrancaMercadoPago, criarCobrancaMercadoPago, encerrarCobrancaMercadoPago, mercadoPagoProntoPara, type DependenciasCobrancaMercadoPago } from "./cobranca-mercado-pago.js";
 
 /*
  * RECEBIMENTO DA COMPRA RÁPIDA pela Central de Pagamentos: a fronteira `PixDireto` que a Compra Rápida e
@@ -13,36 +13,34 @@ import { cobrancaPixDaLinha, conciliarCobrancaMercadoPago, criarCobrancaMercadoP
  *   Pago liberado, conectado, ativo e com cobranças ligadas). Desativar o Pix direto não fecha a Compra
  *   Rápida se o Mercado Pago estiver pronto, e vice-versa. Nenhum pronto: fechada (nada de pedido sem
  *   como pagar).
- * - UM PROVEDOR POR PEDIDO: a primeira cobrança decide (a escolha do cliente, se oferecida; senão o
- *   Mercado Pago, que confirma sozinho). Depois o pedido fica preso a ele: Pix direto emitido nunca vira
+ * - O SERVIDOR ESCOLHE O PROVEDOR (o cliente só toca "Pagar"): primeiro um provedor AUTOMÁTICO pronto
+ *   (hoje o Mercado Pago, que confirma sozinho); o Pix direto só quando nenhum automático está pronto e
+ *   ele próprio está configurado e ATIVO (desativado pela empresa, nunca é usado).
+ * - UM PROVEDOR POR PEDIDO: a primeira cobrança decide. Depois o pedido fica preso a ele: Pix direto emitido nunca vira
  *   Mercado Pago; cobrança do Mercado Pago em aberto nunca vira Pix direto. Só troca quando a anterior
  *   está comprovadamente ENCERRADA (expirada/cancelada no provedor, ou recusada na criação): nunca há
  *   dois Pix pagáveis para o mesmo pedido.
  * - E-MAIL DO COMPRADOR (`payer.email`, obrigatório na Orders API): o verdadeiro — o verificado da conta
  *   ou, sem ele, o informado na compra (a API pede com EMAIL_PAGADOR_NECESSARIO antes de criar o pedido).
- *   Nunca um endereço genérico. Sem e-mail e sem escolha explícita do Mercado Pago, o pedido vai pelo Pix
- *   direto, se oferecido. O Pix direto nunca pede e-mail.
+ *   Nunca um endereço genérico. A falta de e-mail não rebaixa a compra para o Pix direto: o e-mail é
+ *   pedido. O Pix direto nunca pede e-mail.
  */
-const FORMA_MERCADO_PAGO: FormaPagamentoCompraRapida = { provedor: "mercado_pago", nome: "Pix pelo Mercado Pago", detalhe: "Confirmação automática do pagamento" };
-const FORMA_PIX_DIRETO: FormaPagamentoCompraRapida = { provedor: "pix_direto", nome: "Pix direto", detalhe: "O estabelecimento confere o pagamento" };
+
+// Ordem de preferência: os AUTOMÁTICOS primeiro (confirmam sozinhos); o Pix direto por último. Um
+// provedor automático novo entra no início da lista, sem tocar na tela do cliente.
+const ORDEM_PREFERENCIA: readonly IdProvedorPagamento[] = ["mercado_pago", "pix_direto"];
+
+export function escolherProvedor(prontos: ReadonlySet<IdProvedorPagamento>): IdProvedorPagamento | null {
+  return ORDEM_PREFERENCIA.find((provedor) => prontos.has(provedor)) ?? null;
+}
 
 export function criarRecebimentoCompraRapida({ pixDireto, mercadoPago }: { pixDireto: PixDireto; mercadoPago: DependenciasCobrancaMercadoPago | null }, banco: Banco): PixDireto {
   const mercadoPagoPronto = (empresaId: string) => (mercadoPago ? mercadoPagoProntoPara(mercadoPago, empresaId) : Promise.resolve(false));
 
-  async function formasPagamento(empresaId: string): Promise<FormaPagamentoCompraRapida[]> {
+  // `pixDireto.empresaRecebe` já exige chave configurada, liberação E ativação na Central.
+  async function provedoresProntos(empresaId: string): Promise<Set<IdProvedorPagamento>> {
     const [mp, pix] = await Promise.all([mercadoPagoPronto(empresaId), pixDireto.empresaRecebe(empresaId)]);
-    return [...(mp ? [FORMA_MERCADO_PAGO] : []), ...(pix ? [FORMA_PIX_DIRETO] : [])];
-  }
-
-  /*
-   * O provedor da PRIMEIRA cobrança: a escolha do cliente, se oferecida; senão o Mercado Pago (confirma
-   * sozinho) quando já há e-mail, senão o Pix direto, senão o Mercado Pago (que vai precisar do e-mail).
-   */
-  function escolherProvedor(oferecidas: ReadonlySet<IdProvedorPagamento>, preferido: IdProvedorPagamento | undefined, temEmail: () => Promise<boolean>): Promise<IdProvedorPagamento | null> {
-    if (preferido && oferecidas.has(preferido)) return Promise.resolve(preferido);
-    if (!oferecidas.has("mercado_pago")) return Promise.resolve(oferecidas.has("pix_direto") ? "pix_direto" : null);
-    if (!oferecidas.has("pix_direto")) return Promise.resolve("mercado_pago");
-    return temEmail().then((tem) => (tem ? "mercado_pago" : "pix_direto"));
+    return new Set<IdProvedorPagamento>([...(mp ? (["mercado_pago"] as const) : []), ...(pix ? (["pix_direto"] as const) : [])]);
   }
 
   async function cobrarPeloMercadoPago(pedido: { empresaId: string; pedidoId: string; totalCentavos: number; emailPagador: string | null }): Promise<CobrancaPix | null | "recusada"> {
@@ -57,14 +55,20 @@ export function criarRecebimentoCompraRapida({ pixDireto, mercadoPago }: { pixDi
       return (await pixDireto.empresaRecebe(empresaId)) || (await mercadoPagoPronto(empresaId));
     },
     liberadoPara: (empresaId) => pixDireto.liberadoPara(empresaId),
-    formasPagamento,
 
-    async exigeEmailPagador({ empresaId, usuarioId, provedorPreferido, emailPagador }) {
+    async exigeEmailPagador({ empresaId, usuarioId, emailPagador }) {
       if (emailPagador) return false;
-      const oferecidas = new Set((await formasPagamento(empresaId)).map((forma) => forma.provedor));
-      let emailDaConta: Promise<string | null> | null = null;
-      const temEmail = async () => (await (emailDaConta ??= emailVerdadeiroDoUsuario(banco, usuarioId))) !== null;
-      return (await escolherProvedor(oferecidas, provedorPreferido, temEmail)) === "mercado_pago" && !(await temEmail());
+      if (escolherProvedor(await provedoresProntos(empresaId)) !== "mercado_pago") return false;
+      return (await emailVerdadeiroDoUsuario(banco, usuarioId)) === null;
+    },
+
+    // Pix direto (estático) não tem cobrança externa a encerrar; a do Mercado Pago, se houver, é encerrada lá antes.
+    async encerrarCobranca({ pedidoId }) {
+      const ultima = await ultimaCobrancaDoPedido(banco, pedidoId);
+      if (!ultima) return "livre";
+      if (mercadoPago) return encerrarCobrancaMercadoPago(mercadoPago, ultima);
+      // Mercado Pago desligado no servidor: sem como consultar, cobrança em aberto (ou paga) nunca é cancelada às cegas.
+      return ultima.situacao === "paga" || ultima.situacao === "estornada" ? "paga" : ultima.situacao === "criando" || ultima.situacao === "pendente" ? "aguarde" : "livre";
     },
 
     async cobranca(pedido) {
@@ -87,9 +91,8 @@ export function criarRecebimentoCompraRapida({ pixDireto, mercadoPago }: { pixDi
 
       // Sem cobrança aberta: escolhe o provedor (a anterior, se houve, está comprovadamente encerrada).
       const recusadaAntes = ultima?.situacao === "falhou" && ultima.detalheExterno === "recusada_na_criacao";
-      const formas = await formasPagamento(pedido.empresaId);
-      const oferecidas = new Set<IdProvedorPagamento>(formas.map((forma) => forma.provedor));
-      if (recusadaAntes) oferecidas.delete("mercado_pago");
+      const prontos = await provedoresProntos(pedido.empresaId);
+      if (recusadaAntes) prontos.delete("mercado_pago");
       // E-mail verdadeiro: o da conta (verificado), o informado agora, ou o guardado (cifrado) na cobrança
       // anterior deste pedido — o Pix que expirou é refeito para o mesmo comprador sem perguntar de novo.
       let emailPagador: Promise<string | null> | null = null;
@@ -98,13 +101,13 @@ export function criarRecebimentoCompraRapida({ pixDireto, mercadoPago }: { pixDi
           (await emailVerdadeiroDoClienteDoPedido(banco, pedido.pedidoId)) ??
           pedido.emailPagador ??
           (ultima?.emailPagadorCifrado && mercadoPago ? mercadoPago.cifragem.decifrar(ultima.emailPagadorCifrado) : null))());
-      const escolhido = await escolherProvedor(oferecidas, pedido.provedorPreferido, async () => (await obterEmail()) !== null);
+      const escolhido = escolherProvedor(prontos);
 
       if (escolhido === "mercado_pago") {
         const cobranca = await cobrarPeloMercadoPago({ ...pedido, emailPagador: await obterEmail() });
         // Recusada na criação = nada existe no Mercado Pago: cair no Pix direto não arrisca pagamento duplo.
         if (cobranca !== "recusada") return cobranca;
-        return oferecidas.has("pix_direto") ? pixDireto.cobranca(pedido) : null;
+        return prontos.has("pix_direto") ? pixDireto.cobranca(pedido) : null;
       }
       return escolhido === "pix_direto" ? pixDireto.cobranca(pedido) : null;
     },

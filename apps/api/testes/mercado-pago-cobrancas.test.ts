@@ -24,9 +24,10 @@ import {
   type EventoPedidoStatusAtualizado,
   type VisitanteAtual,
 } from "@jaa/contratos";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { obterAcessoMercadoPago } from "../src/features/pagamentos/casos-de-uso/acesso-mercado-pago.js";
 import { criarCifragem } from "../src/features/pagamentos/lib/cifragem.js";
+import { congelarCobrancaPix } from "../src/features/pix/repositorios/repositorio-pix.js";
 import { executarVoltaPagamentos } from "../src/features/pagamentos/lib/rotina-pagamentos.js";
 import { ErroOauthMercadoPago } from "../src/features/pagamentos/provedores/mercado-pago/cliente-oauth-mercado-pago.js";
 import { ErroApiMercadoPago, type ClienteOrdersMercadoPago, type OrderMercadoPago } from "../src/features/pagamentos/provedores/mercado-pago/cliente-orders-mercado-pago.js";
@@ -54,6 +55,8 @@ const orders = new Map<string, OrderFalsa>();
 const criacoes: { chave: string; token: string; valorCentavos: number; referencia: string; email: string }[] = [];
 const EMAIL_CLIENTE = "cliente.verdadeiro@exemplo.test";
 let recusarCriacao = false;
+// Resposta INCERTA na criação (queda de rede/5xx): o provedor pode ou não ter criado a order.
+let criacaoIncerta = false;
 let recusarTokenUmaVez: string | null = null;
 let valorAdulterado: string | null = null;
 
@@ -70,6 +73,7 @@ const ordersFalsas: ClienteOrdersMercadoPago = {
       throw new ErroApiMercadoPago(401);
     }
     if (recusarCriacao) throw new ErroApiMercadoPago(400);
+    if (criacaoIncerta) throw new ErroApiMercadoPago(503);
     criacoes.push({ chave: chaveIdempotencia, token, valorCentavos, referencia: referenciaExterna, email: emailPagador });
     // Idempotência como a do provedor: a mesma chave devolve a mesma order.
     const existente = [...orders.values()].find((order) => order.chave === chaveIdempotencia);
@@ -101,7 +105,20 @@ const ordersFalsas: ClienteOrdersMercadoPago = {
     if (!order || order.token !== token) throw new ErroApiMercadoPago(404);
     return { ...order, ...(valorAdulterado ? { valorTotal: valorAdulterado } : {}) };
   },
+  // Como o provedor: só cancela pagamento ainda pendente; pago ou encerrado é recusado (409).
+  async cancelarOrder(token, id, chaveIdempotencia) {
+    const order = orders.get(id);
+    if (!order || order.token !== token) throw new ErroApiMercadoPago(404);
+    cancelamentos.push({ id, chave: chaveIdempotencia });
+    if (falharCancelamento) throw new ErroApiMercadoPago(500);
+    if (order.status !== "action_required") throw new ErroApiMercadoPago(409);
+    order.status = "canceled";
+    order.statusDetalhe = "canceled";
+    return { ...order };
+  },
 };
+const cancelamentos: { id: string; chave: string }[] = [];
+let falharCancelamento = false;
 
 let renovacoes = 0;
 let renovarComo: "ok" | "revogada" = "ok";
@@ -124,7 +141,9 @@ const mercadoPago: MercadoPagoNoServidor = {
   oauth: oauthFalso,
   orders: ordersFalsas,
   modoTeste: true,
+  liberacaoGeral: false,
   empresasLiberadas,
+  empresasBloqueadas: new Set<string>(),
   novasCobrancas: true,
   segredoWebhook: SEGREDO,
 };
@@ -132,7 +151,13 @@ const mercadoPago: MercadoPagoNoServidor = {
 let pixLigado = false;
 const pixDireto: PixDireto = {
   empresaRecebe: async () => pixLigado,
-  cobranca: async ({ numero, totalCentavos }) => (pixLigado ? { copiaECola: `PIX-DIRETO-${numero}-${totalCentavos}` } : null),
+  // Como o módulo real: o Pix direto emitido fica CONGELADO em `cobrancas_pix` (é o que prende o pedido a ele).
+  cobranca: async ({ empresaId, pedidoId, numero, totalCentavos }) => {
+    if (!pixLigado) return null;
+    const copiaECola = `PIX-DIRETO-${numero}-${totalCentavos}`;
+    await congelarCobrancaPix(ctx.banco, { pedidoId, empresaId, txid: `JAATESTE${numero}`, valorCentavos: totalCentavos, copiaECola });
+    return { copiaECola };
+  },
   liberadoPara: () => true,
 };
 
@@ -270,50 +295,109 @@ describe("liberação controlada", () => {
   });
 });
 
-describe("Compra Rápida aberta por QUALQUER provedor pronto", () => {
-  it("Pix direto desligado e Mercado Pago pronto: aberta, só com o Mercado Pago oferecido", async () => {
-    pixLigado = false;
-    const resposta = await ctx.api(null, "GET", `/publico/empresas/${liberada.identidadeId}/compra-rapida`);
+describe("provedor escolhido pelo SERVIDOR (o cliente só toca Pagar)", () => {
+  const publica = async () => ctx.api(null, "GET", `/publico/empresas/${liberada.identidadeId}/compra-rapida`);
+  const provedorNaGestao = async (pedidoId: string) => {
+    const lista = (await ctx.api(dona, "GET", `/empresas/${liberada.id}/pedidos?limite=50&compraRapida=sim`)).json();
+    const daLista = lista.pedidos.find((item: { id: string }) => item.id === pedidoId)?.provedorPagamento;
+    const doDetalhe = (await ctx.api(dona, "GET", `/empresas/${liberada.id}/pedidos/${pedidoId}`)).json().provedorPagamento;
+    assert.equal(daLista, doDetalhe);
+    return daLista;
+  };
+
+  it("a página pública não oferece provedor nenhum (nada de escolha de instituição)", async () => {
+    pixLigado = true;
+    const resposta = await publica();
     assert.equal(resposta.statusCode, 200, resposta.body);
-    assert.deepEqual(
-      compraRapidaPublicaSchema.parse(resposta.json()).formasPagamento?.map((forma) => forma.provedor),
-      ["mercado_pago"],
-    );
+    assert.equal("formasPagamento" in resposta.json(), false);
+    compraRapidaPublicaSchema.parse(resposta.json());
   });
 
-  it("os dois prontos: o cliente escolhe; Pix direto DESATIVADO na Central não fecha a loja", async () => {
+  it("só o Mercado Pago pronto: aberta e cobra pelo Mercado Pago", async () => {
+    pixLigado = false;
+    assert.equal((await publica()).statusCode, 200);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(await criarVisitante(liberada))).json());
+    assert.equal(pedido.cobrancaPix?.confirmacaoAutomatica, true);
+    assert.equal(await provedorNaGestao(pedido.id), "mercado_pago");
+  });
+
+  it("os dois prontos: o AUTOMÁTICO ganha, mesmo que uma aba antiga peça o Pix direto", async () => {
     pixLigado = true;
-    const ambos = compraRapidaPublicaSchema.parse((await ctx.api(null, "GET", `/publico/empresas/${liberada.identidadeId}/compra-rapida`)).json());
-    assert.deepEqual(
-      ambos.formasPagamento?.map((forma) => forma.provedor),
-      ["mercado_pago", "pix_direto"],
-    );
-    assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/pix_direto/ativacao`, { ativo: false })).statusCode, 200);
-    const so = await ctx.api(null, "GET", `/publico/empresas/${liberada.identidadeId}/compra-rapida`);
-    assert.equal(so.statusCode, 200, so.body);
-    assert.deepEqual(
-      compraRapidaPublicaSchema.parse(so.json()).formasPagamento?.map((forma) => forma.provedor),
-      ["mercado_pago"],
-    );
-    // E sem nenhum provedor ativo: fechada.
+    try {
+      const criado = await comprar(await criarVisitante(liberada), { provedorPagamento: "pix_direto" });
+      assert.equal(criado.statusCode, 201, criado.body);
+      const pedido = pedidoCompraRapidaSchema.parse(criado.json());
+      assert.match(pedido.cobrancaPix?.copiaECola ?? "", /^MP-PIX-/);
+      assert.equal(pedido.cobrancaPix?.confirmacaoAutomatica, true);
+      assert.equal(await provedorNaGestao(pedido.id), "mercado_pago");
+    } finally {
+      pixLigado = false;
+    }
+  });
+
+  it("automático indisponível (desativado na Central): Pix direto, confirmação manual, e o gestor vê 'pix_direto'", async () => {
+    pixLigado = true;
     assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: false })).statusCode, 200);
-    assert.equal((await ctx.api(null, "GET", `/publico/empresas/${liberada.identidadeId}/compra-rapida`)).statusCode, 404);
-    assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: true })).statusCode, 200);
-    // Reativar o Pix direto pela rota exige a chave real cadastrada (o Pix deste teste é falso): volta pelo banco.
-    await ctx.banco.delete(ativacoesProvedorPagamento).where(eq(ativacoesProvedorPagamento.empresaId, liberada.id));
+    try {
+      const criado = await comprar(await criarVisitante(liberada), { emailPagador: undefined });
+      assert.equal(criado.statusCode, 201, criado.body);
+      const pedido = pedidoCompraRapidaSchema.parse(criado.json());
+      assert.match(pedido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
+      assert.equal(pedido.cobrancaPix?.confirmacaoAutomatica, undefined);
+      assert.equal((await cobrancaDoPedido(pedido.id)).length, 0);
+      assert.equal(await provedorNaGestao(pedido.id), "pix_direto");
+      // Pago ≠ concluído: confirmar o pagamento não conclui o pedido.
+      const confirmado = await ctx.api(dona, "POST", `/empresas/${liberada.id}/pedidos/${pedido.id}/confirmar-pagamento`);
+      assert.equal(confirmado.statusCode, 200, confirmado.body);
+      assert.equal((await pedidoNoBanco(pedido.id))?.status, "recebido");
+    } finally {
+      assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: true })).statusCode, 200);
+      pixLigado = false;
+    }
   });
 
-  it("escolha Pix direto: o pedido fica no Pix direto (confirmação manual) e nunca vira Mercado Pago", async () => {
+  it("Pix direto DESATIVADO pela empresa: nunca usado, mesmo com o Mercado Pago fora; sem provedor, a loja fecha", async () => {
     pixLigado = true;
-    const cliente = await criarVisitante(liberada);
-    const criado = await comprar(cliente, { provedorPagamento: "pix_direto" });
-    assert.equal(criado.statusCode, 201, criado.body);
-    const pedido = pedidoCompraRapidaSchema.parse(criado.json());
-    assert.match(pedido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
-    assert.equal(pedido.cobrancaPix?.confirmacaoAutomatica, undefined);
-    assert.equal((await cobrancaDoPedido(pedido.id)).length, 0);
-    const confirmado = await ctx.api(dona, "POST", `/empresas/${liberada.id}/pedidos/${pedido.id}/confirmar-pagamento`);
-    assert.equal(confirmado.statusCode, 200, confirmado.body);
+    assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/pix_direto/ativacao`, { ativo: false })).statusCode, 200);
+    try {
+      const criado = await comprar(await criarVisitante(liberada));
+      assert.match(pedidoCompraRapidaSchema.parse(criado.json()).cobrancaPix?.copiaECola ?? "", /^MP-PIX-/);
+      assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: false })).statusCode, 200);
+      assert.equal((await publica()).statusCode, 404);
+      assert.equal((await comprar(await criarVisitante(liberada))).statusCode, 409);
+    } finally {
+      assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: true })).statusCode, 200);
+      // Reativar o Pix direto pela rota exige a chave real cadastrada (o Pix deste teste é falso): volta pelo banco.
+      await ctx.banco.delete(ativacoesProvedorPagamento).where(and(eq(ativacoesProvedorPagamento.empresaId, liberada.id), eq(ativacoesProvedorPagamento.provedor, "pix_direto")));
+      pixLigado = false;
+    }
+  });
+
+  it("resultado INCERTO na criação: nada de Pix direto nem segunda order; a nova tentativa usa a MESMA chave", async () => {
+    pixLigado = true;
+    criacaoIncerta = true;
+    try {
+      const cliente = await criarVisitante(liberada);
+      const criado = await comprar(cliente);
+      assert.equal(criado.statusCode, 201, criado.body);
+      const pedido = pedidoCompraRapidaSchema.parse(criado.json());
+      assert.doesNotMatch(pedido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
+      const [reserva] = await cobrancaDoPedido(pedido.id);
+      assert.equal(reserva?.situacao, "criando");
+      // Ler de novo enquanto incerto: continua preso à mesma reserva, sem Pix direto.
+      const relido = pedidoCompraRapidaSchema.parse((await ctx.api(cliente, "GET", `/pedidos/compra-rapida/${pedido.id}`)).json());
+      assert.doesNotMatch(relido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
+      criacaoIncerta = false;
+      const recuperado = pedidoCompraRapidaSchema.parse((await ctx.api(cliente, "GET", `/pedidos/compra-rapida/${pedido.id}`)).json());
+      const todas = await cobrancaDoPedido(pedido.id);
+      assert.equal(todas.length, 1);
+      assert.equal(todas[0]?.id, reserva.id);
+      assert.equal(recuperado.cobrancaPix?.copiaECola, `MP-PIX-${todas[0]?.idExterno}`);
+      assert.equal(new Set(criacoes.filter((criacao) => criacao.referencia === reserva.id).map((criacao) => criacao.chave)).size, 1);
+    } finally {
+      criacaoIncerta = false;
+      pixLigado = false;
+    }
   });
 });
 
@@ -467,7 +551,7 @@ describe("expiração, cancelamento, recusa e pagamento tardio", () => {
     recusarCriacao = true;
     try {
       const cliente = await criarVisitante(liberada);
-      const criado = await comprar(cliente, { provedorPagamento: "mercado_pago" });
+      const criado = await comprar(cliente);
       assert.equal(criado.statusCode, 201, criado.body);
       const pedido = pedidoCompraRapidaSchema.parse(criado.json());
       assert.match(pedido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
@@ -479,6 +563,59 @@ describe("expiração, cancelamento, recusa e pagamento tardio", () => {
       recusarCriacao = false;
       pixLigado = false;
     }
+  });
+});
+
+describe("cancelamento pelo CLIENTE com cobrança do Mercado Pago", () => {
+  it("aguardando: a order é cancelada NO PROVEDOR antes, e só então o pedido; repetir não chama o provedor de novo", async () => {
+    pixLigado = false;
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    const [cobranca] = await cobrancaDoPedido(pedido.id);
+    assert.ok(cobranca?.idExterno);
+
+    const resposta = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedido.id}/cancelar`);
+    assert.equal(resposta.statusCode, 200, resposta.body);
+    assert.equal(resposta.json().status, "cancelado");
+    assert.deepEqual(cancelamentos.at(-1), { id: cobranca.idExterno, chave: `cancelar-${cobranca.id}` });
+    assert.equal((await cobrancaDoPedido(pedido.id))[0]?.situacao, "cancelada");
+    assert.equal((await pedidoNoBanco(pedido.id))?.status, "cancelado");
+
+    const antes = cancelamentos.length;
+    assert.equal((await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedido.id}/cancelar`)).statusCode, 200);
+    assert.equal(cancelamentos.length, antes);
+  });
+
+  it("pago no provedor sem o aviso ter chegado: a consulta vem antes, o pedido é CONFIRMADO e não cancelado (409)", async () => {
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    const [cobranca] = await cobrancaDoPedido(pedido.id);
+    assert.ok(cobranca?.idExterno);
+    definirOrder(cobranca.idExterno, "processed", "accredited");
+    const antes = cancelamentos.length;
+
+    const resposta = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedido.id}/cancelar`);
+    assert.equal(resposta.statusCode, 409, resposta.body);
+    assert.equal(resposta.json().codigo, "PAGAMENTO_JA_CONFIRMADO");
+    assert.equal(cancelamentos.length, antes);
+    const linha = await pedidoNoBanco(pedido.id);
+    assert.equal(linha?.status, "recebido");
+    assert.ok(linha?.pagamentoConfirmadoEm);
+  });
+
+  it("provedor fora do ar ao cancelar: nada é cancelado (503) e o Pix continua o mesmo", async () => {
+    const cliente = await criarVisitante(liberada);
+    const pedido = pedidoCompraRapidaSchema.parse((await comprar(cliente)).json());
+    falharCancelamento = true;
+    try {
+      const resposta = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedido.id}/cancelar`);
+      assert.equal(resposta.statusCode, 503, resposta.body);
+      assert.equal(resposta.json().codigo, "CANCELAMENTO_INDISPONIVEL");
+    } finally {
+      falharCancelamento = false;
+    }
+    assert.equal((await pedidoNoBanco(pedido.id))?.status, "recebido");
+    assert.equal((await cobrancaDoPedido(pedido.id))[0]?.situacao, "pendente");
   });
 });
 
@@ -594,20 +731,18 @@ describe("e-mail do comprador (payer.email exigido pela Orders API)", () => {
     assert.equal((await ctx.banco.select({ email: users.email }).from(users).where(eq(users.id, usuarioId)))[0]?.email, `conta.${PREFIXO}@exemplo.test`);
   });
 
-  it("os dois provedores: sem e-mail e sem escolha vai pelo Pix direto (nada pedido); escolher o Mercado Pago pede o e-mail", async () => {
+  it("os dois provedores e sem e-mail: NÃO rebaixa para o Pix direto, pede o e-mail; o Pix direto sozinho nunca pede", async () => {
     pixLigado = true;
     try {
       const cliente = await criarVisitante(liberada);
-      const semEscolha = await comprar(cliente, { emailPagador: undefined });
-      assert.equal(semEscolha.statusCode, 201, semEscolha.body);
-      const pedido = pedidoCompraRapidaSchema.parse(semEscolha.json());
-      assert.match(pedido.cobrancaPix?.copiaECola ?? "", /^PIX-DIRETO-/);
-      assert.equal((await cobrancaDoPedido(pedido.id)).length, 0);
-      const escolheuMp = await comprar(cliente, { emailPagador: undefined, provedorPagamento: "mercado_pago" });
-      assert.equal(escolheuMp.statusCode, 422, escolheuMp.body);
-      // Pix direto escolhido: nunca pede e-mail.
-      assert.equal((await comprar(cliente, { emailPagador: undefined, provedorPagamento: "pix_direto" })).statusCode, 201);
+      const semEmail = await comprar(cliente, { emailPagador: undefined });
+      assert.equal(semEmail.statusCode, 422, semEmail.body);
+      assert.equal(semEmail.json().codigo, "EMAIL_PAGADOR_NECESSARIO");
+      assert.equal((await pedidosDe(cliente)).length, 0);
+      assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: false })).statusCode, 200);
+      assert.equal((await comprar(cliente, { emailPagador: undefined })).statusCode, 201);
     } finally {
+      assert.equal((await ctx.api(dona, "PUT", `/empresas/${liberada.id}/pagamentos/provedores/mercado_pago/ativacao`, { ativo: true })).statusCode, 200);
       pixLigado = false;
     }
   });

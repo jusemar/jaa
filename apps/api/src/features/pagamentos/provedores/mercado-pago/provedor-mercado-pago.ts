@@ -2,14 +2,14 @@ import type { Banco } from "@jaa/banco";
 import { empresaTemCapacidade } from "../../../empresas/repositorios/repositorio-tipos-empresa.js";
 import { buscarConexaoProvedor } from "../../repositorios/repositorio-pagamentos.js";
 import type { ProvedorPagamento } from "../provedor.js";
-import type { MercadoPagoNoServidor } from "./mercado-pago-no-servidor.js";
+import { mercadoPagoLiberadoPara, type MercadoPagoNoServidor } from "./mercado-pago-no-servidor.js";
 
 /*
  * MERCADO PAGO na Central. Só é registrado com a aplicação do Mercado Pago configurada no servidor
  * (`servidor.ts`); sem isso, não existe e não aparece.
  *
- * - disponível: empresa na LIBERAÇÃO CONTROLADA (`MERCADO_PAGO_EMPRESAS`) e com a capacidade
- *   `compra_rapida`. Fora disso é invisível — e conectar/cobrar é recusado também por chamada direta;
+ * - disponível: empresa LIBERADA (`MERCADO_PAGO_LIBERACAO`/`_EMPRESAS`, sem estar em `_EMPRESAS_BLOQUEADAS`)
+ *   e com a capacidade `compra_rapida`. Disponível e não conectada = aparece com "Conectar". Fora disso é invisível — e conectar/cobrar é recusado também por chamada direta;
  * - configurado: conexão OAuth válida deste ambiente; `revogada` (a empresa desfez no Mercado Pago) e
  *   `expirada` (venceu sem renovar, ou é de outro ambiente) pedem reconexão;
  * - liberado para uso: cobranças novas ligadas no servidor (interruptor) e e-mail de pagador configurado.
@@ -21,7 +21,7 @@ export function criarProvedorMercadoPago({ banco, mercadoPago }: { banco: Banco;
     descricao: "Pix na conta Mercado Pago da empresa, com confirmação automática.",
     capacidades: ["pix", "qr_code", "copia_e_cola", "confirmacao_automatica"],
     tipoConexao: "oauth",
-    disponivelPara: async (recebedor) => mercadoPago.empresasLiberadas.has(recebedor.empresaId) && (await empresaTemCapacidade(banco, recebedor.empresaId, "compra_rapida")),
+    disponivelPara: async (recebedor) => mercadoPagoLiberadoPara(mercadoPago, recebedor.empresaId) && (await empresaTemCapacidade(banco, recebedor.empresaId, "compra_rapida")),
     liberadoParaUso: () => mercadoPago.novasCobrancas,
     async conexao(recebedor) {
       const conexao = await buscarConexaoProvedor(banco, recebedor.empresaId, "mercado_pago");

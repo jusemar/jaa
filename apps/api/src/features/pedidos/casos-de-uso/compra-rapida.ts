@@ -1,13 +1,15 @@
 import type { Banco } from "@jaa/banco";
 import {
+  LAYOUT_COMPRA_RAPIDA_PADRAO,
+  type LayoutCompraRapida,
   diaOperacionalDaEmpresa,
   JANELA_COMPRAS_RAPIDAS_AGUARDANDO_MINUTOS,
   LIMITE_PEDIDOS_COMPRA_RAPIDA_LISTA,
   MAXIMO_COMPRAS_RAPIDAS_AGUARDANDO,
+  MOTIVO_CANCELAMENTO_PELO_CLIENTE,
   calcularFuncionamento,
   podeVer,
   type CobrancaPix,
-  type IdProvedorPagamento,
   type FuncionamentoPublico,
 } from "@jaa/contratos";
 import { buscarEmpresaPublicaPorId, buscarEmpresaPublicaPorIdentidade, type EmpresaPublicaRegistro } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
@@ -18,11 +20,13 @@ import { capacidadesDaEmpresa } from "../../empresas/repositorios/repositorio-ti
 import { buscarPerfil } from "../../perfil/repositorios/repositorio-perfil.js";
 import { listarProdutosCompraRapida, listarProdutosCompraRapidaPorIds, type ProdutoCompraRapidaRegistro, type ProdutoRegistro } from "../../produtos/repositorios/repositorio-produtos.js";
 import { calcularItens } from "../lib/calcular-pedido.js";
+import { lerLayoutCompraRapida } from "../repositorios/repositorio-aparencia-compra-rapida.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
 import type { PixDireto } from "../lib/pix-direto.js";
 import { montarResumoPedido } from "../lib/resumo-pedido.js";
 import {
   buscarCompraRapidaDoCliente,
+  cancelarCompraRapidaPeloCliente,
   confirmarPagamentoCompraRapida,
   contarComprasRapidasAguardando,
   listarComprasRapidasDoCliente,
@@ -54,6 +58,7 @@ export type ResultadoCompraRapidaPublica =
       fotoChave: string | null;
       funcionamento: FuncionamentoPublico;
       produtos: ProdutoCompraRapidaRegistro[];
+      layout: LayoutCompraRapida;
     }
   // Empresa inexistente, sem a modalidade, sem Pix direto ou sem produto oferecido: indistinguíveis.
   | { tipo: "indisponivel" };
@@ -66,18 +71,19 @@ export async function consultarCompraRapidaPublica(
   const empresa = await buscarEmpresaPublicaPorIdentidade(banco, empresaIdentidadeId);
   if (!empresa || !(await compraRapidaDisponivel(banco, pixDireto, empresa.empresaId))) return { tipo: "indisponivel" };
 
-  const [produtos, funcionamento, perfil] = await Promise.all([
+  const [produtos, funcionamento, perfil, layout] = await Promise.all([
     // Disponibilidade semanal: o dia operacional da EMPRESA, no fuso dela.
     listarProdutosCompraRapida(banco, empresa.empresaId, diaOperacionalDaEmpresa(agora, empresa.fusoHorario)),
     consultarFuncionamentoPublico(banco, empresa.empresaId, agora),
     buscarPerfil(banco, empresa.identidadeId),
+    lerLayoutCompraRapida(banco, empresa.empresaId),
   ]);
   // Sem produto oferecido não há o que comprar: o link segue o caminho de sempre (conversa/cardápio).
   if (produtos.length === 0 || !funcionamento) return { tipo: "indisponivel" };
 
   // Quem abre o link é um DESCONHECIDO: a foto só sai se a empresa a deixou visível para todos.
   const fotoVisivel = perfil?.fotoChave && podeVer({ visibilidade: perfil.preferencias.visibilidadeFoto, ehContato: false, excecao: null });
-  return { tipo: "compra-rapida", empresa, fotoChave: fotoVisivel ? (perfil?.fotoChave ?? null) : null, funcionamento, produtos };
+  return { tipo: "compra-rapida", empresa, fotoChave: fotoVisivel ? (perfil?.fotoChave ?? null) : null, funcionamento, produtos, layout: layout ?? LAYOUT_COMPRA_RAPIDA_PADRAO };
 }
 
 /* ---------- Criação ---------- */
@@ -207,7 +213,7 @@ export interface CompraRapidaDoCliente {
 export async function cobrancaSeAguardando(
   pixDireto: PixDireto,
   { pedido }: CompraRapidaRegistro,
-  escolha: { provedorPreferido?: IdProvedorPagamento | undefined; emailPagador?: string | undefined } = {},
+  escolha: { emailPagador?: string | undefined } = {},
 ): Promise<CobrancaPix | null> {
   if (pedido.status !== "recebido" || pedido.pagamentoConfirmadoEm || pedido.simulado) return null;
   return pixDireto.cobranca({ empresaId: pedido.empresaId, pedidoId: pedido.id, numero: pedido.numero, totalCentavos: pedido.totalCentavos, ...escolha });
@@ -307,4 +313,68 @@ export async function confirmarPagamentoAutomatico(
     });
   }
   return "confirmado";
+}
+
+/* ---------- Cancelamento pelo próprio cliente ---------- */
+
+export type ResultadoCancelarPeloCliente =
+  | { tipo: "cancelado"; pedido: CompraRapidaDoCliente }
+  | { tipo: "nao-encontrado" }
+  // Pago (confirmado agora ou antes): só o balcão cancela — o Jaaa não faz estorno automático.
+  | { tipo: "pago"; pedido: CompraRapidaDoCliente }
+  // Já entregue, já em outra etapa: não é do cliente cancelar.
+  | { tipo: "nao-cancelavel"; pedido: CompraRapidaDoCliente }
+  // A cobrança não pôde ser encerrada ou verificada agora: nada mudou.
+  | { tipo: "aguarde" };
+
+/**
+ * O CLIENTE cancela o PRÓPRIO pedido que ainda AGUARDA PAGAMENTO. Antes de tocar no pedido, a cobrança
+ * externa é encerrada no provedor (`PixDireto.encerrarCobranca`): se o pagamento entrou nesse meio tempo, o
+ * pedido é confirmado e NÃO cancelado. O cancelamento em si é um UPDATE condicional (corrida com a
+ * confirmação: um vence). Idempotente: cancelar de novo devolve o pedido cancelado. Empresa e cliente veem
+ * na hora (realtime depois do commit).
+ */
+export async function cancelarCompraRapidaDoCliente(
+  dependencias: { banco: Banco; pixDireto: PixDireto; eventosPedidos: CanalEventosPedidos },
+  clienteIdentidadeId: string,
+  pedidoId: string,
+): Promise<ResultadoCancelarPeloCliente> {
+  const { banco, pixDireto, eventosPedidos } = dependencias;
+  const ler = () => obterCompraRapidaDoCliente({ banco, pixDireto }, clienteIdentidadeId, pedidoId);
+  const registro = await buscarCompraRapidaDoCliente(banco, clienteIdentidadeId, pedidoId);
+  if (!registro) return { tipo: "nao-encontrado" };
+
+  const classificar = async (): Promise<ResultadoCancelarPeloCliente> => {
+    const atual = await ler();
+    if (!atual) return { tipo: "nao-encontrado" };
+    const { pedido } = atual.registro;
+    if (pedido.status === "cancelado") return { tipo: "cancelado", pedido: atual };
+    if (pedido.pagamentoConfirmadoEm) return { tipo: "pago", pedido: atual };
+    if (pedido.status !== "recebido") return { tipo: "nao-cancelavel", pedido: atual };
+    return { tipo: "aguarde" };
+  };
+
+  const { pedido } = registro;
+  if (pedido.status !== "recebido" || pedido.pagamentoConfirmadoEm) return classificar();
+
+  const cobranca = pixDireto.encerrarCobranca ? await pixDireto.encerrarCobranca({ empresaId: pedido.empresaId, pedidoId }).catch(() => "aguarde" as const) : "livre";
+  if (cobranca !== "livre") return classificar();
+
+  const resultado = await cancelarCompraRapidaPeloCliente(banco, { clienteIdentidadeId, pedidoId, motivo: MOTIVO_CANCELAMENTO_PELO_CLIENTE });
+  if (resultado.tipo !== "cancelado") return classificar();
+
+  const completo = await buscarPedidoDaEmpresa(banco, pedido.empresaId, pedidoId);
+  const empresa = await buscarEmpresaPublicaPorId(banco, pedido.empresaId);
+  if (completo && empresa) {
+    eventosPedidos.publicar({
+      tipo: "pedido-status-atualizado",
+      destinatariosIdentidadeIds: [completo.pedido.clienteIdentidadeId, empresa.identidadeId],
+      conversaId: null,
+      pedido: montarResumoPedido(completo),
+      motivoCancelamento: MOTIVO_CANCELAMENTO_PELO_CLIENTE,
+      ocorridoEm: completo.pedido.atualizadoEm,
+    });
+  }
+  const atual = await ler();
+  return atual ? { tipo: "cancelado", pedido: atual } : { tipo: "nao-encontrado" };
 }

@@ -80,10 +80,18 @@ const ambienteSchema = z
     // "Assinatura secreta" dos webhooks (painel → Webhooks). Sem ela, todo webhook é recusado (401).
     MERCADO_PAGO_WEBHOOK_SECRET: opcional(z.string().min(16)),
     /*
-     * LIBERAÇÃO CONTROLADA: ids das empresas que podem ver, conectar e cobrar pelo Mercado Pago. VAZIA =
-     * NENHUMA (o oposto do Pix direto: aqui não existe liberação geral por omissão).
+     * LIBERAÇÃO: "lista" (padrão) = só as empresas de MERCADO_PAGO_EMPRESAS (VAZIA = NENHUMA); "todas" =
+     * toda empresa elegível (com Compra Rápida), cada uma conectando a própria conta. Ligar o geral é
+     * decisão explícita: o padrão continua fechado.
      */
+    MERCADO_PAGO_LIBERACAO: z.enum(["lista", "todas"]).default("lista"),
     MERCADO_PAGO_EMPRESAS: z
+      .string()
+      .default("")
+      .transform((valor) => valor.split(",").map((parte) => parte.trim()).filter(Boolean))
+      .pipe(z.array(z.uuid())),
+    // Restrição por empresa: ids que NUNCA veem nem usam o Mercado Pago, mesmo com a liberação geral.
+    MERCADO_PAGO_EMPRESAS_BLOQUEADAS: z
       .string()
       .default("")
       .transform((valor) => valor.split(",").map((parte) => parte.trim()).filter(Boolean))

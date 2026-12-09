@@ -6,7 +6,7 @@ import type { CanalEventosPedidos } from "../../pedidos/lib/eventos-pedidos.js";
 import type { Cifragem } from "../lib/cifragem.js";
 import { centavosDaOrder, situacaoDaOrder, transicaoPermitida } from "../lib/situacao-order-mercado-pago.js";
 import { ErroApiMercadoPago, EXPIRACAO_PIX_ORDER_MS, type OrderMercadoPago } from "../provedores/mercado-pago/cliente-orders-mercado-pago.js";
-import type { MercadoPagoNoServidor } from "../provedores/mercado-pago/mercado-pago-no-servidor.js";
+import { mercadoPagoLiberadoPara, type MercadoPagoNoServidor } from "../provedores/mercado-pago/mercado-pago-no-servidor.js";
 import {
   aplicarSituacaoCobranca,
   marcarCobrancaConsultada,
@@ -40,10 +40,8 @@ export interface DependenciasCobrancaMercadoPago {
   aoAvisar?: (mensagem: string, dados: Record<string, string | number | boolean | null>) => void;
 }
 
-/** Liberação controlada: fora da lista, o Mercado Pago não existe para a empresa. */
-export function mercadoPagoLiberadoPara(mercadoPago: MercadoPagoNoServidor, empresaId: string): boolean {
-  return mercadoPago.empresasLiberadas.has(empresaId);
-}
+// Fora da liberação, o Mercado Pago não existe para a empresa (regra em `mercado-pago-no-servidor.ts`).
+export { mercadoPagoLiberadoPara };
 
 /**
  * PRONTO PARA COBRAR AGORA: liberado para a empresa, cobranças novas ligadas, Compra Rápida na
@@ -168,6 +166,41 @@ export async function conciliarCobrancaMercadoPago(dependencias: DependenciasCob
   const idExterno = cobranca.idExterno;
   const order = await comAcesso(dependencias, cobranca.empresaId, acesso, (token) => dependencias.mercadoPago.orders.consultarOrder(token, idExterno));
   return aplicarOrder(dependencias, cobranca, order);
+}
+
+/*
+ * ENCERRAR A COBRANÇA para o CLIENTE cancelar o pedido (só aguardando pagamento). Ordem segura: primeiro a
+ * verdade do provedor (consulta); paga → o pedido é confirmado e NÃO se cancela; pendente → pede o
+ * cancelamento da order ao Mercado Pago, e só com ela encerrada lá o pedido pode ser cancelado aqui (depois
+ * disso o Pix não é mais pagável). Qualquer dúvida (rede, conta trocada, reserva ainda sendo criada) =
+ * `aguarde`: nada é cancelado e o cliente tenta de novo.
+ * - `livre`: nenhuma cobrança em aberto no provedor (expirada, cancelada ou recusada);
+ * - `paga`: o pagamento entrou (a confirmação do pedido já foi aplicada);
+ * - `aguarde`: não deu para garantir agora.
+ */
+export async function encerrarCobrancaMercadoPago(dependencias: DependenciasCobrancaMercadoPago, cobranca: CobrancaProvedorRegistro): Promise<"livre" | "paga" | "aguarde"> {
+  const desfecho = (linha: CobrancaProvedorRegistro) =>
+    linha.situacao === "paga" || linha.situacao === "estornada" ? "paga" : linha.situacao === "criando" || linha.situacao === "pendente" ? "aguarde" : "livre";
+  // Reserva ainda sem order conhecida: conciliar aqui a CRIARIA. Fica para a rotina; o cliente espera.
+  if (cobranca.situacao === "criando" || !cobranca.idExterno) return cobranca.situacao === "criando" ? "aguarde" : desfecho(cobranca);
+  if (cobranca.situacao !== "pendente") return desfecho(cobranca);
+
+  let atual = await conciliarCobrancaMercadoPago(dependencias, cobranca).catch(() => cobranca);
+  if (atual.situacao !== "pendente" || !atual.idExterno) return desfecho(atual);
+
+  const acesso = await obterAcessoMercadoPago(dependencias, atual.empresaId);
+  if (!acesso || acesso.contaExternaId !== atual.contaExternaId || acesso.modoTeste !== atual.modoTeste) return "aguarde";
+  const idExterno = atual.idExterno;
+  try {
+    // Chave estável por cobrança: repetir o cancelamento (dois toques, queda de rede) é o mesmo pedido ao provedor.
+    const order = await comAcesso(dependencias, atual.empresaId, acesso, (token) => dependencias.mercadoPago.orders.cancelarOrder(token, idExterno, `cancelar-${atual.id}`));
+    atual = await aplicarOrder(dependencias, atual, order);
+  } catch (erro) {
+    // Recusado (já pago, já encerrado) ou falha: a verdade é a consulta, nunca a suposição.
+    dependencias.aoAvisar?.("Cancelamento da order do Mercado Pago não aplicado", { cobrancaId: atual.id, status: erro instanceof ErroApiMercadoPago ? erro.status : null });
+    atual = await conciliarCobrancaMercadoPago(dependencias, atual).catch(() => atual);
+  }
+  return desfecho(atual);
 }
 
 async function aplicarOrder(dependencias: DependenciasCobrancaMercadoPago, cobranca: CobrancaProvedorRegistro, order: OrderMercadoPago): Promise<CobrancaProvedorRegistro> {

@@ -7,7 +7,9 @@ import { valorDaOrder } from "../../lib/situacao-order-mercado-pago.js";
  * - criar: POST /v1/orders, `X-Idempotency-Key` obrigatório (1–128 caracteres), `type: "online"`,
  *   `processing_mode: "automatic"`, valores em TEXTO ("10.00"), `external_reference` até 64 caracteres,
  *   pagamento `{ id: "pix", type: "bank_transfer" }`, `expiration_time` em duração ISO 8601 (30 min–30 dias);
- * - consultar: GET /v1/orders/{id}.
+ * - consultar: GET /v1/orders/{id};
+ * - cancelar: POST /v1/orders/{id}/cancel (lido em 2026-12-09, "Cancelar pagamento" da integração Pix): só
+ *   enquanto o pagamento está pendente (`action_required`); pago ou encerrado, o Mercado Pago recusa.
  * O Pix fica em `transactions.payments[0].payment_method.qr_code` (Copia e Cola). SEMPRE com o access token
  * DA EMPRESA (OAuth): nunca com uma credencial da conta principal do Jaaa.
  * Nenhum corpo de resposta vai a log (traz dados do pagador).
@@ -80,6 +82,7 @@ function lerOrder(dados: unknown): OrderMercadoPago {
 export interface ClienteOrdersMercadoPago {
   criarOrderPix(accessToken: string, dados: { chaveIdempotencia: string; referenciaExterna: string; valorCentavos: number; emailPagador: string }): Promise<OrderMercadoPago>;
   consultarOrder(accessToken: string, orderId: string): Promise<OrderMercadoPago>;
+  cancelarOrder(accessToken: string, orderId: string, chaveIdempotencia: string): Promise<OrderMercadoPago>;
 }
 
 export function criarClienteOrdersMercadoPago({ urlApi = "https://api.mercadopago.com" }: { urlApi?: string } = {}, buscar: typeof fetch = fetch): ClienteOrdersMercadoPago {
@@ -110,6 +113,9 @@ export function criarClienteOrdersMercadoPago({ urlApi = "https://api.mercadopag
     },
     consultarOrder(accessToken, orderId) {
       return chamar(`/v1/orders/${encodeURIComponent(orderId)}`, accessToken, { method: "GET" });
+    },
+    cancelarOrder(accessToken, orderId, chaveIdempotencia) {
+      return chamar(`/v1/orders/${encodeURIComponent(orderId)}/cancel`, accessToken, { method: "POST", headers: { "x-idempotency-key": chaveIdempotencia } });
     },
   };
 }

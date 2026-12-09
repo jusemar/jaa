@@ -1,4 +1,4 @@
-import type { CobrancaPix, FormaPagamentoCompraRapida, IdProvedorPagamento } from "@jaa/contratos";
+import type { CobrancaPix } from "@jaa/contratos";
 
 /*
  * FRONTEIRA COM O PIX DIRETO (implementação: `features/pix/lib/pix-direto-banco.ts`).
@@ -19,8 +19,8 @@ import type { CobrancaPix, FormaPagamentoCompraRapida, IdProvedorPagamento } fro
  * Com a Central de Pagamentos (`features/pagamentos/casos-de-uso/recebimento-compra-rapida.ts`) a MESMA
  * fronteira passa a juntar os provedores ativos (Pix direto e Mercado Pago, este com confirmação
  * automática): `empresaRecebe` = algum provedor pronto; `cobranca` = o Pix do provedor DESTE pedido
- * (`provedorPreferido` só vale na primeira cobrança: depois o pedido fica preso ao provedor dela);
- * `formasPagamento` = o que o cliente pode escolher agora; `exigeEmailPagador` = a compra vai pelo
+ * (o provedor é escolhido pelo SERVIDOR na primeira cobrança; depois o pedido fica preso a ele);
+ * `exigeEmailPagador` = a compra vai pelo
  * Mercado Pago e o comprador ainda não tem e-mail verdadeiro (a Orders API exige `payer.email`; o Pix
  * direto nunca pede e-mail). `emailPagador` = o informado na compra (só a primeira cobrança usa).
  */
@@ -31,12 +31,16 @@ export interface PixDireto {
     pedidoId: string;
     numero: number;
     totalCentavos: number;
-    provedorPreferido?: IdProvedorPagamento | undefined;
     emailPagador?: string | undefined;
   }): Promise<CobrancaPix | null>;
   liberadoPara(empresaId: string): boolean;
-  formasPagamento?(empresaId: string): Promise<FormaPagamentoCompraRapida[]>;
-  exigeEmailPagador?(compra: { empresaId: string; usuarioId: string; provedorPreferido?: IdProvedorPagamento | undefined; emailPagador?: string | undefined }): Promise<boolean>;
+  exigeEmailPagador?(compra: { empresaId: string; usuarioId: string; emailPagador?: string | undefined }): Promise<boolean>;
+  /*
+   * O CLIENTE quer cancelar: encerra a cobrança em aberto do pedido no provedor antes (Mercado Pago: consulta e
+   * cancela a order). `livre` = pode cancelar; `paga` = o pagamento entrou; `aguarde` = não deu para garantir.
+   * Ausente (só o Pix direto): não há cobrança externa a encerrar.
+   */
+  encerrarCobranca?(pedido: { empresaId: string; pedidoId: string }): Promise<"livre" | "paga" | "aguarde">;
 }
 
 // Padrão (e PRODUÇÃO até a liberação aprovada): Pix direto desligado = Compra Rápida fechada ao público.

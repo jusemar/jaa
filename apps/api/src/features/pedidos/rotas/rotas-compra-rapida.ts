@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { criarCompraRapidaEntradaSchema, type CompraRapidaPublica, type ErroApi, type ListaPedidosCompraRapida } from "@jaa/contratos";
+import { aparenciaCompraRapidaSchema, criarCompraRapidaEntradaSchema, type AparenciaCompraRapida, type CompraRapidaPublica, type ErroApi, type ListaPedidosCompraRapida } from "@jaa/contratos";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import * as z from "zod";
 import { consumirLimiteDeUso } from "../../../lib/limite-de-uso.js";
@@ -8,7 +8,9 @@ import type { Autenticacao } from "../../autenticacao/autenticacao.js";
 import { exigirIdentidadeAtuante, exigirIdentidadeAutenticada, obterIdentidadeExigida } from "../../autenticacao/lib/exigir-identidade-autenticada.js";
 import { serializarEmpresaPublica } from "../../catalogo/lib/serializar-catalogo.js";
 import { buscarEmpresaPublicaPorIdentidade } from "../../catalogo/repositorios/repositorio-empresas-publicas.js";
+import { autorizarEmpresa } from "../../empresas/lib/autorizacao-empresas.js";
 import {
+  cancelarCompraRapidaDoCliente,
   confirmarPagamentoAutorizado,
   consultarCompraRapidaPublica,
   cobrancaSeAguardando,
@@ -20,10 +22,12 @@ import { categoriasOferecidas } from "../lib/categorias-compra-rapida.js";
 import type { CanalEventosPedidos } from "../lib/eventos-pedidos.js";
 import type { PixDireto } from "../lib/pix-direto.js";
 import { serializarCompraRapida, serializarPedido } from "../lib/serializar-pedido.js";
+import { definirLayoutCompraRapida, lerLayoutCompraRapida } from "../repositorios/repositorio-aparencia-compra-rapida.js";
 
 const parametrosEmpresaPublicaSchema = z.object({ identidadeId: z.uuid() });
 const parametrosPedidoSchema = z.object({ pedidoId: z.uuid() });
 const parametrosPedidoEmpresaSchema = z.object({ empresaId: z.uuid(), pedidoId: z.uuid() });
+const parametrosEmpresaSchema = z.object({ empresaId: z.uuid() });
 const consultaListaSchema = z.object({ empresaIdentidadeId: z.uuid() });
 
 /*
@@ -37,6 +41,7 @@ const LIMITE_CRIACOES_POR_IDENTIDADE = { janelaSegundos: 3600, maximo: 20 };
  * visitantes da Compra Rápida).
  */
 const LIMITE_POR_IP_E_EMPRESA = { janelaSegundos: 3600, maximo: 120 };
+const LIMITE_CANCELAMENTOS_POR_IDENTIDADE = { janelaSegundos: 3600, maximo: 30 };
 
 const INDISPONIVEL: ErroApi = { codigo: "COMPRA_RAPIDA_INDISPONIVEL", mensagem: "A compra rápida deste estabelecimento não está disponível agora." };
 const PEDIDO_NAO_ENCONTRADO: ErroApi = { codigo: "PEDIDO_NAO_ENCONTRADO", mensagem: "Pedido não encontrado." };
@@ -52,7 +57,10 @@ function responder(resposta: FastifyReply, status: number, erro: ErroApi) {
  *   abrir direto na compra. 404 quando a empresa não oferece a modalidade agora (inclusive sem Pix direto).
  * - `POST /pedidos/compra-rapida` e as leituras do cliente: a ÚNICA exceção que deixa o VISITANTE criar
  *   pedido. O pedido da conversa (`POST /pedidos`) continua exigindo conta.
+ * - `POST /pedidos/compra-rapida/:pedidoId/cancelar`: o cliente cancela o próprio pedido aguardando pagamento.
  * - `POST /empresas/:empresaId/pedidos/:pedidoId/confirmar-pagamento`: a empresa confirma o Pix recebido.
+ * - `GET|PUT /empresas/:empresaId/compra-rapida/aparencia`: o gestor lê e escolhe o layout dos produtos
+ *   (`ver-empresa` / `editar-empresa`, com a capacidade `compra_rapida`; sem ela, 404).
  */
 export function registrarRotasCompraRapida(
   servidor: FastifyInstance,
@@ -78,6 +86,7 @@ export function registrarRotasCompraRapida(
         fotoUrl: resultado.fotoChave ? urlPublica(resultado.fotoChave) : null,
       },
       funcionamento: resultado.funcionamento,
+      layout: resultado.layout,
       categorias: categoriasOferecidas(resultado.produtos),
       produtos: resultado.produtos.map((produto) => ({
         id: produto.id,
@@ -87,7 +96,6 @@ export function registrarRotasCompraRapida(
         imagemUrl: produto.imagemChave ? urlPublica(produto.imagemChave) : null,
         categoriaId: produto.categoria?.id ?? null,
       })),
-      ...(pixDireto.formasPagamento ? { formasPagamento: await pixDireto.formasPagamento(resultado.empresa.empresaId) } : {}),
     };
     return publica;
   });
@@ -113,9 +121,9 @@ export function registrarRotasCompraRapida(
     if (
       empresaDaCompra &&
       pixDireto.exigeEmailPagador &&
-      (await pixDireto.exigeEmailPagador({ empresaId: empresaDaCompra.empresaId, usuarioId, provedorPreferido: entrada.data.provedorPagamento, emailPagador: entrada.data.emailPagador }))
+      (await pixDireto.exigeEmailPagador({ empresaId: empresaDaCompra.empresaId, usuarioId, emailPagador: entrada.data.emailPagador }))
     ) {
-      return responder(resposta, 422, { codigo: "EMAIL_PAGADOR_NECESSARIO", mensagem: "Para pagar pelo Mercado Pago, informe seu e-mail." });
+      return responder(resposta, 422, { codigo: "EMAIL_PAGADOR_NECESSARIO", mensagem: "Informe seu e-mail para gerar o Pix." });
     }
     if (empresaDaCompra) {
       const limiteIp = await consumirLimiteDeUso(banco, `compra-rapida-ip:${empresaDaCompra.empresaId}:${requisicao.ip}`, LIMITE_POR_IP_E_EMPRESA);
@@ -146,7 +154,7 @@ export function registrarRotasCompraRapida(
       case "ja-existente": {
         const { pedido } = resultado.registro;
         // O Pix só existe enquanto o pedido aguarda pagamento (a repetição de um já pago não cobra de novo).
-        const cobrancaPix = await cobrancaSeAguardando(pixDireto, resultado.registro, { provedorPreferido: entrada.data.provedorPagamento, emailPagador: entrada.data.emailPagador });
+        const cobrancaPix = await cobrancaSeAguardando(pixDireto, resultado.registro, { emailPagador: entrada.data.emailPagador });
         const corpo = serializar({ registro: resultado.registro, empresa: resultado.empresa, cobrancaPix });
         return resposta.code(resultado.tipo === "criado" ? 201 : 200).send(corpo);
       }
@@ -173,6 +181,63 @@ export function registrarRotasCompraRapida(
     const pedido = await obterCompraRapidaDoCliente({ banco, pixDireto }, identidadeId, parametros.data.pedidoId);
     if (!pedido) return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
     return serializar(pedido);
+  });
+
+  /*
+   * O CLIENTE cancela o próprio pedido (conta ou visitante; outro cliente = 404). Só aguardando pagamento: a
+   * cobrança em aberto é encerrada no provedor antes. Pago = 409 (só o balcão cancela; sem estorno automático).
+   */
+  servidor.post("/pedidos/compra-rapida/:pedidoId/cancelar", { preHandler: preHandlerCliente }, async (requisicao, resposta) => {
+    const { identidadeId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosPedidoSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Pedido inválido." });
+
+    // Cada tentativa pode consultar o provedor: teto folgado por identidade contra repetição em massa.
+    const limite = await consumirLimiteDeUso(banco, `compra-rapida-cancelar:${identidadeId}`, LIMITE_CANCELAMENTOS_POR_IDENTIDADE);
+    if (!limite.permitido) {
+      return resposta
+        .header("retry-after", String(limite.tenteNovamenteEmSegundos))
+        .code(429)
+        .send({ codigo: "LIMITE_DE_TENTATIVAS_ATINGIDO", mensagem: "Muitas tentativas em pouco tempo. Aguarde um pouco." } satisfies ErroApi);
+    }
+
+    const resultado = await cancelarCompraRapidaDoCliente(dependencias, identidadeId, parametros.data.pedidoId);
+    switch (resultado.tipo) {
+      case "nao-encontrado":
+        return responder(resposta, 404, PEDIDO_NAO_ENCONTRADO);
+      case "cancelado":
+        return serializar(resultado.pedido);
+      case "pago":
+        return responder(resposta, 409, { codigo: "PAGAMENTO_JA_CONFIRMADO", mensagem: "O pagamento deste pedido já foi confirmado. Para cancelar, fale com o balcão." });
+      case "nao-cancelavel":
+        return responder(resposta, 409, { codigo: "TRANSICAO_PEDIDO_INVALIDA", mensagem: "Este pedido não pode mais ser cancelado por aqui. Fale com o balcão." });
+      case "aguarde":
+        return responder(resposta, 503, { codigo: "CANCELAMENTO_INDISPONIVEL", mensagem: "Não conseguimos confirmar a situação do pagamento agora. Nada foi cancelado. Tente de novo em instantes." });
+    }
+  });
+
+  const EMPRESA_NAO_ENCONTRADA: ErroApi = { codigo: "EMPRESA_NAO_ENCONTRADA", mensagem: "Empresa não encontrada." };
+
+  servidor.get("/empresas/:empresaId/compra-rapida/aparencia", { preHandler: exigirIdentidadeAutenticada(dependencias) }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Empresa inválida." });
+    if (!(await autorizarEmpresa(banco, usuarioId, parametros.data.empresaId, "ver-empresa", "compra_rapida"))) return responder(resposta, 404, EMPRESA_NAO_ENCONTRADA);
+    const layout = await lerLayoutCompraRapida(banco, parametros.data.empresaId);
+    if (!layout) return responder(resposta, 404, EMPRESA_NAO_ENCONTRADA);
+    return { layout } satisfies AparenciaCompraRapida;
+  });
+
+  servidor.put("/empresas/:empresaId/compra-rapida/aparencia", { preHandler: exigirIdentidadeAutenticada(dependencias) }, async (requisicao, resposta) => {
+    const { usuarioId } = obterIdentidadeExigida(requisicao);
+    const parametros = parametrosEmpresaSchema.safeParse(requisicao.params);
+    if (!parametros.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Empresa inválida." });
+    if (!(await autorizarEmpresa(banco, usuarioId, parametros.data.empresaId, "editar-empresa", "compra_rapida"))) return responder(resposta, 404, EMPRESA_NAO_ENCONTRADA);
+    const entrada = aparenciaCompraRapidaSchema.safeParse(requisicao.body);
+    if (!entrada.success) return responder(resposta, 400, { codigo: "DADOS_INVALIDOS", mensagem: "Escolha lista ou grade." });
+    const layout = await definirLayoutCompraRapida(banco, parametros.data.empresaId, entrada.data.layout);
+    if (!layout) return responder(resposta, 404, EMPRESA_NAO_ENCONTRADA);
+    return { layout } satisfies AparenciaCompraRapida;
   });
 
   servidor.post("/empresas/:empresaId/pedidos/:pedidoId/confirmar-pagamento", { preHandler: exigirIdentidadeAutenticada(dependencias) }, async (requisicao, resposta) => {

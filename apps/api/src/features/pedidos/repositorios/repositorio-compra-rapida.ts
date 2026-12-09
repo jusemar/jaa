@@ -1,5 +1,5 @@
 import type { Banco } from "@jaa/banco";
-import { cobrancasProvedorPagamento, itensPedido, pedidos } from "@jaa/banco/schema";
+import { cobrancasProvedorPagamento, historicoStatusPedido, itensPedido, pedidos } from "@jaa/banco/schema";
 import { and, asc, count, desc, eq, gte, inArray, isNull, notExists, sql } from "drizzle-orm";
 import type { PedidoRegistro } from "./repositorio-pedidos.js";
 
@@ -139,4 +139,50 @@ export async function confirmarPagamentoCompraRapida(
     .limit(1);
   if (atual?.origem === "compra_rapida" && atual.pagamentoConfirmadoEm) return { tipo: "ja-confirmado", pedido: atual };
   return { tipo: "nao-confirmavel", pedido: atual ?? null };
+}
+
+export type ResultadoCancelamentoPeloCliente = { tipo: "cancelado"; pedido: PedidoRegistro } | { tipo: "nao-cancelado"; pedido: PedidoRegistro | null };
+
+/**
+ * O CLIENTE cancela o PRÓPRIO pedido da Compra Rápida, num UPDATE só e protegido contra a corrida com o
+ * pagamento: só se ainda aguarda (recebido, sem pagamento confirmado) E não há cobrança do provedor em aberto
+ * ou paga (quem chama encerrou a dela antes). Se a confirmação chegar no mesmo instante, um dos dois vence e o
+ * outro não muda nada. Histórico na mesma transação; sem operador (o evento nasce do próprio cliente).
+ */
+export async function cancelarCompraRapidaPeloCliente(
+  banco: Banco,
+  dados: { clienteIdentidadeId: string; pedidoId: string; motivo: string },
+): Promise<ResultadoCancelamentoPeloCliente> {
+  return banco.transaction(async (transacao) => {
+    const [cancelado] = await transacao
+      .update(pedidos)
+      .set({ status: "cancelado", motivoCancelamento: dados.motivo })
+      .where(
+        and(
+          eq(pedidos.id, dados.pedidoId),
+          eq(pedidos.clienteIdentidadeId, dados.clienteIdentidadeId),
+          eq(pedidos.origem, "compra_rapida"),
+          eq(pedidos.status, "recebido"),
+          isNull(pedidos.pagamentoConfirmadoEm),
+          notExists(
+            transacao
+              .select({ um: sql`1` })
+              .from(cobrancasProvedorPagamento)
+              // `"pedidos"."id"` qualificado à mão: no UPDATE o Drizzle escreve só `"id"` (seria o da cobrança).
+              .where(and(sql`${cobrancasProvedorPagamento.pedidoId} = ${sql.identifier("pedidos")}.${sql.identifier("id")}`, inArray(cobrancasProvedorPagamento.situacao, ["criando", "pendente", "paga"]))),
+          ),
+        ),
+      )
+      .returning();
+    if (cancelado) {
+      await transacao.insert(historicoStatusPedido).values({ pedidoId: cancelado.id, status: "cancelado", motivo: dados.motivo, operadorUsuarioId: null });
+      return { tipo: "cancelado", pedido: cancelado };
+    }
+    const [atual] = await transacao
+      .select()
+      .from(pedidos)
+      .where(and(eq(pedidos.id, dados.pedidoId), eq(pedidos.clienteIdentidadeId, dados.clienteIdentidadeId), eq(pedidos.origem, "compra_rapida")))
+      .limit(1);
+    return { tipo: "nao-cancelado", pedido: atual ?? null };
+  });
 }

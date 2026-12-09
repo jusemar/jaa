@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { capacidadesEmpresa, cobrancasPix, identidades, pedidos, users } from "@jaa/banco/schema";
-import { ID_TIPO_EMPRESA, compraRapidaPublicaSchema, empresaSchema, pedidoCompraRapidaSchema, type Empresa, type VisitanteAtual } from "@jaa/contratos";
+import { ID_TIPO_EMPRESA, aparenciaCompraRapidaSchema, compraRapidaPublicaSchema, empresaSchema, pedidoCompraRapidaSchema, type Empresa, type VisitanteAtual } from "@jaa/contratos";
 import { eq, inArray } from "drizzle-orm";
 import { criarPixDireto } from "../src/features/pix/lib/pix-direto-banco.js";
 import type { PixDireto } from "../src/features/pedidos/lib/pix-direto.js";
@@ -216,5 +216,106 @@ describe("TxId com duas empresas na MESMA chave Pix", () => {
     assert.equal(daSegunda.numero, 1);
     assert.notEqual(cobrancaSegunda.txid, cobrancaPrimeira.txid);
     assert.match(cobrancaSegunda.txid, /^JAAA000001[0-9A-F]{8}$/);
+  });
+});
+
+describe("aparência: layout dos produtos escolhido pelo gestor", () => {
+  const rota = (empresa: Empresa) => `/empresas/${empresa.id}/compra-rapida/aparencia`;
+
+  it("padrão é a lista, na leitura do gestor e na página pública", async () => {
+    const lida = await ctx.api(dona, "GET", rota(restaurante));
+    assert.equal(lida.statusCode, 200, lida.body);
+    assert.deepEqual(aparenciaCompraRapidaSchema.parse(lida.json()), { layout: "lista" });
+    const pagina = compraRapidaPublicaSchema.parse((await ctx.api(outraConta, "GET", `/publico/empresas/${restaurante.identidadeId}/compra-rapida`)).json());
+    assert.equal(pagina.layout, "lista");
+  });
+
+  it("o gestor troca para grade e o cliente passa a receber a grade; voltar para lista também vale", async () => {
+    const trocada = await ctx.api(dona, "PUT", rota(restaurante), { layout: "grade" });
+    assert.equal(trocada.statusCode, 200, trocada.body);
+    assert.deepEqual(trocada.json(), { layout: "grade" });
+    const pagina = compraRapidaPublicaSchema.parse((await ctx.api(outraConta, "GET", `/publico/empresas/${restaurante.identidadeId}/compra-rapida`)).json());
+    assert.equal(pagina.layout, "grade");
+    // Só a aparência muda: os mesmos produtos, na mesma ordem.
+    assert.deepEqual(pagina.produtos.map((p) => p.nome).sort(), ["Bala", "Prato feito", "Refrigerante", "Suco"]);
+    // Uma empresa não muda a outra.
+    assert.deepEqual((await ctx.api(dona, "GET", rota(segundaLoja))).json(), { layout: "lista" });
+    assert.equal((await ctx.api(dona, "PUT", rota(restaurante), { layout: "lista" })).statusCode, 200);
+    assert.equal(compraRapidaPublicaSchema.parse((await ctx.api(outraConta, "GET", `/publico/empresas/${restaurante.identidadeId}/compra-rapida`)).json()).layout, "lista");
+  });
+
+  it("valor fora das duas opções, ou campo a mais, é recusado sem mudar nada", async () => {
+    assert.equal((await ctx.api(dona, "PUT", rota(restaurante), { layout: "carrossel" })).statusCode, 400);
+    assert.equal((await ctx.api(dona, "PUT", rota(restaurante), { layout: "grade", empresaId: segundaLoja.id })).statusCode, 400);
+    assert.equal((await ctx.api(dona, "PUT", rota(restaurante), {})).statusCode, 400);
+    assert.deepEqual((await ctx.api(dona, "GET", rota(restaurante))).json(), { layout: "lista" });
+  });
+
+  it("outra conta não lê nem muda (404, sem revelar a empresa)", async () => {
+    assert.equal((await ctx.api(outraConta, "GET", rota(restaurante))).statusCode, 404);
+    assert.equal((await ctx.api(outraConta, "PUT", rota(restaurante), { layout: "grade" })).statusCode, 404);
+    assert.deepEqual((await ctx.api(dona, "GET", rota(restaurante))).json(), { layout: "lista" });
+  });
+
+  it("empresa sem a Compra Rápida: a configuração nem existe (404)", async () => {
+    const criada = await ctx.api(outraConta, "POST", "/empresas", { nome: "Loja Sem Balcão", nomeUsuario: `${PREFIXO}_sembalcao`, slug: `${PREFIXO}-sembalcao`, tipoEmpresaId: ID_TIPO_EMPRESA.restaurante });
+    assert.equal(criada.statusCode, 201, criada.body);
+    const semBalcao = empresaSchema.parse(criada.json());
+    assert.ok(!semBalcao.capacidades.includes("compra_rapida"));
+    assert.equal((await ctx.api(outraConta, "GET", rota(semBalcao))).statusCode, 404);
+    assert.equal((await ctx.api(outraConta, "PUT", rota(semBalcao), { layout: "grade" })).statusCode, 404);
+  });
+});
+
+describe("cancelamento pelo próprio cliente (Pix direto)", () => {
+  it("aguardando pagamento: só o dono cancela; repetir devolve o mesmo cancelado; a empresa vê e não confirma depois", async () => {
+    const cliente = await criarVisitante(restaurante);
+    const intruso = await criarVisitante(restaurante);
+    const criado = await comprar(cliente, restaurante, [{ produtoId: produto.prato as string, quantidade: 1 }]);
+    assert.equal(criado.statusCode, 201, criado.body);
+    const pedidoId = pedidoCompraRapidaSchema.parse(criado.json()).id;
+
+    // Outro visitante (ex.: o próximo cliente do tablet) não alcança o pedido: 404, nada muda.
+    assert.equal((await ctx.api(intruso, "POST", `/pedidos/compra-rapida/${pedidoId}/cancelar`)).statusCode, 404);
+    assert.equal((await ctx.api(dona, "POST", `/pedidos/compra-rapida/${pedidoId}/cancelar`)).statusCode, 404);
+
+    const cancelado = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedidoId}/cancelar`);
+    assert.equal(cancelado.statusCode, 200, cancelado.body);
+    const pedido = pedidoCompraRapidaSchema.parse(cancelado.json());
+    assert.equal(pedido.status, "cancelado");
+    assert.equal(pedido.motivoCancelamento, "Cancelado pelo cliente");
+    assert.equal(pedido.cobrancaPix, null);
+
+    const repetido = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedidoId}/cancelar`);
+    assert.equal(repetido.statusCode, 200, repetido.body);
+    assert.equal(repetido.json().status, "cancelado");
+
+    const naEmpresa = await ctx.api(dona, "GET", `/empresas/${restaurante.id}/pedidos/${pedidoId}`);
+    assert.equal(naEmpresa.json().status, "cancelado");
+    assert.equal((await ctx.api(dona, "POST", `/empresas/${restaurante.id}/pedidos/${pedidoId}/confirmar-pagamento`)).statusCode, 409);
+  });
+
+  it("pago: o cliente não cancela sozinho (409) e nada muda — o balcão decide", async () => {
+    const cliente = await criarVisitante(restaurante);
+    const criado = await comprar(cliente, restaurante, [{ produtoId: produto.refri as string, quantidade: 1 }]);
+    const pedidoId = pedidoCompraRapidaSchema.parse(criado.json()).id;
+    assert.equal((await ctx.api(dona, "POST", `/empresas/${restaurante.id}/pedidos/${pedidoId}/confirmar-pagamento`)).statusCode, 200);
+
+    const recusado = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedidoId}/cancelar`);
+    assert.equal(recusado.statusCode, 409, recusado.body);
+    assert.equal(recusado.json().codigo, "PAGAMENTO_JA_CONFIRMADO");
+    const [linha] = await ctx.banco.select({ status: pedidos.status, pago: pedidos.pagamentoConfirmadoEm }).from(pedidos).where(eq(pedidos.id, pedidoId));
+    assert.equal(linha?.status, "recebido");
+    assert.ok(linha?.pago);
+  });
+
+  it("entregue: também não (409)", async () => {
+    const cliente = await criarVisitante(restaurante);
+    const criado = await comprar(cliente, restaurante, [{ produtoId: produto.suco as string, quantidade: 1 }]);
+    const pedidoId = pedidoCompraRapidaSchema.parse(criado.json()).id;
+    assert.equal((await ctx.api(dona, "POST", `/empresas/${restaurante.id}/pedidos/${pedidoId}/confirmar-pagamento`)).statusCode, 200);
+    assert.equal((await ctx.api(dona, "POST", `/empresas/${restaurante.id}/pedidos/${pedidoId}/avancar`, { statusAtual: "recebido" })).statusCode, 200);
+    const recusado = await ctx.api(cliente, "POST", `/pedidos/compra-rapida/${pedidoId}/cancelar`);
+    assert.equal(recusado.statusCode, 409, recusado.body);
   });
 });

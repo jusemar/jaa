@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Banco } from "@jaa/banco";
-import { cobrancasProvedorPagamento, destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
-import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IntervaloDePedidos, ModalidadePedido, ItemPedido, OrigemPedido, StatusPedido, Uf } from "@jaa/contratos";
+import { cobrancasPix, cobrancasProvedorPagamento, destinosPedido, empresas, escolhasItemPedido, historicoStatusPedido, identidades, itensPedido, mensagens, pedidos } from "@jaa/banco/schema";
+import type { DestinoPedido, EscolhaItemPedido, EventoStatusPedido, FormaPagamentoEntrega, IdProvedorPagamento, IntervaloDePedidos, ModalidadePedido, ItemPedido, OrigemPedido, StatusPedido, Uf } from "@jaa/contratos";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 
 export type PedidoRegistro = typeof pedidos.$inferSelect;
@@ -20,6 +20,7 @@ export interface PedidoComItensRegistro {
   historico: EventoStatusPedido[];
   // Cobrado por provedor com confirmação automática (Central de Pagamentos): o balcão não confirma à mão.
   confirmacaoAutomatica: boolean;
+  provedorPagamento: IdProvedorPagamento | null;
 }
 
 /*
@@ -29,6 +30,15 @@ export interface PedidoComItensRegistro {
 // `"pedidos"."id"` qualificado à mão: num select de tabela única o Drizzle escreve só `"id"`, que dentro do
 // subselect seria o id da COBRANÇA.
 export const temCobrancaAutomaticaViva = sql<boolean>`exists (select 1 from ${cobrancasProvedorPagamento} where ${cobrancasProvedorPagamento.pedidoId} = ${sql.identifier("pedidos")}.${sql.identifier("id")} and ${cobrancasProvedorPagamento.situacao} in ('criando', 'pendente', 'paga'))`;
+
+/*
+ * O provedor que COBROU o pedido, lido das cobranças (a forma gravada no pedido é só "pix"): o Pix direto
+ * emitido prende o pedido a ele; senão, a última cobrança de provedor que de fato existiu (recusada na
+ * criação não conta: nada foi criado lá). Sem cobrança = null. Nunca escrito no pedido: não há o que
+ * migrar nem corrigir nos pedidos antigos.
+ */
+const pedidoId = sql`${sql.identifier("pedidos")}.${sql.identifier("id")}`;
+export const provedorQueCobrou = sql<IdProvedorPagamento | null>`case when exists (select 1 from ${cobrancasPix} where ${cobrancasPix.pedidoId} = ${pedidoId}) then 'pix_direto' else (select ${cobrancasProvedorPagamento.provedor}::text from ${cobrancasProvedorPagamento} where ${cobrancasProvedorPagamento.pedidoId} = ${pedidoId} and not (${cobrancasProvedorPagamento.situacao} = 'falhou' and ${cobrancasProvedorPagamento.detalheExterno} is not distinct from 'recusada_na_criacao') order by ${cobrancasProvedorPagamento.criadoEm} desc, ${cobrancasProvedorPagamento.id} desc limit 1) end`;
 
 /** Escolha a gravar em SNAPSHOT (nome do grupo, nome da opção e acréscimo do momento da compra). */
 export interface EscolhaParaGravar {
@@ -272,9 +282,10 @@ async function montarPedido(banco: Banco, pedido: PedidoRegistro | undefined): P
   if (!cliente) throw new Error("Pedido sem identidade de cliente.");
   const [destino] = await banco.select().from(destinosPedido).where(eq(destinosPedido.pedidoId, pedido.id)).limit(1);
   const [automatica] =
-    pedido.origem === "compra_rapida" ? await banco.select({ viva: temCobrancaAutomaticaViva }).from(pedidos).where(eq(pedidos.id, pedido.id)).limit(1) : [];
+    pedido.origem === "compra_rapida" ? await banco.select({ viva: temCobrancaAutomaticaViva, provedor: provedorQueCobrou }).from(pedidos).where(eq(pedidos.id, pedido.id)).limit(1) : [];
   return {
     confirmacaoAutomatica: automatica?.viva === true,
+    provedorPagamento: automatica?.provedor ?? null,
     pedido,
     itens,
     cliente,
@@ -314,6 +325,7 @@ export interface PedidoDaEmpresaRegistro {
   pagamentoConfirmadoEm: Date | null;
   simulado: boolean;
   confirmacaoAutomatica: boolean;
+  provedorPagamento: IdProvedorPagamento | null;
   id: string;
   numero: number;
   status: StatusPedido;
@@ -352,6 +364,7 @@ export async function listarPedidosDaEmpresa(
       pagamentoConfirmadoEm: pedidos.pagamentoConfirmadoEm,
       simulado: pedidos.simulado,
       confirmacaoAutomatica: temCobrancaAutomaticaViva,
+      provedorPagamento: provedorQueCobrou,
       conversaId: pedidos.conversaId,
       subtotalCentavos: pedidos.subtotalCentavos,
       freteFinalCentavos: pedidos.freteFinalCentavos,

@@ -46,6 +46,7 @@ const clienteFalso: ClienteOauthMercadoPago = {
 
 // Liberação controlada: as empresas do teste entram na lista depois de criadas (lista vazia = nenhuma).
 const empresasLiberadas = new Set<string>();
+const empresasBloqueadas = new Set<string>();
 const mercadoPagoFalso: MercadoPagoNoServidor = {
   oauth: clienteFalso,
   orders: {
@@ -55,9 +56,14 @@ const mercadoPagoFalso: MercadoPagoNoServidor = {
     consultarOrder: async () => {
       throw new Error("não usado aqui");
     },
+    cancelarOrder: async () => {
+      throw new Error("não usado aqui");
+    },
   },
   modoTeste: true,
+  liberacaoGeral: false,
   empresasLiberadas,
+  empresasBloqueadas,
   // Cobranças novas desligadas: conectar não muda nenhuma venda.
   novasCobrancas: false,
   segredoWebhook: null,
@@ -127,6 +133,28 @@ describe("Mercado Pago na Central (aplicação configurada)", () => {
     assert.equal(mp?.tipoConexao, "oauth");
     assert.equal(mp?.liberadoParaUso, false);
     assert.deepEqual(mp?.conexao, { situacao: "nao_configurada", atualizadaEm: null, modoTeste: null });
+  });
+
+  it("liberação: lista fechada esconde; \"todas\" mostra a toda empresa elegível; bloqueada some e é recusada mesmo assim", async () => {
+    empresasLiberadas.delete(outraEmpresa.id);
+    try {
+      assert.equal(await mercadoPago(dona, outraEmpresa), undefined);
+      assert.equal((await iniciar(dona, outraEmpresa)).statusCode, 404);
+      mercadoPagoFalso.liberacaoGeral = true;
+      // Disponível e ainda não conectada: aparece com a ação de conectar.
+      assert.equal((await mercadoPago(dona, outraEmpresa))?.conexao.situacao, "nao_configurada");
+      empresasBloqueadas.add(outraEmpresa.id);
+      assert.equal(await mercadoPago(dona, outraEmpresa), undefined);
+      assert.equal((await iniciar(dona, outraEmpresa)).statusCode, 404);
+      // O bloqueio vence também a lista.
+      empresasLiberadas.add(outraEmpresa.id);
+      mercadoPagoFalso.liberacaoGeral = false;
+      assert.equal(await mercadoPago(dona, outraEmpresa), undefined);
+    } finally {
+      mercadoPagoFalso.liberacaoGeral = false;
+      empresasBloqueadas.clear();
+      empresasLiberadas.add(outraEmpresa.id);
+    }
   });
 
   it("iniciar: devolve a URL do provedor; o banco guarda só o HASH do state e o verifier cifrado", async () => {
