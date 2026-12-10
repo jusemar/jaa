@@ -17,6 +17,7 @@ import {
 import { urlOficialDoApk } from "../lib/download-do-app";
 import { MovimentoLanding } from "./movimento-landing";
 import { ComecarConversa } from "./comecar-conversa";
+import { solucoesPublicas } from "../solucoes/catalogo";
 import "../landing.css";
 
 function CriarConta({ texto = "Criar conta grátis" }: { texto?: string }) {
@@ -233,6 +234,16 @@ export function LandingPage() {
               <p>Sem mensalidade e sem comissão. Comece agora sem pagar nada.</p>
               <CriarConta />
             </div>
+            <nav aria-label="Soluções para empresas">
+              {solucoesPublicas.map(({ href, titulo, descricao }) => (
+                <Link key={href} href={href} className="group mt-4 grid gap-[0.3rem] border-y border-[#bccec6] py-4">
+                  <strong className="flex justify-between group-hover:underline">
+                    {titulo} <span aria-hidden="true">↗</span>
+                  </strong>
+                  <small>{descricao}</small>
+                </Link>
+              ))}
+            </nav>
           </div>
           <div className="lp-empresa-visual" data-revelar>
             <span className="lp-eyebrow">Uma conversa conecta a operação</span>

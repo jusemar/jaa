@@ -65,11 +65,12 @@ Mobile e web devem possuir experiência coerente, mas não precisam compartilhar
 
 ## Web
 
+Toda nova estilização web deve utilizar Tailwind CSS. É proibido criar CSS específico de página ou componente, inclusive CSS Modules, ou usar estilos inline para estilização convencional. Registre tokens, temas e animações na infraestrutura global do Tailwind. Bibliotecas de animação são permitidas com justificativa técnica, inclusive para produzir transformações dinâmicas necessárias. O `landing.css` existente é dívida técnica.
+
 Preferir:
 
 - componentes maduros;
 - acessibilidade;
-- Tailwind CSS quando adotado;
 - shadcn/ui quando adequado;
 - **uma superfície só**: as áreas de trabalho (Produtos, Pedidos, Logística, Perfil) usam a MESMA superfície do painel de Conversas (`bg-superficie`, no contêiner `data-area-de-trabalho` de `app-jaa.tsx`), com `border-borda` para separar e `bg-superficie-suave` para o que é secundário. `bg-fundo` fica para as telas fora do aplicativo (entrada, página do visitante); o papel de parede quente é só da conversa. Cor nova = token, nunca hex avulso;
 - wrappers próprios em vez de alterar diretamente componentes de biblioteca.

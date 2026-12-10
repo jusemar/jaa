@@ -36,3 +36,13 @@ CSS e IntersectionObserver realizam entradas progressivas, revelação da rota e
 - `npm run build -w web` (ou `npm run build -w web -- --webpack` quando o sandbox impedir o subprocesso do Turbopack).
 
 A validação de sessão em navegador utiliza respostas locais simuladas: não cria contas nem envia OTP. Nenhuma publicação, commit, push ou mudança de API, banco ou Mobile é necessária.
+
+## Páginas comerciais de soluções
+
+A Compra Rápida em `/compra-rapida` é a primeira página do catálogo. A seção **Empresas** da Home usa `solucoes/catalogo.ts` para oferecer acesso direto às soluções publicadas. Ao incluir novas páginas, registre título, descrição, rota e categoria no catálogo. Use **Vendas e autoatendimento**, **Alimentação e entregas** e **Agendamento e serviços** para agrupar entradas publicadas quando houver volume para uma página de catálogo em `/solucoes`. O menu principal mantém a entrada Empresas. Publique apenas categorias que tenham conteúdo e rotas que existam.
+
+Para cada solução, apresente o produto e o problema específico do empresário. Conforme o segmento, combine demonstração visual, comparação da operação, benefícios operacionais e financeiros, condições de gratuidade, simuladores com premissas explícitas, jornada de configuração, FAQ e chamadas para cadastro. Cada página pode ter sua própria estrutura. Demonstrações usam dados fictícios e não emitem cobranças. A disponibilidade comercial precisa acompanhar as condições de liberação e configuração do produto.
+
+Cada página pública tem um H1, título e descrição próprios, URL canônica em `jaaa.com.br` e imagem de compartilhamento com texto alternativo. O sitemap consome as rotas do catálogo. Valide o HTML público, as imagens, os links internos, a navegação por teclado, a preferência por movimento reduzido e o layout em desktop e celular.
+
+A Web de produção é publicada pelo Git em `main`, com deploy automático do projeto `jaaa` na Vercel. Antes do push, compare os commits com a `main` remota e confira o conteúdo da entrega. Depois do deploy, valide o domínio oficial e o sitemap.

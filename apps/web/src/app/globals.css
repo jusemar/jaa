@@ -172,6 +172,20 @@
   --font-display: var(--font-jaa-display);
 }
 
+/*
+ * Animações do tema, usadas como utilitário (`animate-*`). `demo-abrir`: o cardápio da demonstração
+ * pública da Compra Rápida "abrindo" no celular (leve zoom). Sempre com `motion-safe:`.
+ */
+@theme {
+  --animate-demo-abrir: demo-abrir 0.32s ease-out;
+  @keyframes demo-abrir {
+    from {
+      transform: scale(0.91);
+      opacity: 0.65;
+    }
+  }
+}
+
 body {
   background: var(--cor-fundo);
   color: var(--cor-conteudo);
