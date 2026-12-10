@@ -464,6 +464,46 @@ Não criar nomes reais de credenciais fictícias em documentação que possam se
 
 # 29. Git e Alterações Existentes
 
+## Gatilhos de publicação do monorepo
+
+O repositório `jusemar/jaa` usa a branch `main` para publicar a Web na Vercel e a API no Railway. Os deploys automáticos respeitam dependências e caminhos distintos.
+
+**Railway.** O serviço `api` em `jaaa-producao` parte da raiz do monorepo, usa Railpack e inicia com `npm start -w @jaa/api`. Em **Settings → Build → Watch Paths**, os padrões são relativos à raiz do repositório.
+
+```gitignore
+/apps/api/**
+/apps/*/package.json
+/packages/**
+/package.json
+/package-lock.json
+/npm-shrinkwrap.json
+/.npmrc
+/tsconfig*.json
+/.nvmrc
+/.node-version
+/.tool-versions
+/.mise.toml
+/mise.toml
+/Dockerfile*
+/.dockerignore
+/docker-compose*
+/compose*.yaml
+/compose*.yml
+/Procfile
+/railpack.*
+/railway.*
+/nixpacks.*
+/.github/workflows/**
+/scripts/**
+```
+
+`/packages/**` cobre os pacotes compartilhados, incluindo `@jaa/banco`, suas migrations e `@jaa/contratos`. Os manifests de workspace e o lockfile entram porque a instalação parte da raiz. Alterações de código, imagens e copy em `apps/web` não acionam a API quando o push só contém caminhos fora dessa lista. A publicação por Git não aplica migrations. O procedimento de migrations continua separado. [Watch Paths do Railway](https://docs.railway.com/builds/build-configuration#configure-watch-paths)
+
+**Vercel.** O projeto `jaaa` usa `apps/web` como Root Directory, inclui fontes externas à pasta para resolver os pacotes compartilhados e mantém habilitado o filtro nativo de projetos não afetados. Mudanças em `apps/web`, nas dependências da Web ou em arquivos globais considerados relevantes pela Vercel podem acionar seu deploy. [Monorepos na Vercel](https://vercel.com/docs/monorepos#skipping-unaffected-projects)
+
+Ao adicionar um pacote, script de publicação ou arquivo de configuração fora dos caminhos monitorados, revise os gatilhos antes de depender do deploy automático. Para uma entrega só de Web, confira o diff em relação à `main` remota e compare o deploy ativo da API antes e depois do push. Verifique também `https://api.jaaa.com.br/health` e o deploy de produção na Vercel.
+
+
 Agentes devem:
 
 - verificar o estado do Git antes de alterações relevantes;
