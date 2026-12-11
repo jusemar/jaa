@@ -7,11 +7,17 @@ import { CANAIS_PUSH, canalPush, dadosPushSchema, type CategoriaPush, type Dados
  */
 
 /**
- * App em PRIMEIRO PLANO: o realtime já entregou (lista, não lidas, sino, som do Jaaa). O push que chegar
- * nesse momento não vira banner, nem som, nem entra na bandeja — seria o mesmo aviso duas vezes.
+ * App em PRIMEIRO PLANO. A conexão realtime age como UMA identidade (a ativa): só para ela o realtime já
+ * avisou (lista, não lidas, sino, som do Jaaa) — o push dela não vira banner nem som, para não avisar
+ * duas vezes. O push de OUTRA identidade que a conta opera (ex.: outra empresa, ou a pessoal com uma
+ * empresa ativa) NÃO passou pelo realtime deste aparelho: é o único aviso, então aparece com o som do
+ * canal. Sem conexão realtime no momento, também nada foi avisado: o push aparece.
  */
-export function apresentacaoEmPrimeiroPlano() {
-  return { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false } as const;
+export function apresentacaoEmPrimeiroPlano(bruto: unknown, ativaId: string | null, realtimeConectado: boolean) {
+  const dados = dadosPushSchema.safeParse(bruto);
+  const jaAvisadoPeloRealtime = realtimeConectado && dados.success && ativaId !== null && dados.data.identidadeId === ativaId;
+  const mostrar = dados.success && !jaAvisadoPeloRealtime;
+  return { shouldShowBanner: mostrar, shouldShowList: mostrar, shouldPlaySound: mostrar, shouldSetBadge: false } as const;
 }
 
 export type DestinoDoToque = { tipo: "ignorar" } | { tipo: "abrir"; dados: DadosPush; trocarIdentidade: boolean };

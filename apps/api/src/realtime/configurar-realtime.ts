@@ -46,7 +46,9 @@ import { serializarNotificacao } from "../features/notificacoes/casos-de-uso/not
 import { criarCanalEventosEntregas, type CanalEventosEntregas } from "../features/entregas/lib/eventos-entregas.js";
 import { criarCanalEventosPedidos, type CanalEventosPedidos } from "../features/pedidos/lib/eventos-pedidos.js";
 import { criarRegistroPresencaEmMemoria, type RegistroPresenca } from "../features/presenca/lib/registro-presenca.js";
-import { salaDaConversa, salaDaIdentidade, salaDaSessao, salaDePresenca } from "./salas.js";
+import { criarPresencaExibida } from "../features/presenca/lib/presenca-exibida.js";
+import { buscarConfiguracoesAtendimento } from "../features/presenca/repositorios/repositorio-disponibilidade-atendimento.js";
+import { identidadeDaSalaDePresenca, salaDaConversa, salaDaIdentidade, salaDaSessao, salaDePresenca } from "./salas.js";
 import type { ServidorRealtime } from "./tipos.js";
 import { descreverErroSeguro } from "../lib/erro-seguro.js";
 
@@ -110,6 +112,22 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
     },
   });
 
+  /*
+   * O "online" exibido: conexão OU disponibilidade para atendimento (empresa no horário e com quem a
+   * opera alcançável por push). Observadas = identidades com sala de presença ocupada nesta instância.
+   */
+  const presencaExibida = criarPresencaExibida({
+    presenca,
+    buscarConfiguracoes: (identidadeIds) => buscarConfiguracoesAtendimento(dependencias.banco, identidadeIds),
+    observadas: function* () {
+      for (const [sala, conexoes] of realtime.of("/").adapter.rooms) {
+        const identidadeId = conexoes.size > 0 ? identidadeDaSalaDePresenca(sala) : null;
+        if (identidadeId) yield identidadeId;
+      }
+    },
+    aoFalhar: (erro) => servidor.log.error({ erro: descreverErroSeguro(erro) }, "Falha ao reavaliar presença exibida"),
+  });
+
   // Middleware oficial de handshake: nenhuma conexão é aceita sem sessão válida e identidade pessoal.
   // usuarioId/sessaoId vêm só do servidor. A identidade ATUANTE da conexão é a pessoal, ou a pedida em
   // `auth.identidadeId` SE a conta puder operá-la (senão a conexão é recusada). Cada conexão age como
@@ -143,7 +161,7 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
     socket.data.observacoes = new Map();
     void socket.join([salaDaSessao(sessaoId), salaDaIdentidade(identidadeId)]);
     presenca.conectar(identidadeId, socket.id);
-    registrarEventosAtividadeConversa(socket, { banco: dependencias.banco, presenca, digitando, log: servidor.log });
+    registrarEventosAtividadeConversa(socket, { banco: dependencias.banco, presenca: presencaExibida, digitando, log: servidor.log });
 
     servidor.log.info({ socketId: socket.id, usuarioId, identidadeId }, "Cliente conectado ao realtime");
 
@@ -156,7 +174,7 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
   });
 
   // Presença: só para quem observa uma conversa com a identidade. Nunca broadcast global.
-  const cancelarPresenca = presenca.inscrever(({ identidadeId, online }) => {
+  const cancelarPresenca = presencaExibida.inscrever(({ identidadeId, online }) => {
     realtime.to(salaDePresenca(identidadeId)).emit(EVENTO_PRESENCA_ATUALIZADA, { identidadeId, online });
   });
 
@@ -339,6 +357,7 @@ export function configurarRealtime(servidor: FastifyInstance, dependencias: Depe
     cancelarDigitando();
     await atualizadorNaoLidas.encerrar();
     await notificador.encerrar();
+    presencaExibida.encerrar();
     presenca.encerrar();
     digitando.encerrar();
     // O servidor HTTP já foi fechado pelo Fastify; aqui só são liberados os recursos do Socket.IO.

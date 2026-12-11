@@ -8,7 +8,7 @@ import { ModalAgendamento } from "@/features/agendamentos/components/agendamento
 import { listarConversas } from "@/features/conversas/lib/api-conversas";
 import { rotaDaConversa } from "@/features/conversas/lib/abrir-conversa";
 import { useIdentidadeAtiva } from "@/features/identidades/components/provedor-identidade-ativa";
-import { criarRegistradorDoAparelho, lerPermissao, pedirPermissao, prepararCanais, registrarEsteAparelho } from "../lib/registro-push";
+import { criarRegistradorDoAparelho, definirIdentidadeAtivaDoPush, lerPermissao, pedirPermissao, prepararCanais, registrarEsteAparelho } from "../lib/registro-push";
 import { destinoDoToque, ofertaDeAvisos, type OfertaDeAvisos, type SituacaoPermissao } from "../lib/regras-push";
 
 /*
@@ -58,6 +58,13 @@ export function ProvedorPush({ children }: { children: ReactNode }) {
     setPermissao(atual);
     if (atual?.status === "granted") await registrar();
   }, [registrar]);
+
+  // Push em primeiro plano: o da identidade ativa já foi avisado pelo realtime; o das outras, não.
+  const ativaId = ativa?.identidadeId ?? null;
+  useEffect(() => {
+    definirIdentidadeAtivaDoPush(ativaId);
+    return () => definirIdentidadeAtivaDoPush(null);
+  }, [ativaId]);
 
   // Canais primeiro (o Android 13+ exige um para perguntar) e a escolha de "Agora não".
   useEffect(() => {

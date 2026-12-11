@@ -5,6 +5,7 @@ import { Linking, Platform } from "react-native";
 import { Cores } from "@/constants/theme";
 import { requisitarApi } from "@/lib/api";
 import { gerarIdCliente } from "@/lib/id-cliente";
+import { obterClienteRealtime } from "@/lib/realtime/cliente-realtime";
 import { criarRegistradorPush, removerInstalacaoDaConta, type RegistradorPush } from "./registrador-push";
 import { apresentacaoEmPrimeiroPlano, canaisAndroid, type EstadoCanal, type SituacaoPermissao } from "./regras-push";
 
@@ -31,8 +32,20 @@ async function instalacaoId(): Promise<string> {
   return novo;
 }
 
-// Com o app aberto, o realtime já avisou: o push não vira banner nem som (ver `apresentacaoEmPrimeiroPlano`).
-Notifications.setNotificationHandler({ handleNotification: async () => apresentacaoEmPrimeiroPlano() });
+/*
+ * Identidade ATIVA no app (a da conexão realtime), informada pelo `ProvedorPush`. Com o app aberto, só o
+ * push dela já foi avisado pelo realtime; o de outra identidade operada aparece com som
+ * (ver `apresentacaoEmPrimeiroPlano`).
+ */
+let identidadeAtivaId: string | null = null;
+export function definirIdentidadeAtivaDoPush(identidadeId: string | null): void {
+  identidadeAtivaId = identidadeId;
+}
+
+Notifications.setNotificationHandler({
+  handleNotification: async (notificacao) =>
+    apresentacaoEmPrimeiroPlano(notificacao.request.content.data, identidadeAtivaId, obterClienteRealtime().connected),
+});
 
 /**
  * Canais do Android, criados ANTES de pedir a permissão (no Android 13+ o diálogo só aparece quando o

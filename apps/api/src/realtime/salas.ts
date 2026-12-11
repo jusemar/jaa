@@ -7,4 +7,7 @@
 export const salaDaSessao = (sessaoId: string) => `sessao:${sessaoId}`;
 export const salaDaIdentidade = (identidadeId: string) => `identidade:${identidadeId}`;
 export const salaDePresenca = (identidadeId: string) => `presenca:${identidadeId}`;
+const PREFIXO_PRESENCA = "presenca:";
+// Inverso de `salaDePresenca` (null para qualquer outra sala).
+export const identidadeDaSalaDePresenca = (sala: string) => (sala.startsWith(PREFIXO_PRESENCA) ? sala.slice(PREFIXO_PRESENCA.length) : null);
 export const salaDaConversa = (conversaId: string) => `conversa:${conversaId}`;

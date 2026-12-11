@@ -11,7 +11,7 @@ import {
 import type { FastifyBaseLogger } from "fastify";
 import { salaDaConversa, salaDePresenca } from "../../../realtime/salas.js";
 import type { SocketRealtime } from "../../../realtime/tipos.js";
-import type { RegistroPresenca } from "../../presenca/lib/registro-presenca.js";
+import type { PresencaExibida } from "../../presenca/lib/presenca-exibida.js";
 import { presencasVisiveis } from "../../perfil/lib/visibilidade-presenca.js";
 import { existeBloqueioCom } from "../../bloqueios/repositorios/repositorio-bloqueios.js";
 import { autorizarObservacaoConversa } from "../casos-de-uso/autorizar-observacao-conversa.js";
@@ -23,7 +23,8 @@ export const LIMITE_OBSERVACOES_POR_CONEXAO = 10;
 
 interface DependenciasAtividadeConversa {
   banco: Banco;
-  presenca: RegistroPresenca;
+  // O "online" exibido (conexão ou disponibilidade para atendimento), não só a conexão.
+  presenca: Pick<PresencaExibida, "estaOnline" | "carregar">;
   digitando: RegistroDigitando;
   log: FastifyBaseLogger;
 }
@@ -69,6 +70,7 @@ export function registrarEventosAtividadeConversa(socket: SocketRealtime, depend
        * (que seria mentira).
        */
       const visiveis = new Set(await presencasVisiveis(dependencias.banco, outros, identidadeId));
+      await dependencias.presenca.carregar(outros.filter((id) => visiveis.has(id)));
       if (!socket.connected) {
         responderSeFuncao<RespostaObservarConversa>(responder, { ok: false, codigo: "CONVERSA_NAO_ENCONTRADA" });
         return;

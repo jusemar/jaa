@@ -13,8 +13,30 @@ const operaveis = [{ identidadeId: PESSOAL }, { identidadeId: EMPRESA }];
 const toque = (identidadeId: string) => ({ v: 1, evento: "nova-mensagem", identidadeId, conversaId: ID });
 
 describe("push no app", () => {
-  it("primeiro plano: nada de banner, bandeja, som ou selo — o realtime e o som do Jaaa já avisaram", () => {
-    assert.deepEqual(apresentacaoEmPrimeiroPlano(), { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false });
+  const silencio = { shouldShowBanner: false, shouldShowList: false, shouldPlaySound: false, shouldSetBadge: false };
+  const aviso = { shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false };
+
+  it("primeiro plano, push da identidade ATIVA com o realtime conectado: silêncio — o realtime e o som do Jaaa já avisaram", () => {
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(PESSOAL), PESSOAL, true), silencio);
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(EMPRESA), EMPRESA, true), silencio);
+  });
+
+  it("primeiro plano, push de OUTRA identidade operada: banner, bandeja e som (o realtime desta conexão não o entregou)", () => {
+    // Agindo como pessoa, mensagem para a empresa (ou o Suporte): é o único aviso.
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(EMPRESA), PESSOAL, true), aviso);
+    // Agindo como uma empresa, mensagem para outra empresa ou para a pessoal.
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(OUTRA), EMPRESA, true), aviso);
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(PESSOAL), EMPRESA, true), aviso);
+  });
+
+  it("primeiro plano sem realtime conectado (ou identidade ainda desconhecida): o push é o aviso", () => {
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(PESSOAL), PESSOAL, false), aviso);
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(toque(PESSOAL), null, true), aviso);
+  });
+
+  it("primeiro plano com payload estranho: nada aparece", () => {
+    assert.deepEqual(apresentacaoEmPrimeiroPlano({ qualquer: 1 }, PESSOAL, true), silencio);
+    assert.deepEqual(apresentacaoEmPrimeiroPlano(null, PESSOAL, false), silencio);
   });
 
   it("toque na identidade já ativa: abre sem trocar; agendamento também é destino", () => {
