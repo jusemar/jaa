@@ -18,8 +18,16 @@ export const compraRapidaPublica = {
   categoria: "vendas-e-autoatendimento",
 } satisfies SolucaoPublica;
 
+export const restaurantesPublica = {
+  href: "/restaurantes",
+  titulo: "Restaurantes",
+  descricao: "Cardápio digital, atendimento, pedidos e entregas em um só lugar.",
+  categoria: "alimentacao-e-entregas",
+} satisfies SolucaoPublica;
+
 // Entram aqui somente soluções com página pública pronta. A Home e o sitemap
 // partem das mesmas rotas. Um catálogo futuro pode agrupá-las por categoria.
 export const solucoesPublicas: readonly SolucaoPublica[] = [
   compraRapidaPublica,
+  restaurantesPublica,
 ];
