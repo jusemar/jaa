@@ -21,6 +21,7 @@ import {
   titulo,
   tituloSecao,
 } from "@/features/landing/solucoes/aparencia";
+import { ContatoWhatsapp } from "@/features/landing/components/contato-whatsapp";
 import { DemonstracaoBalcao } from "@/features/landing/solucoes/demonstracao-balcao";
 
 import { PerguntasCompraRapida } from "@/features/landing/solucoes/perguntas-compra-rapida";
@@ -253,6 +254,10 @@ export default async function CompraRapida({
           </Link>
         </section>
       </main>
+      <footer className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-sm sm:px-9">
+        <Link href="/" className="font-bold hover:underline">Jaaa</Link>
+        <ContatoWhatsapp />
+      </footer>
     </div>
   );
 }

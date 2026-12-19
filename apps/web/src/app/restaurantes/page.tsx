@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { ContatoWhatsapp } from "@/features/landing/components/contato-whatsapp";
 import { origemPublica } from "@/features/landing/solucoes/catalogo";
 import { DemonstracaoRestaurante } from "@/features/restaurantes/demonstracao-restaurante";
 import { HeroEcossistema } from "@/features/restaurantes/hero-ecossistema";
@@ -108,9 +109,12 @@ export default function PaginaRestaurantes() {
           </div>
         </section>
       </main>
-      <footer className="mx-auto flex max-w-7xl flex-wrap justify-between gap-4 px-5 py-6 text-sm text-conteudo-suave sm:px-9">
+      <footer className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-6 text-sm text-conteudo-suave sm:px-9">
         <Link href="/" className="font-bold hover:underline">Jaaa</Link>
-        <Link href="/compra-rapida" className="hover:underline">Conheça também a Compra Rápida</Link>
+        <div className="flex items-center gap-4">
+          <Link href="/compra-rapida" className="hover:underline">Conheça também a Compra Rápida</Link>
+          <ContatoWhatsapp />
+        </div>
       </footer>
     </div>
   );

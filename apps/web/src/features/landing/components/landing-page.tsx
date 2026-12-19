@@ -17,6 +17,7 @@ import {
 import { urlOficialDoApk } from "../lib/download-do-app";
 import { MovimentoLanding } from "./movimento-landing";
 import { ComecarConversa } from "./comecar-conversa";
+import { ContatoWhatsapp } from "./contato-whatsapp";
 import { solucoesPublicas } from "../solucoes/catalogo";
 import "../landing.css";
 
@@ -384,6 +385,7 @@ export function LandingPage() {
           className="lp-logo"
         />
         <p>Pessoas, empresas e entregas. Tudo conectado.</p>
+        <ContatoWhatsapp />
         <Link href="/entrar">Entrar</Link>
         <a href="#conteudo">Voltar ao topo ↑</a>
       </footer>
